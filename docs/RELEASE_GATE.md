@@ -2,7 +2,12 @@
 
 Decision: **GO for trusted local research testing; NO-GO for public multi-tenant service.**
 
-## Tested in this build
+
+## Verified after publication
+
+GitHub Actions run [48501447745](https://github.com/Unjuno/evobubble/actions/runs/48501447745), source commit `7e4aff575e43e2c460954a3a3ae58223379a5da2`: Python 3.11 and 3.13 local jobs succeeded. The SDK job installed the pinned dependency and all 23 tests passed without skips, including `test_sdk_interop` (official in-process client). A separate fresh checkout also passed 22 local tests, skipping only the unavailable SDK. These are not remote Streamable HTTP, OAuth, or real external-client tests. The public multi-tenant NO-GO decision remains unchanged.
+
+## Original local test record
 
 - 22 passed, 1 skipped (official SDK not installed). See TEST_RESULTS.txt.
 - Account-scoped access and feedback, evidence-only selection, requalification, model version isolation, credential rotation, deterministic content validation and withdrawal, policy comparison, quotas, concurrent duplicate assessment submissions, persistence after reopening, legacy stdio subprocess communication.
@@ -11,7 +16,7 @@ Decision: **GO for trusted local research testing; NO-GO for public multi-tenant
 
 ## Required before internet exposure
 
-1. Install the official SDK dependency and pass real SDK integration and external-client smoke tests. No public HTTP endpoint is implemented by this package; create authenticated transport using the platform's trusted identity or a real authorization server. Never use a shared fixed account/token for multiple remote users.
+1. The official in-process SDK integration test has passed in CI. Test actual transport and external-client interoperability next. No public HTTP endpoint is implemented by this package; create authenticated transport using the platform's trusted identity or a real authorization server. Never use a shared fixed account/token for multiple remote users.
 2. Verify account ownership binding, per-request auth/revocation, storage access controls, transactional writes, retries/idempotency and quotas in the actual host. Use persistent DB, backups and restore checks; verify no token or private feedback leakage in responses and logs. Define retention/export/deletion policy; audit history is not tamper-proof.
 3. Test public vs community-only visibility under membership changes, restriction and appeal. Keep sanctions distinct from ordinary selection. Deterministic arithmetic validation does not establish broader factual correctness or justify automatic punitive judgments.
 4. Conduct resource/load testing and independent security review; define operator moderation, enrollment limits and incident response. Preserve ability to pause new writes and restore a safe policy.

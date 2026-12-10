@@ -43,7 +43,7 @@ The script generates 576 paired synthetic policy runs, not real LLM learning mea
 - [Sites handoff](docs/SITES_HANDOFF.md)
 - [Local test record](docs/TEST_RESULTS.txt)
 
-An optional official SDK adapter is included but has not passed an integration test yet. Its dependency is in `requirements-sdk.txt`. The local suite previously passed 22 tests with one SDK test skipped; this is not evidence of production security or actual self-improvement. Prior raw synthetic research archives are not included in this branch.
+The optional official SDK adapter passed its in-process integration test in [GitHub Actions](https://github.com/Unjuno/evobubble/actions/runs/48501447745): all 23 tests passed with the pinned dependency installed. Python 3.11 and 3.13 local jobs also passed. This is not a remote HTTP or production-security test and does not demonstrate actual self-improvement. Prior raw synthetic research archives are not included in this branch.
 
 ## 日本語
 
