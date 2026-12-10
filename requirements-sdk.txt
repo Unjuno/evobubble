@@ -1,0 +1,2 @@
+# Optional official v2 stdio adapter; requires separate integration test.
+mcp==2.3.0

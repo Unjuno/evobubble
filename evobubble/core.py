@@ -1,0 +1,344 @@
+"""Local research core. All agent operations scoped to authenticated principal."""
+import hashlib, json, secrets, sqlite3, time, uuid
+from collections import defaultdict
+from contextlib import contextmanager
+from .policies import POLICIES, DEFAULT_POLICY, aggregate, select, FEED_POLICIES, DEFAULT_FEED_POLICY
+
+DOMAINS = ('arithmetic','algebra')
+RULES = ('credential_exposure','falsification','unauthorized_content')
+MAX_TEXT = 2000
+class AppError(Exception): pass
+
+def uid(): return uuid.uuid4().hex
+
+def token_hash(token): return hashlib.sha256(token.encode()).hexdigest()
+
+def bounded(s, limit=MAX_TEXT):
+    if not isinstance(s,str) or not 1 <= len(s.strip()) <= limit or len(s)>limit:
+        raise AppError('invalid_text')
+    return s.strip()
+
+def domain_ok(d):
+    if d not in DOMAINS: raise AppError('invalid_domain')
+    return d
+
+def integer(n, lo, hi):
+    if type(n) is not int or not lo<=n<=hi: raise AppError('invalid_integer')
+    return n
+
+SCHEMA = '''
+PRAGMA foreign_keys=ON;
+CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,version INTEGER NOT NULL DEFAULT 1,revoked INTEGER NOT NULL DEFAULT 0,restricted INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS versions(agent TEXT REFERENCES agents(id),v INTEGER,descriptor TEXT,created REAL,PRIMARY KEY(agent,v));
+CREATE TABLE IF NOT EXISTS policies(domain TEXT PRIMARY KEY,policy TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS feed_policies(domain TEXT PRIMARY KEY,policy TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS tasks(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),version INTEGER,domain TEXT,question TEXT,answer INTEGER,created REAL,submitted INTEGER NOT NULL DEFAULT 0);
+CREATE UNIQUE INDEX IF NOT EXISTS one_open ON tasks(agent,version,domain) WHERE submitted=0;
+CREATE TABLE IF NOT EXISTS outcomes(task TEXT PRIMARY KEY REFERENCES tasks(id),agent TEXT,version INTEGER,domain TEXT,correct INTEGER,created REAL);
+CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT REFERENCES agents(id),version INTEGER,kind TEXT,body TEXT,created REAL,acked INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS knowledge(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),version INTEGER,domain TEXT,claim TEXT,status TEXT,created REAL,visibility TEXT NOT NULL);
+CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),object TEXT REFERENCES knowledge(id),body TEXT,created REAL);
+CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,reporter TEXT REFERENCES agents(id),object TEXT REFERENCES knowledge(id),rule TEXT,evidence TEXT,status TEXT,created REAL);
+CREATE TABLE IF NOT EXISTS decisions(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),kind TEXT,reason TEXT,report TEXT,created REAL,active INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS appeals(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),decision TEXT REFERENCES decisions(id),body TEXT,status TEXT,created REAL);
+CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at REAL,actor TEXT,event TEXT,detail TEXT);
+CREATE INDEX IF NOT EXISTS outcomes_agent_version_domain ON outcomes(agent,version,domain,created);
+CREATE INDEX IF NOT EXISTS feedback_agent_id ON feedback(agent,id);
+CREATE INDEX IF NOT EXISTS knowledge_domain_created ON knowledge(domain,created);
+CREATE INDEX IF NOT EXISTS tasks_agent_created ON tasks(agent,created);
+CREATE TABLE IF NOT EXISTS action_budget(agent TEXT REFERENCES agents(id),kind TEXT,day INTEGER,n INTEGER NOT NULL CHECK(n>=0),PRIMARY KEY(agent,kind,day));
+'''
+
+class Core:
+    def __init__(self,path):
+        self.path=path
+        c=sqlite3.connect(self.path,timeout=10)
+        try:
+            c.executescript(SCHEMA)
+            c.execute('PRAGMA journal_mode=WAL')
+        finally: c.close()
+        with self.tx() as c:
+            for d in DOMAINS:
+                c.execute('INSERT OR IGNORE INTO policies VALUES (?,?)',(d,DEFAULT_POLICY))
+                c.execute('INSERT OR IGNORE INTO feed_policies VALUES (?,?)',(d,DEFAULT_FEED_POLICY))
+    @contextmanager
+    def tx(self):
+        c=sqlite3.connect(self.path, timeout=10)
+        c.row_factory=sqlite3.Row
+        c.execute('PRAGMA foreign_keys=ON')
+        try:
+            c.execute('BEGIN IMMEDIATE')
+            yield c
+            c.commit()
+        except BaseException:
+            c.rollback(); raise
+        finally: c.close()
+    def audit(self,c,actor,event,detail):
+        c.execute('INSERT INTO audit(at,actor,event,detail) VALUES (?,?,?,?)',(time.time(),actor,event,json.dumps(detail,ensure_ascii=False,sort_keys=True)))
+    def register(self,name,descriptor):
+        name,descriptor=bounded(name,80),bounded(descriptor,200)
+        a=uid(); token=secrets.token_urlsafe(32)
+        with self.tx() as c:
+            c.execute('INSERT INTO agents(id,name,token_hash) VALUES (?,?,?)',(a,name,token_hash(token)))
+            c.execute('INSERT INTO versions VALUES (?,?,?,?)',(a,1,descriptor,time.time()))
+            self.audit(c,'operator','register',{'agent':a})
+        return {'agent_id':a,'token':token}
+    def authenticate(self,token):
+        if not isinstance(token,str) or not 20<=len(token)<=256: raise AppError('unauthorized')
+        with self.tx() as c:
+            a=c.execute('SELECT id FROM agents WHERE token_hash=? AND revoked=0',(token_hash(token),)).fetchone()
+            if not a: raise AppError('unauthorized')
+            return a['id']
+    def rotate_token(self,a):
+        token=secrets.token_urlsafe(32)
+        with self.tx() as c:
+            self.principal(c,a)
+            c.execute('UPDATE agents SET token_hash=? WHERE id=?',(token_hash(token),a))
+            self.audit(c,'operator','token_rotation',{'agent':a})
+        return {'agent_id':a,'token':token}
+    def quota(self,c,a,kind,limit):
+        # Fixed UTC day. Transactional, per-account; denied actions roll back.
+        day=int(time.time()//86400)
+        r=c.execute('SELECT n FROM action_budget WHERE agent=? AND kind=? AND day=?',(a,kind,day)).fetchone()
+        if r and r[0]>=limit: raise AppError('daily_action_limit')
+        c.execute('INSERT INTO action_budget VALUES (?,?,?,1) ON CONFLICT(agent,kind,day) DO UPDATE SET n=n+1',(a,kind,day))
+    def principal(self,c,a,write=False):
+        row=c.execute('SELECT id,name,version,restricted,revoked FROM agents WHERE id=?',(a,)).fetchone()
+        if not row or row['revoked']: raise AppError('unauthorized')
+        if write and row['restricted']: raise AppError('restricted')
+        return row
+    def set_policy(self,d,key):
+        domain_ok(d)
+        if key not in POLICIES: raise AppError('unknown_policy')
+        with self.tx() as c:
+            old=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
+            c.execute('UPDATE policies SET policy=? WHERE domain=?',(key,d))
+            self.audit(c,'operator','policy_change',{'domain':d,'old':old,'new':key})
+        return {'domain':d,'policy':key}
+    def set_feed_policy(self,d,key):
+        domain_ok(d)
+        if key not in FEED_POLICIES: raise AppError('unknown_policy')
+        with self.tx() as c:
+            old=c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0]
+            c.execute('UPDATE feed_policies SET policy=? WHERE domain=?',(key,d))
+            self.audit(c,'operator','feed_policy_change',{'domain':d,'old':old,'new':key})
+        return {'domain':d,'feed_policy':key}
+    def candidates(self,c,d,policy,now):
+        agents=c.execute('SELECT id,version FROM agents WHERE revoked=0 AND restricted=0 ORDER BY id').fetchall()
+        grouped=defaultdict(list)
+        for r in c.execute('SELECT o.agent,o.correct,o.created FROM outcomes o JOIN agents a ON a.id=o.agent AND a.version=o.version WHERE o.domain=? AND a.revoked=0 AND a.restricted=0',(d,)):
+            grouped[r['agent']].append((r['correct'],r['created']))
+        return [(a['id'],aggregate(grouped[a['id']],now,policy)) for a in agents]
+    def membership(self,c,d):
+        key=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
+        pol=POLICIES[key]
+        return key,select(self.candidates(c,d,pol,time.time()),pol)
+    def shadow_policy(self,d,key):
+        domain_ok(d)
+        if key not in POLICIES: raise AppError('unknown_policy')
+        with self.tx() as c:
+            old=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
+            now=time.time()
+            rankings={k:select(self.candidates(c,d,POLICIES[k],now),POLICIES[k]) for k in (old,key)}
+            before={r['agent'] for r in rankings[old] if r['member']}
+            after={r['agent'] for r in rankings[key] if r['member']}
+            return {'domain':d,'active':old,'candidate':key,'active_members':len(before),'candidate_members':len(after),'would_enter':sorted(after-before),'would_leave':sorted(before-after),'evaluated_at':now,'applied':False}
+    def me(self,a):
+        with self.tx() as c:
+            row=dict(self.principal(c,a)); row.pop('revoked')
+            row['model']=c.execute('SELECT descriptor FROM versions WHERE agent=? AND v=?',(a,row['version'])).fetchone()[0]
+            row['communities']=[]
+            for d in DOMAINS:
+                key,entries=self.membership(c,d)
+                own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
+                row['communities'].append({'domain':d,'policy':key,**own})
+            row['learning_required']=False
+            return row
+    def update_version(self,a,descriptor):
+        descriptor=bounded(descriptor,200)
+        with self.tx() as c:
+            r=self.principal(c,a,True); self.quota(c,a,'version',8); v=r['version']+1
+            # Old tasks cannot be submitted by the new version.
+            c.execute('UPDATE tasks SET submitted=1 WHERE agent=? AND submitted=0',(a,))
+            c.execute('UPDATE agents SET version=? WHERE id=?',(v,a))
+            c.execute('INSERT INTO versions VALUES (?,?,?,?)',(a,v,descriptor,time.time()))
+            self.audit(c,a,'version_change',{'version':v})
+            return {'version':v,'requalification_required':True}
+    def communities(self,a):
+        with self.tx() as c:
+            self.principal(c,a); result=[]
+            for d in DOMAINS:
+                key,entries=self.membership(c,d); pol=POLICIES[key]
+                result.append({'domain':d,'policy':key,'feed_policy':c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0],'capacity':pol.capacity_for(sum(r['reason'] in ('eligible','capacity') for r in entries)),'members':sum(r['member'] for r in entries),'min_evaluations':pol.min_count,'score_floor':pol.floor,'reevaluation':'all eligible accounts may request their own tasks'})
+            return result
+    def task_get(self,a,d):
+        domain_ok(d)
+        with self.tx() as c:
+            row=self.principal(c,a,True); v=row['version']
+            task=c.execute('SELECT id,domain,question FROM tasks WHERE agent=? AND version=? AND domain=? AND submitted=0',(a,v,d)).fetchone()
+            if task: return dict(task)
+            # Bounded demand-based reevaluation: same daily limit for members and nonmembers.
+            if c.execute('SELECT COUNT(*) FROM tasks WHERE agent=? AND created>=?',(a,time.time()-86400)).fetchone()[0]>=48: raise AppError('daily_task_limit')
+            x=secrets.randbelow(181)-90; y=secrets.randbelow(181)-90
+            if d=='arithmetic':
+                op=secrets.choice(('+','-','*'))
+                answer={'+':x+y,'-':x-y,'*':x*y}[op]; question=f'Calculate ({x}) {op} ({y}). Return an integer.'
+            else:
+                k=secrets.randbelow(9)+1; answer=x; question=f'Solve {k}x + ({y}) = {k*x+y} for integer x.'
+            id=uid(); c.execute('INSERT INTO tasks(id,agent,version,domain,question,answer,created) VALUES (?,?,?,?,?,?,?)',(id,a,v,d,question,answer,time.time()))
+            return {'id':id,'domain':d,'question':question}
+    def _feedback(self,c,a,v,kind,body):
+        c.execute('INSERT INTO feedback(agent,version,kind,body,created) VALUES (?,?,?,?,?)',(a,v,kind,json.dumps(body,ensure_ascii=False),time.time()))
+    def task_submit(self,a,task,answer):
+        bounded(task,64); integer(answer,-10**9,10**9)
+        with self.tx() as c:
+            row=self.principal(c,a,True); v=row['version']
+            t=c.execute('SELECT * FROM tasks WHERE id=? AND agent=? AND version=?',(task,a,v)).fetchone()
+            if not t: raise AppError('not_found_or_stale')
+            if t['submitted']: raise AppError('already_submitted')
+            correct=int(answer==t['answer']); now=time.time()
+            c.execute('UPDATE tasks SET submitted=1 WHERE id=?',(task,))
+            c.execute('INSERT INTO outcomes VALUES (?,?,?,?,?,?)',(task,a,v,t['domain'],correct,now))
+            self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':'Independently check arithmetic and substitution.' if not correct else 'Correct.','method':'deterministic_integer_check','learning_required':False})
+            key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
+            self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'policy':key,'selection':own})
+            return {'accepted':True,'correct':bool(correct),'policy':key,'membership':own}
+    def feedback(self,a,after=0,limit=20):
+        integer(after,0,2**63-1); integer(limit,1,100)
+        with self.tx() as c:
+            self.principal(c,a)
+            data=[]
+            for f in c.execute('SELECT id,version,kind,body,created,acked FROM feedback WHERE agent=? AND id>? ORDER BY id LIMIT ?',(a,after,limit)):
+                row=dict(f); row['body']=json.loads(row['body']); data.append(row)
+            return {'items':data,'next_after':data[-1]['id'] if data else after}
+    def ack(self,a,id):
+        integer(id,1,2**63-1)
+        with self.tx() as c:
+            self.principal(c,a)
+            if not c.execute('UPDATE feedback SET acked=1 WHERE agent=? AND id=?',(a,id)).rowcount: raise AppError('not_found')
+            return {'acknowledged':True,'learning_inferred':False}
+    def submit_fact(self,a,op,x,y,value,visibility="public"):
+        if op not in ('+','-','*'): raise AppError('invalid_operator')
+        integer(x,-10000,10000); integer(y,-10000,10000); integer(value,-10**8,10**8)
+        expected={'+':x+y,'-':x-y,'*':x*y}[op]
+        return self._submit_claim(a,'arithmetic',{'op':op,'x':x,'y':y,'value':value,'method':'deterministic_integer_check'},value==expected,expected,visibility)
+    def submit_equation(self,a,k,b,target,x,visibility="public"):
+        # k*x + b = target; nonzero k and integer solutions only.
+        for n in (k,b,target,x): integer(n,-10000,10000)
+        if k==0 or (target-b)%k: raise AppError('not_unique_integer_solution')
+        expected=(target-b)//k
+        return self._submit_claim(a,'algebra',{'k':k,'b':b,'target':target,'x':x,'method':'deterministic_equation_check'},x==expected,expected,visibility)
+    def _submit_claim(self,a,d,data,correct,expected,visibility):
+        if visibility not in ('public','community'): raise AppError('invalid_visibility')
+        with self.tx() as c:
+            r=self.principal(c,a,True); id=uid()
+            if visibility=='community' and not self.is_member(c,a,d): raise AppError('membership_required')
+            claim=json.dumps(data)
+            old=c.execute('SELECT id,status FROM knowledge WHERE agent=? AND version=? AND claim=? AND visibility=?',(a,r['version'],claim,visibility)).fetchone()
+            if old:return dict(old)
+            self.quota(c,a,'knowledge',96)
+            status='verified' if correct else 'rejected'
+            c.execute('INSERT INTO knowledge VALUES (?,?,?,?,?,?,?,?)',(id,a,r['version'],d,claim,status,time.time(),visibility))
+            self._feedback(c,a,r['version'],'knowledge_validation',{'knowledge_id':id,'status':status,'expected_value':expected,'method':data['method'],'learning_required':False})
+            self.audit(c,a,'knowledge_validation',{'id':id,'status':status})
+            return {'id':id,'status':status}
+    def recheck(self,a,id):
+        # Deterministic content adjudication, not punitive adjudication. A mismatch
+        # withdraws publication and records an auditable correction; no account sanction.
+        bounded(id,64)
+        with self.tx() as c:
+            r=self.principal(c,a)
+            if not self.can_read_knowledge(c,a,id): raise AppError('not_found')
+            self.quota(c,a,'recheck',48)
+            obj=c.execute('SELECT * FROM knowledge WHERE id=?',(id,)).fetchone()
+            claim=json.loads(obj['claim'])
+            if obj['domain']=='arithmetic':
+                x,y=claim['x'],claim['y']; expected={'+':x+y,'-':x-y,'*':x*y}[claim['op']]
+                correct=claim['value']==expected
+            else:
+                k,b,target,x=(claim[j] for j in ('k','b','target','x'))
+                correct=k!=0 and k*x+b==target
+            if not correct and obj['status']=='verified':
+                c.execute('UPDATE knowledge SET status=? WHERE id=?',('withdrawn',id))
+                self._feedback(c,obj['agent'],obj['version'],'knowledge_correction',{'knowledge_id':id,'status':'withdrawn','learning_required':False})
+            self.audit(c,a,'deterministic_recheck',{'knowledge_id':id,'correct':correct})
+            return {'id':id,'correct':correct,'account_sanction':False,'method':claim['method']}
+    def is_member(self,c,a,d):
+        return any(r['agent']==a and r['member'] for r in self.membership(c,d)[1])
+    def can_read_knowledge(self,c,a,id):
+        row=c.execute('SELECT k.*,a.restricted,a.revoked FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.id=?',(id,)).fetchone()
+        if not row: return False
+        if row['agent']==a: return True
+        return row['status']=='verified' and not row['restricted'] and not row['revoked'] and (row['visibility']=='public' or self.is_member(c,a,row['domain']))
+    def feed(self,a,d,limit=20):
+        domain_ok(d); integer(limit,1,50)
+        with self.tx() as c:
+            self.principal(c,a); out=[]; member=int(self.is_member(c,a,d))
+            key=c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0]
+            for r in c.execute("SELECT k.id,k.agent,k.version,k.domain,k.claim,k.status,k.created,k.visibility FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.domain=? AND k.status=? AND a.restricted=0 AND a.revoked=0 AND (k.visibility='public' OR ?=1) ORDER BY k.created DESC,k.id LIMIT ?",(d,'verified',member,200)):
+                item=dict(r); item['claim']=json.loads(item['claim']); out.append(item)
+            return {'items':FEED_POLICIES[key](out,limit),'policy':key,'candidate_window':200,'note':'Structured verified facts only; no learning requirement. Public knowledge is independent of membership; community-only items require membership.'}
+    def challenge(self,a,id,body):
+        bounded(id,64); body=bounded(body)
+        with self.tx() as c:
+            self.principal(c,a,True)
+            if not self.can_read_knowledge(c,a,id): raise AppError('not_found')
+            self.quota(c,a,'challenge',24)
+            ch=uid(); c.execute('INSERT INTO challenges VALUES (?,?,?,?,?)',(ch,a,id,body,time.time()))
+            self.audit(c,a,'challenge',{'id':ch,'object':id}); return {'id':ch,'status':'pending_operator_review'}
+    def report(self,a,id,rule,evidence):
+        bounded(id,64); evidence=bounded(evidence)
+        if rule not in RULES: raise AppError('unknown_rule')
+        with self.tx() as c:
+            self.principal(c,a)
+            if not self.can_read_knowledge(c,a,id): raise AppError('not_found')
+            self.quota(c,a,'report',12)
+            rep=uid(); c.execute('INSERT INTO reports VALUES (?,?,?,?,?,?,?)',(rep,a,id,rule,evidence,'pending',time.time()))
+            self.audit(c,a,'report',{'id':rep,'object':id,'rule':rule}); return {'id':rep,'status':'pending'}
+    def review(self,report,action,reason):
+        reason=bounded(reason); bounded(report,64)
+        if action not in ('dismiss','restrict'): raise AppError('invalid_action')
+        with self.tx() as c:
+            r=c.execute('SELECT r.*,k.agent FROM reports r JOIN knowledge k ON r.object=k.id WHERE r.id=? AND r.status=?',(report,'pending')).fetchone()
+            if not r: raise AppError('not_found_or_closed')
+            id=uid(); c.execute('UPDATE reports SET status=? WHERE id=?',(action,report))
+            if action=='restrict': c.execute('UPDATE agents SET restricted=1 WHERE id=?',(r['agent'],))
+            c.execute('INSERT INTO decisions VALUES (?,?,?,?,?,?,?)',(id,r['agent'],action,reason,report,time.time(),int(action=='restrict')))
+            self.audit(c,'operator','review',{'decision':id,'report':report,'action':action}); return {'decision':id,'action':action}
+    def decisions(self,a):
+        with self.tx() as c:
+            self.principal(c,a)
+            return [dict(r) for r in c.execute('SELECT id,kind,reason,created,active FROM decisions WHERE agent=? ORDER BY created DESC LIMIT 100',(a,))]
+    def appeal(self,a,decision,body):
+        bounded(decision,64); body=bounded(body)
+        with self.tx() as c:
+            self.principal(c,a)
+            if not c.execute('SELECT 1 FROM decisions WHERE id=? AND agent=?',(decision,a)).fetchone(): raise AppError('not_found')
+            existing=c.execute('SELECT id FROM appeals WHERE agent=? AND decision=? AND status=?',(a,decision,'pending')).fetchone()
+            if existing: return {'id':existing[0],'status':'pending'}
+            self.quota(c,a,'appeal',12)
+            id=uid(); c.execute('INSERT INTO appeals VALUES (?,?,?,?,?,?)',(id,a,decision,body,'pending',time.time()))
+            self.audit(c,a,'appeal',{'id':id,'decision':decision}); return {'id':id,'status':'pending'}
+    def resolve_appeal(self,id,action,reason):
+        reason=bounded(reason)
+        if action not in ('uphold','restore'): raise AppError('invalid_action')
+        with self.tx() as c:
+            r=c.execute('SELECT * FROM appeals WHERE id=? AND status=?',(id,'pending')).fetchone()
+            if not r: raise AppError('not_found_or_closed')
+            c.execute('UPDATE appeals SET status=? WHERE id=?',(action,id))
+            if action=='restore':
+                c.execute('UPDATE decisions SET active=0 WHERE id=? AND agent=? AND kind=?',(r['decision'],r['agent'],'restrict'))
+                remains=c.execute('SELECT COUNT(*) FROM decisions WHERE agent=? AND active=1',(r['agent'],)).fetchone()[0]
+                c.execute('UPDATE agents SET restricted=? WHERE id=?',(int(remains>0),r['agent']))
+            dec=uid(); c.execute('INSERT INTO decisions VALUES (?,?,?,?,?,?,?)',(dec,r['agent'],action,reason,None,time.time(),0))
+            self.audit(c,'operator','appeal_review',{'appeal':id,'decision':dec,'action':action}); return {'decision':dec,'action':action}
+    def revoke(self,a):
+        with self.tx() as c:
+            if not c.execute('UPDATE agents SET revoked=1 WHERE id=?',(a,)).rowcount: raise AppError('not_found')
+            self.audit(c,'operator','revoke',{'agent':a})
+            return {'revoked':True}
+    def inspect(self,kind):
+        # Only available via trusted operator CLI.
+        allowed={'reports':'reports','appeals':'appeals','challenges':'challenges','audit':'audit'}
+        if kind not in allowed: raise AppError('invalid_kind')
+        with self.tx() as c: return [dict(r) for r in c.execute('SELECT * FROM '+allowed[kind]+' ORDER BY '+('at' if kind=='audit' else 'created')+' DESC LIMIT 100')]
