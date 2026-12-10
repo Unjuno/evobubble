@@ -1,0 +1,28 @@
+test_actual_capacity_displacement (test_core.Tests.test_actual_capacity_displacement) ... ok
+test_auth_and_revocation (test_core.Tests.test_auth_and_revocation) ... ok
+test_capacity_and_decay (test_core.Tests.test_capacity_and_decay) ... ok
+test_feedback_private_and_optional (test_core.Tests.test_feedback_private_and_optional) ... ok
+test_independent_feed_policy (test_core.Tests.test_independent_feed_policy) ... ok
+test_isolated_tasks_no_answer_no_duplicate (test_core.Tests.test_isolated_tasks_no_answer_no_duplicate) ... ok
+test_membership_and_requalification (test_core.Tests.test_membership_and_requalification) ... ok
+test_no_automatic_learning_or_peer_score (test_core.Tests.test_no_automatic_learning_or_peer_score) ... ok
+test_report_manual_review_appeal (test_core.Tests.test_report_manual_review_appeal) ... ok
+test_rpc_validation (test_core.Tests.test_rpc_validation) ... ok
+test_subprocess_stdio_persistence (test_core.Tests.test_subprocess_stdio_persistence) ... ok
+test_switch_policy_independent_domains (test_core.Tests.test_switch_policy_independent_domains) ... ok
+test_verified_knowledge_and_group_acl (test_core.Tests.test_verified_knowledge_and_group_acl) ... ok
+test_version_resets_score_preserves_feedback (test_core.Tests.test_version_resets_score_preserves_feedback) ... ok
+test_algebra_verify_and_acl (test_rc.RC.test_algebra_verify_and_acl) ... ok
+test_db_reopen (test_rc.RC.test_db_reopen) ... ok
+test_elastic_growth_and_contraction (test_rc.RC.test_elastic_growth_and_contraction) ... ok
+test_parallel_submission_exactly_once (test_rc.RC.test_parallel_submission_exactly_once) ... ok
+test_quota_and_dedup (test_rc.RC.test_quota_and_dedup) ... ok
+test_recheck_withdrawal_no_sanction (test_rc.RC.test_recheck_withdrawal_no_sanction) ... ok
+test_sdk_interop (test_rc.RC.test_sdk_interop) ... skipped 'official MCP SDK unavailable'
+test_shadow_does_not_apply (test_rc.RC.test_shadow_does_not_apply) ... ok
+test_token_rotation_and_live_session (test_rc.RC.test_token_rotation_and_live_session) ... ok
+
+----------------------------------------------------------------------
+Ran 23 tests in 2.837s
+
+OK (skipped=1)
