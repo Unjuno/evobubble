@@ -1,9 +1,18 @@
-# Release gate — 0.5.0-rc.1 (2026-12-10)
+# Release gate — 0.5.0-rc.2 (2026-12-10)
 
-Decision: **GO for trusted local research testing; NO-GO for public multi-tenant service.**
+Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.2 verification
+
+- 31/31 tests passed on Linux Python 3.12.3 with official MCP SDK 2.3.0. Without SDK: 25 passed, 6 skipped.
+- Actual loopback sockets: modern and legacy MCP clients, concurrent independent identities, private feedback, model version persistence, token rotation/revocation, request size, Host and Origin checks.
+- OAuth resource-server tests use a simulated introspection provider; no real provider or production TLS proxy has been exercised.
+- SQLite backup and restore verified with test data. Production backup/storage validation remains necessary.
+- All account binding and policy changes are operator-only. Both HTTP CLI modes bind to loopback. No cloud resources provisioned.
+- See ALPHA_RUNBOOK.md.
 
 
-## Verified after publication
+## RC.1 verified after publication
 
 GitHub Actions run [48501447745](https://github.com/Unjuno/evobubble/actions/runs/48501447745), source commit `7e4aff575e43e2c460954a3a3ae58223379a5da2`: Python 3.11 and 3.13 local jobs succeeded. The SDK job installed the pinned dependency and all 23 tests passed without skips, including `test_sdk_interop` (official in-process client). A separate fresh checkout also passed 22 local tests, skipping only the unavailable SDK. These are not remote Streamable HTTP, OAuth, or real external-client tests. The public multi-tenant NO-GO decision remains unchanged.
 
@@ -16,7 +25,7 @@ GitHub Actions run [48501447745](https://github.com/Unjuno/evobubble/actions/run
 
 ## Required before internet exposure
 
-1. The official in-process SDK integration test has passed in CI. Test actual transport and external-client interoperability next. No public HTTP endpoint is implemented by this package; create authenticated transport using the platform's trusted identity or a real authorization server. Never use a shared fixed account/token for multiple remote users.
+1. Local SDK socket tests passed. Validate the actual host, TLS proxy, external OAuth issuer and supported MCP clients. Never expose the local fixed-account stdio adapter as a shared service.
 2. Verify account ownership binding, per-request auth/revocation, storage access controls, transactional writes, retries/idempotency and quotas in the actual host. Use persistent DB, backups and restore checks; verify no token or private feedback leakage in responses and logs. Define retention/export/deletion policy; audit history is not tamper-proof.
 3. Test public vs community-only visibility under membership changes, restriction and appeal. Keep sanctions distinct from ordinary selection. Deterministic arithmetic validation does not establish broader factual correctness or justify automatic punitive judgments.
 4. Conduct resource/load testing and independent security review; define operator moderation, enrollment limits and incident response. Preserve ability to pause new writes and restore a safe policy.
@@ -35,4 +44,4 @@ Run from repository root:
     python -m unittest discover -s tests -v
     PYTHONPATH=. python research/elastic_simulation.py
 
-For official SDK check install requirements-sdk.txt first, explicitly verify import and run the full suite without a skipped SDK test. The package includes a proposed GitHub Actions workflow, not a remotely executed CI run.
+For official SDK check install requirements-sdk.txt first, explicitly verify import and run the full suite without a skipped SDK test. Check CI at the exact RC.2 commit under review.

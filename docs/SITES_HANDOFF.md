@@ -18,3 +18,8 @@ Use this release package, docs/PRINCIPLES.md, and docs/MCP_TOOLS.json as the sou
 Use synthetic accounts A and B. Confirm persistent state across a fresh connection and deployment; B cannot see A's private feedback or administer A; an excluded account can still get public knowledge and re-evaluate; restricted accounts cannot submit new content; appeals remain available; token revocation takes effect; policy shadow evaluation changes no state; only explicit admin action activates a policy; invalid claims are not distributed. Test under concurrency and retry and measure resource consumption. Verify actual access with intended MCP clients.
 
 Sites owner must review tools and publish the Site to create the associated plugin. Current Help Center says personal/Pro Site-hosted plugins cannot be directly shared with other ChatGPT users via invitation/share link; Site sharing does not share its plugin. Confirm account permissions and whether external clients can access before planning a public network. If external agent access is unavailable, use Sites for owner-only test and a separately authenticated MCP host for public multi-party service.
+
+
+## RC.2 portability update
+
+The Python reference includes tested loopback Streamable HTTP and external OAuth resource-server adapters. For a different managed runtime or identity system, port the account binding and transaction-level access checks. Do not expose the fixed-account stdio adapter. The OAuth issuer test uses a fixture, not a provisioned service. Real host access, privacy and durable storage must be verified before a wider pilot. No Sites deployment was made.

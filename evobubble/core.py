@@ -2,12 +2,17 @@
 import hashlib, json, secrets, sqlite3, time, uuid
 from collections import defaultdict
 from contextlib import contextmanager
+from contextvars import ContextVar
 from .policies import POLICIES, DEFAULT_POLICY, aggregate, select, FEED_POLICIES, DEFAULT_FEED_POLICY
 
 DOMAINS = ('arithmetic','algebra')
 RULES = ('credential_exposure','falsification','unauthorized_content')
 MAX_TEXT = 2000
 class AppError(Exception): pass
+
+# Per-call credential, never a mutable process-wide current agent.
+_REQUEST_CREDENTIAL = ContextVar('evobubble_request_credential', default=None)
+_REQUEST_OAUTH = ContextVar('evobubble_request_oauth', default=None)
 
 def uid(): return uuid.uuid4().hex
 
@@ -29,6 +34,7 @@ def integer(n, lo, hi):
 SCHEMA = '''
 PRAGMA foreign_keys=ON;
 CREATE TABLE IF NOT EXISTS agents(id TEXT PRIMARY KEY,name TEXT NOT NULL,token_hash TEXT UNIQUE NOT NULL,version INTEGER NOT NULL DEFAULT 1,revoked INTEGER NOT NULL DEFAULT 0,restricted INTEGER NOT NULL DEFAULT 0);
+CREATE TABLE IF NOT EXISTS oauth_bindings(issuer TEXT NOT NULL,subject TEXT NOT NULL,client_id TEXT NOT NULL,agent TEXT UNIQUE NOT NULL REFERENCES agents(id),PRIMARY KEY(issuer,subject,client_id));
 CREATE TABLE IF NOT EXISTS versions(agent TEXT REFERENCES agents(id),v INTEGER,descriptor TEXT,created REAL,PRIMARY KEY(agent,v));
 CREATE TABLE IF NOT EXISTS policies(domain TEXT PRIMARY KEY,policy TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS feed_policies(domain TEXT PRIMARY KEY,policy TEXT NOT NULL);
@@ -62,12 +68,36 @@ class Core:
                 c.execute('INSERT OR IGNORE INTO policies VALUES (?,?)',(d,DEFAULT_POLICY))
                 c.execute('INSERT OR IGNORE INTO feed_policies VALUES (?,?)',(d,DEFAULT_FEED_POLICY))
     @contextmanager
+    def request_identity(self, agent, token):
+        if not isinstance(token,str) or not 20<=len(token)<=256:
+            raise AppError('unauthorized')
+        marker=_REQUEST_CREDENTIAL.set((self,agent,token_hash(token)))
+        try: yield
+        finally: _REQUEST_CREDENTIAL.reset(marker)
+
+    @contextmanager
+    def request_oauth_identity(self,agent,issuer,subject,client_id,expires_at):
+        marker=_REQUEST_OAUTH.set((self,agent,issuer,subject,client_id,expires_at))
+        try: yield
+        finally: _REQUEST_OAUTH.reset(marker)
+
+    @contextmanager
     def tx(self):
         c=sqlite3.connect(self.path, timeout=10)
         c.row_factory=sqlite3.Row
         c.execute('PRAGMA foreign_keys=ON')
         try:
             c.execute('BEGIN IMMEDIATE')
+            identity=_REQUEST_CREDENTIAL.get()
+            if identity is not None:
+                owner,agent,credential=identity
+                if owner is not self or not c.execute('SELECT 1 FROM agents WHERE id=? AND token_hash=? AND revoked=0',(agent,credential)).fetchone():
+                    raise AppError('unauthorized')
+            oauth=_REQUEST_OAUTH.get()
+            if oauth is not None:
+                owner,agent,issuer,subject,client_id,expiry=oauth
+                if owner is not self or type(expiry) is not int or expiry<=time.time() or not c.execute('SELECT 1 FROM oauth_bindings b JOIN agents a ON a.id=b.agent WHERE b.agent=? AND b.issuer=? AND b.subject=? AND b.client_id=? AND a.revoked=0',(agent,issuer,subject,client_id)).fetchone():
+                    raise AppError('unauthorized')
             yield c
             c.commit()
         except BaseException:
@@ -89,6 +119,32 @@ class Core:
             a=c.execute('SELECT id FROM agents WHERE token_hash=? AND revoked=0',(token_hash(token),)).fetchone()
             if not a: raise AppError('unauthorized')
             return a['id']
+    def bind_oauth(self,a,issuer,subject,client_id):
+        # Trusted operator only. Unique one-to-one binding; no silent reassignment.
+        issuer,subject,client_id=bounded(issuer,512),bounded(subject,512),bounded(client_id,512)
+        from urllib.parse import urlsplit
+        u=urlsplit(issuer)
+        if u.scheme!='https' or not u.hostname or u.username or u.password or u.query or u.fragment:
+            raise AppError('invalid_issuer')
+        with self.tx() as c:
+            self.principal(c,a)
+            try:
+                c.execute('INSERT INTO oauth_bindings VALUES (?,?,?,?)',(issuer,subject,client_id,a))
+            except sqlite3.IntegrityError as exc:
+                raise AppError('binding_exists') from exc
+            self.audit(c,'operator','oauth_bind',{'agent':a})
+        return {'agent_id':a,'bound':True}
+    def unbind_oauth(self,a):
+        with self.tx() as c:
+            if not c.execute('DELETE FROM oauth_bindings WHERE agent=?',(a,)).rowcount:
+                raise AppError('not_found')
+            self.audit(c,'operator','oauth_unbind',{'agent':a})
+        return {'agent_id':a,'bound':False}
+    def oauth_agent(self,issuer,subject,client_id):
+        with self.tx() as c:
+            row=c.execute('SELECT a.id FROM oauth_bindings b JOIN agents a ON a.id=b.agent WHERE b.issuer=? AND b.subject=? AND b.client_id=? AND a.revoked=0',(issuer,subject,client_id)).fetchone()
+            if not row: raise AppError('unauthorized')
+            return row['id']
     def rotate_token(self,a):
         token=secrets.token_urlsafe(32)
         with self.tx() as c:

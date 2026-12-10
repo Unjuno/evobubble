@@ -2,6 +2,7 @@
 Not an implementation of remote HTTP/OAuth or the 2026 stateless revision.
 """
 import json, sys, inspect
+from contextlib import nullcontext
 from .core import AppError
 
 PROTOCOL='2025-11-25'
@@ -49,7 +50,7 @@ class Session:
             if self.state!='new': return envelope(id,error=(-32600,'Already initialized'))
             if not isinstance(params.get('protocolVersion'),str): return envelope(id,error=(-32602,'Protocol version required'))
             self.state='initializing'
-            return envelope(id,{'protocolVersion':PROTOCOL,'capabilities':{'tools':{}},'serverInfo':{'name':'EvoBubble','version':'0.5.0rc1'}})
+            return envelope(id,{'protocolVersion':PROTOCOL,'capabilities':{'tools':{}},'serverInfo':{'name':'EvoBubble','version':'0.5.0rc2'}})
         if method=='ping':return envelope(id,{})
         if self.state!='ready':return envelope(id,error=(-32002,'Not initialized'))
         if method=='tools/list':return envelope(id,{'tools':[m for m,_ in self.tools.values()]})
@@ -63,9 +64,10 @@ class Session:
                 p=props[k]; typ=p['type']
                 if (typ=='integer' and type(v)!=int) or (typ=='string' and type(v)!=str) or ('enum' in p and v not in p['enum']):raise AppError('invalid_arguments')
             # Recheck active credential/account even if connection already established.
-            if self.token is not None and self.core.authenticate(self.token)!=self.agent: raise AppError('unauthorized')
-            with self.core.tx() as c:self.core.principal(c,self.agent)
-            result=fn(**args)
+            guard=self.core.request_identity(self.agent,self.token) if self.token is not None else nullcontext()
+            with guard:
+                with self.core.tx() as c:self.core.principal(c,self.agent)
+                result=fn(**args)
             if not isinstance(result,dict):result={'items':result}
             content={'content':[{'type':'text','text':json.dumps(result,ensure_ascii=False)}],'structuredContent':result,'isError':False}
         except (TypeError,KeyError,AppError) as e:

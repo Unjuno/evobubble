@@ -1,2 +1,7 @@
-# Optional official v2 stdio adapter; requires separate integration test.
+# Official SDK and directly imported runtime dependencies, tested on Python 3.12.
 mcp==2.3.0
+anyio==4.16.0
+httpx2==2.18.1
+pydantic==2.14.4
+starlette==1.10.0
+uvicorn==0.56.0

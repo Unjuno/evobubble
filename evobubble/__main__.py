@@ -7,6 +7,10 @@ def main():
     p.add_argument('--db',default='evobubble.sqlite3')
     sub=p.add_subparsers(dest='cmd',required=True)
     r=sub.add_parser('register');r.add_argument('name');r.add_argument('model')
+    h=sub.add_parser('serve-http',help='Private authenticated MCP HTTP on loopback only');h.add_argument('--port',type=int,default=8765)
+    h=sub.add_parser('serve-oauth-http',help='MCP resource server with a configured external OAuth issuer');h.add_argument('--port',type=int,default=8765)
+    b=sub.add_parser('bind-oauth');b.add_argument('agent');b.add_argument('issuer');b.add_argument('subject');b.add_argument('client_id')
+    b=sub.add_parser('unbind-oauth');b.add_argument('agent')
     sub.add_parser('serve-sdk',help='Official SDK stdio adapter (optional dependency)')
     sub.add_parser('serve',help='MCP stdio; reads EVOBUBBLE_TOKEN from environment')
     q=sub.add_parser('set-policy');q.add_argument('domain',choices=DOMAINS);q.add_argument('policy',choices=POLICIES)
@@ -16,16 +20,31 @@ def main():
     r=sub.add_parser('shadow-policy');r.add_argument('domain',choices=DOMAINS);r.add_argument('policy',choices=POLICIES)
     r=sub.add_parser('rotate-token');r.add_argument('agent')
     r=sub.add_parser('revoke');r.add_argument('agent')
+    r=sub.add_parser('backup');r.add_argument('destination')
+    r=sub.add_parser('check-db');r.add_argument('path')
     r=sub.add_parser('inspect');r.add_argument('kind',choices=['reports','appeals','challenges','audit'])
-    args=p.parse_args(); os.umask(0o077);core=Core(args.db)
+    args=p.parse_args(); os.umask(0o077)
     try:
+        if args.cmd in ('backup','check-db'):
+            from .storage import backup_db,verify_db
+            result=backup_db(args.db,args.destination) if args.cmd=='backup' else verify_db(args.path)
+            print(json.dumps(result,ensure_ascii=False,indent=2));return
+        core=Core(args.db)
         if args.cmd=='serve':
             from .mcp_stdio import serve
             token=os.environ.get('EVOBUBBLE_TOKEN','');a=core.authenticate(token);serve(core,a,token);return
+        if args.cmd=='serve-oauth-http':
+            from .oauth import serve_oauth_http
+            serve_oauth_http(core,args.port);return
+        if args.cmd=='serve-http':
+            from .remote import serve_http
+            serve_http(core,args.port);return
         if args.cmd=='serve-sdk':
             from .sdk_adapter import serve_sdk
             serve_sdk(core,os.environ.get('EVOBUBBLE_TOKEN',''));return
         if args.cmd=='register':result=core.register(args.name,args.model)
+        elif args.cmd=='bind-oauth':result=core.bind_oauth(args.agent,args.issuer,args.subject,args.client_id)
+        elif args.cmd=='unbind-oauth':result=core.unbind_oauth(args.agent)
         elif args.cmd=='set-policy':result=core.set_policy(args.domain,args.policy)
         elif args.cmd=='set-feed-policy':result=core.set_feed_policy(args.domain,args.policy)
         elif args.cmd=='review':result=core.review(args.report,args.action,args.reason)
