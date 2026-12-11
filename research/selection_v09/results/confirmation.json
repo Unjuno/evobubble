@@ -1,0 +1,269 @@
+{
+  "settings": {
+    "envs": [
+      "mixed",
+      "specialists",
+      "homogeneous",
+      "correlated",
+      "hard_tasks",
+      "noisy_labels",
+      "imperfect_verifier",
+      "skewed_tasks",
+      "task_shift",
+      "systematic_label_bias",
+      "shared_verifier_blindness",
+      "compound_shift",
+      "sharp_specialists",
+      "near_ties",
+      "strong_joint_shift",
+      "high_label_noise",
+      "rare_specialization"
+    ],
+    "parameters": {
+      "mixed": {},
+      "specialists": {
+        "special": 2.0,
+        "fam": 1.6
+      },
+      "homogeneous": {
+        "special": 0.1,
+        "fam": 0.25,
+        "quality": 0.8
+      },
+      "correlated": {
+        "fam": 2.8,
+        "global_noise": 1.3
+      },
+      "hard_tasks": {
+        "difficulty": 1.0
+      },
+      "noisy_labels": {
+        "label_error": 0.18
+      },
+      "imperfect_verifier": {
+        "false_accept": 0.25,
+        "true_accept": 0.85,
+        "blind": 0.12
+      },
+      "skewed_tasks": {
+        "skew": true
+      },
+      "task_shift": {
+        "shift": true,
+        "special": 2.0
+      },
+      "systematic_label_bias": {
+        "bias": 0.35,
+        "special": 1.6
+      },
+      "shared_verifier_blindness": {
+        "blind": 0.4,
+        "false_accept": 0.15,
+        "true_accept": 0.9,
+        "fam": 2.0
+      },
+      "compound_shift": {
+        "shift": true,
+        "bias": 0.25,
+        "blind": 0.3,
+        "label_error": 0.1,
+        "fam": 2.4,
+        "special": 2.0
+      },
+      "sharp_specialists": {
+        "special": 3.2,
+        "fam": 2.5,
+        "quality": 0.25
+      },
+      "near_ties": {
+        "quality": 0.07,
+        "special": 0.15,
+        "fam": 0.6
+      },
+      "strong_joint_shift": {
+        "shift": true,
+        "special": 3.0,
+        "fam": 3.0,
+        "blind": 0.45,
+        "bias": 0.35,
+        "label_error": 0.2,
+        "quality": 0.12
+      },
+      "high_label_noise": {
+        "label_error": 0.3,
+        "quality": 0.18,
+        "special": 1.0
+      },
+      "rare_specialization": {
+        "skew": true,
+        "special": 3.8,
+        "fam": 2.2,
+        "quality": 0.15
+      }
+    },
+    "configs": {
+      "v09": [
+        32,
+        12
+      ],
+      "conservative": [
+        64,
+        12
+      ],
+      "wide_screen": [
+        32,
+        24
+      ]
+    },
+    "seed": 37100000,
+    "reps": 384,
+    "margins": {
+      "mean": {
+        "checked": 0.005,
+        "false_output": 0.001
+      },
+      "env": {
+        "checked": 0.02,
+        "member": 0.02,
+        "worst_type": 0.04,
+        "false_output": 0.0075
+      }
+    },
+    "min_saving": 0.4,
+    "z": 3.4938040039432687
+  },
+  "full_absolute": {
+    "member": 0.6401462928921569,
+    "oracle": 0.8403709262025123,
+    "checked": 0.7867047178979013,
+    "worst_type": 0.6648608856345074,
+    "false_output": 0.06607369815602022
+  },
+  "results": {
+    "v09": {
+      "cost": 4224,
+      "saving": 0.65625,
+      "absolute": {
+        "member": 0.6379128250421262,
+        "oracle": 0.8367139030905331,
+        "checked": 0.7834192911783854,
+        "worst_type": 0.6614647083920682,
+        "false_output": 0.06647850485409007
+      },
+      "delta_beneficial": {
+        "member": -0.0022334678500306373,
+        "oracle": -0.0036570231119791665,
+        "checked": -0.0032854267195159314,
+        "worst_type": -0.0033961772424382962,
+        "false_output": -0.00040480669806985297
+      },
+      "mean_lower": {
+        "member": -0.0030449656883921985,
+        "oracle": -0.004685747869460925,
+        "checked": -0.004232981275713542,
+        "worst_type": -0.0052753908096819825,
+        "false_output": -0.0006863343099584276
+      },
+      "mean_upper": {
+        "member": -0.001421970011669076,
+        "oracle": -0.0026282983544974083,
+        "checked": -0.002337872163318321,
+        "worst_type": -0.0015169636751946104,
+        "false_output": -0.00012327908618127838
+      },
+      "worst_env_lower": {
+        "member": -0.00859725265438687,
+        "oracle": -0.016101363903670302,
+        "checked": -0.014572217273286881,
+        "worst_type": -0.020337064860116636,
+        "false_output": -0.003383432998704801
+      },
+      "status": "PASS",
+      "worst_environment": "sharp_specialists"
+    },
+    "conservative": {
+      "cost": 5376,
+      "saving": 0.5625,
+      "absolute": {
+        "member": 0.6399241428749234,
+        "oracle": 0.8389171525543812,
+        "checked": 0.7855039110370711,
+        "worst_type": 0.6634107078645827,
+        "false_output": 0.06613578048406862
+      },
+      "delta_beneficial": {
+        "member": -0.00022215001723345588,
+        "oracle": -0.0014537736481311275,
+        "checked": -0.0012008068608302697,
+        "worst_type": -0.0014501777699226965,
+        "false_output": -6.208232804840686e-05
+      },
+      "mean_lower": {
+        "member": -0.0007909652850529236,
+        "oracle": -0.002235804202716978,
+        "checked": -0.0019119489944181417,
+        "worst_type": -0.002954199476491979,
+        "false_output": -0.00027312061467080716
+      },
+      "mean_upper": {
+        "member": 0.00034666525058601186,
+        "oracle": -0.0006717430935452774,
+        "checked": -0.0004896647272423978,
+        "worst_type": 5.384393664658563e-05,
+        "false_output": 0.00014895595857399347
+      },
+      "worst_env_lower": {
+        "member": -0.004709284895805624,
+        "oracle": -0.01391630036759752,
+        "checked": -0.01107094291430797,
+        "worst_type": -0.019172636578059433,
+        "false_output": -0.0017069140394088329
+      },
+      "status": "PASS",
+      "worst_environment": "rare_specialization"
+    },
+    "wide_screen": {
+      "cost": 6912,
+      "saving": 0.4375,
+      "absolute": {
+        "member": 0.6399227965111826,
+        "oracle": 0.8399023916207108,
+        "checked": 0.7862776214001226,
+        "worst_type": 0.6642458799594706,
+        "false_output": 0.06612590714996937
+      },
+      "delta_beneficial": {
+        "member": -0.0002234963809742647,
+        "oracle": -0.0004685345818014706,
+        "checked": -0.000427096497778799,
+        "worst_type": -0.0006150056750361127,
+        "false_output": -5.2208993949142154e-05
+      },
+      "mean_lower": {
+        "member": -0.00064889151349977,
+        "oracle": -0.0010314369907959411,
+        "checked": -0.000943728605246306,
+        "worst_type": -0.0016930036946298348,
+        "false_output": -0.00020672676687227552
+      },
+      "mean_upper": {
+        "member": 0.00020189875155124064,
+        "oracle": 9.436782719299996e-05,
+        "checked": 8.953560968870806e-05,
+        "worst_type": 0.0004629923445576095,
+        "false_output": 0.0001023087789739912
+      },
+      "worst_env_lower": {
+        "member": -0.0044682330583934605,
+        "oracle": -0.006839536781395565,
+        "checked": -0.006165438270999048,
+        "worst_type": -0.011456027964523722,
+        "false_output": -0.001650297502409768
+      },
+      "status": "PASS",
+      "worst_environment": "sharp_specialists"
+    }
+  },
+  "selected": "v09",
+  "runtime_s": 13.892824924000024
+}

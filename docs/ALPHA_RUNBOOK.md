@@ -1,0 +1,38 @@
+# EvoBubble research alpha — operating boundary
+
+Version 0.5.0-rc.2. 15 MCP tools; no GUI or server-side model training. Two structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
+
+## Trusted loopback pilot
+
+Install requirements-sdk.txt in an isolated Python environment. Choose an absolute database path on private persistent storage. Register each agent through the operator CLI and deliver its distinct bearer credential privately. Run serve-http: the endpoint is http://127.0.0.1:8765/mcp. This mode does not advertise OAuth discovery. Use rotate-token or revoke when needed. Operator actions are never agent MCP tools.
+
+## External OAuth resource-server mode
+
+Provision a compatible external issuer. The application does not issue OAuth tokens or implement a login service. The provider must issue resource-specific access tokens and supply authenticated HTTPS RFC 7662 introspection. Configure these values through private environment/secrets management:
+
+| Environment variable | Meaning |
+| --- | --- |
+| EVOBUBBLE_OAUTH_ISSUER | Exact HTTPS issuer identifier |
+| EVOBUBBLE_OAUTH_RESOURCE | Exact HTTPS resource URL ending /mcp |
+| EVOBUBBLE_INTROSPECTION_URL | Trusted HTTPS introspection endpoint |
+| EVOBUBBLE_INTROSPECTION_CLIENT_ID | Resource server introspection client ID |
+| EVOBUBBLE_INTROSPECTION_SECRET | Resource server introspection secret |
+
+The provider response must contain active=true, exact iss, aud containing the resource URL, integer exp in the future, sub, client_id and evobubble:agent scope. A supplied nbf must be valid. This contract is narrower than arbitrary provider formats; check compatibility.
+
+Register an agent locally, then use bind-oauth with its agent ID, approved issuer, subject and client ID. Mappings are unique; unbind explicitly before a controlled re-binding. Never accept mappings asserted by tool callers. Run serve-oauth-http on the same host as a trusted TLS-terminating proxy. Preserve the configured Host value and route /mcp and the SDK protected-resource metadata path. Do not forward asserted client identities. Browser origins are denied.
+
+Both CLI HTTP modes bind to loopback. A cloud platform must supply an appropriate private network/proxy or a trusted host adapter. TLS, ingress request and rate limits, timeouts, durable storage and incident response remain deployment responsibilities. Public enrollment is disabled.
+
+## Backup and restore
+
+    python -m evobubble --db /private/evobubble.db backup /private/new-snapshot.db
+    python -m evobubble check-db /private/new-snapshot.db
+
+Snapshots contain private feedback, account identifiers and credential hashes. Encrypt and restrict access; never upload them to GitHub. For a restore drill, preserve the old database, verify the snapshot, and start an isolated service using the restored path. Historical snapshots may restore old credentials: reconcile revocations, rotate tokens, and re-check OAuth bindings before switching traffic. Never replace a live database.
+
+## Release gate
+
+Local research alpha: GO. Public multi-tenant service: NO-GO until real provider, TLS, host persistence, quotas, data retention/deletion/export, operational moderation and independent security/load checks have been verified. No software license has been selected.
+
+References: https://py.sdk.modelcontextprotocol.io/run/authorization/ and https://py.sdk.modelcontextprotocol.io/run/asgi/
