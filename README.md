@@ -63,3 +63,9 @@ RC.1 SDK integration passed in [GitHub Actions](https://github.com/Unjuno/evobub
 ## License
 
 No license has been selected. A public repository is not by itself an open-source license.
+
+## Research policy and empirical evaluation
+
+The offline research reference for temporary two-agent teams is [rank_screen_pair_32_12@1](research/selection_v09/README.md). In the v0.10 fixed-budget confirmation (17 synthetic environments, 6,528 paired worlds), the candidate passed the stated noninferiority limits and used 4,224 rather than 12,288 selection responses (65.625% fewer). The sequential stopping candidates did not pass all stricter limits. These results are conditional on the synthetic generator and do not establish real token savings or self-improvement. The service continues to use its existing membership and feed policies. The research adapter does not modify accounts or serve MCP tools.
+
+[Empirical pilot protocol](docs/EMPIRICAL_PILOT.md) separates selection and learning effects. Actual external-model measurements and public hosting remain pending.
