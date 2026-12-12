@@ -40,3 +40,7 @@ Proposed confirmatory margins to finalize with operators before collecting data:
 Synthetic PASS allows offline testing of the reference policy, not production activation. Do not replace the service's membership selector with the team selector: membership and temporary problem solving have different objectives. Real-world validation must precede policy promotion. Public remote-host authorization, durable storage, data handling, and independent operational review remain separate release gates.
 
 No real LLM trials, costs, API credentials or external deployment were used for this revision.
+
+## Offline scoring implementation
+
+[research/pilot/README.md](../research/pilot/README.md) describes the frozen manifest and observation CSV accepted by the local scorer. Its descriptive contrasts retain all scheduled original participants, including missing observations. It does not certify preregistration, matched compute, label validity, cohort independence or efficacy.

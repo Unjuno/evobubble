@@ -22,6 +22,9 @@ def main():
     r=sub.add_parser('revoke');r.add_argument('agent')
     r=sub.add_parser('backup');r.add_argument('destination')
     r=sub.add_parser('check-db');r.add_argument('path')
+    sub.add_parser('operator-status')
+    r=sub.add_parser('set-write-pause');r.add_argument('state',choices=['paused','active']);r.add_argument('reason')
+    r=sub.add_parser('set-account-limit');r.add_argument('limit',type=int);r.add_argument('reason')
     r=sub.add_parser('inspect');r.add_argument('kind',choices=['reports','appeals','challenges','audit'])
     args=p.parse_args(); os.umask(0o077)
     try:
@@ -52,6 +55,9 @@ def main():
         elif args.cmd=='shadow-policy':result=core.shadow_policy(args.domain,args.policy)
         elif args.cmd=='rotate-token':result=core.rotate_token(args.agent)
         elif args.cmd=='revoke':result=core.revoke(args.agent)
+        elif args.cmd=='operator-status':result=core.operator_status()
+        elif args.cmd=='set-write-pause':result=core.set_write_pause(args.state=='paused',args.reason)
+        elif args.cmd=='set-account-limit':result=core.set_account_limit(args.limit,args.reason)
         elif args.cmd=='inspect':result=core.inspect(args.kind)
         print(json.dumps(result,ensure_ascii=False,indent=2))
     except AppError as e:

@@ -8,6 +8,8 @@ from .policies import POLICIES, DEFAULT_POLICY, aggregate, select, FEED_POLICIES
 DOMAINS = ('arithmetic','algebra')
 RULES = ('credential_exposure','falsification','unauthorized_content')
 MAX_TEXT = 2000
+DEFAULT_ACTIVE_ACCOUNT_LIMIT = 64
+MAX_ACTIVE_ACCOUNT_LIMIT = 256
 class AppError(Exception): pass
 
 # Per-call credential, never a mutable process-wide current agent.
@@ -64,6 +66,12 @@ class Core:
             c.execute('PRAGMA journal_mode=WAL')
         finally: c.close()
         with self.tx() as c:
+            # Migrate an older schema atomically. Never reset existing controls
+            # when an already initialized operations table lacks its state row.
+            if not c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='operations'").fetchone():
+                c.execute('CREATE TABLE operations(singleton INTEGER PRIMARY KEY CHECK(singleton=1),paused INTEGER NOT NULL CHECK(paused IN (0,1)),active_account_limit INTEGER NOT NULL CHECK(active_account_limit BETWEEN 1 AND 256))')
+                c.execute('INSERT INTO operations VALUES (1,0,?)',(DEFAULT_ACTIVE_ACCOUNT_LIMIT,))
+            self._operations(c)
             for d in DOMAINS:
                 c.execute('INSERT OR IGNORE INTO policies VALUES (?,?)',(d,DEFAULT_POLICY))
                 c.execute('INSERT OR IGNORE INTO feed_policies VALUES (?,?)',(d,DEFAULT_FEED_POLICY))
@@ -105,10 +113,37 @@ class Core:
         finally: c.close()
     def audit(self,c,actor,event,detail):
         c.execute('INSERT INTO audit(at,actor,event,detail) VALUES (?,?,?,?)',(time.time(),actor,event,json.dumps(detail,ensure_ascii=False,sort_keys=True)))
+    def _operations(self,c):
+        row=c.execute('SELECT paused,active_account_limit FROM operations WHERE singleton=1').fetchone()
+        if row is None: raise AppError('operations_state_unavailable')
+        return {'writes_paused':bool(row['paused']),'active_account_limit':row['active_account_limit']}
+    def _require_mutation_enabled(self,c):
+        if self._operations(c)['writes_paused']: raise AppError('writes_paused')
+    def operator_status(self):
+        with self.tx() as c:
+            return {**self._operations(c),'active_accounts':c.execute('SELECT COUNT(*) FROM agents WHERE revoked=0').fetchone()[0]}
+    def set_write_pause(self,paused,reason):
+        if type(paused) is not bool: raise AppError('invalid_pause_state')
+        reason=bounded(reason)
+        with self.tx() as c:
+            old=self._operations(c)['writes_paused']
+            c.execute('UPDATE operations SET paused=? WHERE singleton=1',(int(paused),))
+            self.audit(c,'operator','write_pause',{'old':old,'new':paused,'reason':reason})
+            return self._operations(c)
+    def set_account_limit(self,limit,reason):
+        integer(limit,1,MAX_ACTIVE_ACCOUNT_LIMIT);reason=bounded(reason)
+        with self.tx() as c:
+            old=self._operations(c)['active_account_limit']
+            c.execute('UPDATE operations SET active_account_limit=? WHERE singleton=1',(limit,))
+            self.audit(c,'operator','active_account_limit',{'old':old,'new':limit,'reason':reason})
+            return self._operations(c)
     def register(self,name,descriptor):
         name,descriptor=bounded(name,80),bounded(descriptor,200)
         a=uid(); token=secrets.token_urlsafe(32)
         with self.tx() as c:
+            self._require_mutation_enabled(c)
+            if c.execute('SELECT COUNT(*) FROM agents WHERE revoked=0').fetchone()[0]>=self._operations(c)['active_account_limit']:
+                raise AppError('active_account_limit')
             c.execute('INSERT INTO agents(id,name,token_hash) VALUES (?,?,?)',(a,name,token_hash(token)))
             c.execute('INSERT INTO versions VALUES (?,?,?,?)',(a,1,descriptor,time.time()))
             self.audit(c,'operator','register',{'agent':a})
@@ -158,9 +193,10 @@ class Core:
         r=c.execute('SELECT n FROM action_budget WHERE agent=? AND kind=? AND day=?',(a,kind,day)).fetchone()
         if r and r[0]>=limit: raise AppError('daily_action_limit')
         c.execute('INSERT INTO action_budget VALUES (?,?,?,1) ON CONFLICT(agent,kind,day) DO UPDATE SET n=n+1',(a,kind,day))
-    def principal(self,c,a,write=False):
+    def principal(self,c,a,write=False,mutation=False):
         row=c.execute('SELECT id,name,version,restricted,revoked FROM agents WHERE id=?',(a,)).fetchone()
         if not row or row['revoked']: raise AppError('unauthorized')
+        if write or mutation: self._require_mutation_enabled(c)
         if write and row['restricted']: raise AppError('restricted')
         return row
     def set_policy(self,d,key):
@@ -209,6 +245,7 @@ class Core:
                 own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
                 row['communities'].append({'domain':d,'policy':key,**own})
             row['learning_required']=False
+            row['writes_paused']=self._operations(c)['writes_paused']
             return row
     def update_version(self,a,descriptor):
         descriptor=bounded(descriptor,200)
@@ -270,7 +307,7 @@ class Core:
     def ack(self,a,id):
         integer(id,1,2**63-1)
         with self.tx() as c:
-            self.principal(c,a)
+            self.principal(c,a,mutation=True)
             if not c.execute('UPDATE feedback SET acked=1 WHERE agent=? AND id=?',(a,id)).rowcount: raise AppError('not_found')
             return {'acknowledged':True,'learning_inferred':False}
     def submit_fact(self,a,op,x,y,value,visibility="public"):
@@ -303,7 +340,7 @@ class Core:
         # withdraws publication and records an auditable correction; no account sanction.
         bounded(id,64)
         with self.tx() as c:
-            r=self.principal(c,a)
+            r=self.principal(c,a,mutation=True)
             if not self.can_read_knowledge(c,a,id): raise AppError('not_found')
             self.quota(c,a,'recheck',48)
             obj=c.execute('SELECT * FROM knowledge WHERE id=?',(id,)).fetchone()
@@ -346,7 +383,7 @@ class Core:
         bounded(id,64); evidence=bounded(evidence)
         if rule not in RULES: raise AppError('unknown_rule')
         with self.tx() as c:
-            self.principal(c,a)
+            self.principal(c,a,mutation=True)
             if not self.can_read_knowledge(c,a,id): raise AppError('not_found')
             self.quota(c,a,'report',12)
             rep=uid(); c.execute('INSERT INTO reports VALUES (?,?,?,?,?,?,?)',(rep,a,id,rule,evidence,'pending',time.time()))
@@ -368,7 +405,7 @@ class Core:
     def appeal(self,a,decision,body):
         bounded(decision,64); body=bounded(body)
         with self.tx() as c:
-            self.principal(c,a)
+            self.principal(c,a,mutation=True)
             if not c.execute('SELECT 1 FROM decisions WHERE id=? AND agent=?',(decision,a)).fetchone(): raise AppError('not_found')
             existing=c.execute('SELECT id FROM appeals WHERE agent=? AND decision=? AND status=?',(a,decision,'pending')).fetchone()
             if existing: return {'id':existing[0],'status':'pending'}

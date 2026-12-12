@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.2 (2026-12-10)
+# Release gate — 0.5.0-rc.2 with pre-publication review (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## Pre-publication review
+
+See [PREPUBLICATION_REVIEW.md](PREPUBLICATION_REVIEW.md) for the additional operating controls, test results, empirical pilot scoring tool and remaining blocking gates. Local testing is not public deployment approval.
 
 ## RC.2 verification
 
