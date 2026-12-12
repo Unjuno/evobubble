@@ -1,6 +1,7 @@
 """Operator-only SQLite snapshot and integrity checks. Backups are private data."""
 import os
 import sqlite3
+from contextlib import closing
 from pathlib import Path
 from .core import AppError
 
@@ -8,14 +9,16 @@ def verify_db(path):
     p=Path(path).resolve()
     if not p.is_file():raise AppError('database_not_found')
     try:
-        with sqlite3.connect(p.as_uri()+'?mode=ro',uri=True) as c:
+        with closing(sqlite3.connect(p.as_uri()+'?mode=ro',uri=True)) as c:
             if c.execute('PRAGMA integrity_check').fetchall()!=[('ok',)]:
                 raise AppError('database_integrity_failed')
             if c.execute('PRAGMA foreign_key_check').fetchone():
                 raise AppError('database_foreign_key_failed')
-            required={'agents','feedback','knowledge','outcomes','audit','oauth_bindings'}
+            required={'agents','versions','policies','feed_policies','tasks','outcomes','feedback','knowledge','challenges','reports','decisions','appeals','audit','oauth_bindings','action_budget'}
             present={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not required<=present:raise AppError('database_schema_incomplete')
+            if 'operations' in present and c.execute('SELECT COUNT(*) FROM operations WHERE singleton=1 AND paused IN (0,1) AND active_account_limit BETWEEN 1 AND 256').fetchone()[0]!=1:
+                raise AppError('operations_state_unavailable')
         return {'integrity':'ok','foreign_keys':'ok'}
     except sqlite3.Error as exc:
         raise AppError('database_check_failed') from exc

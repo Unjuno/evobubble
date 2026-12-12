@@ -34,3 +34,4 @@ jobs:
       - run: python -m pip install -r research/selection_v09/requirements.txt
       - run: python -m unittest -v test_sequential test_staged_policy
         working-directory: research/selection_v09
+      - run: python -m unittest discover -s research/pilot -v
