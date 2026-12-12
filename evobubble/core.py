@@ -3,8 +3,8 @@ import hashlib, json, secrets, sqlite3, time, uuid, threading
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
-from .policies import POLICIES, DEFAULT_POLICY, aggregate, select, FEED_POLICIES, DEFAULT_FEED_POLICY
-from . import optimization
+from .policies import POLICIES, DEFAULT_POLICY, aggregate, FEED_POLICIES, DEFAULT_FEED_POLICY
+from . import optimization, evidence
 
 DOMAINS = ('arithmetic','algebra','optimization')
 RULES = ('credential_exposure','falsification','unauthorized_content')
@@ -62,7 +62,8 @@ CREATE TABLE IF NOT EXISTS action_budget(agent TEXT REFERENCES agents(id),kind T
 class Core:
     def __init__(self,path):
         self.path=path
-        self._selection_lock=threading.Lock()
+        self._selection_lock=threading.RLock()
+        self._evidence_cache=evidence.EvidenceCache()
         c=sqlite3.connect(self.path,timeout=10)
         try:
             c.executescript(SCHEMA)
@@ -75,6 +76,8 @@ class Core:
                 c.execute('CREATE TABLE operations(singleton INTEGER PRIMARY KEY CHECK(singleton=1),paused INTEGER NOT NULL CHECK(paused IN (0,1)),active_account_limit INTEGER NOT NULL CHECK(active_account_limit BETWEEN 1 AND 256))')
                 c.execute('INSERT INTO operations VALUES (1,0,?)',(DEFAULT_ACTIVE_ACCOUNT_LIMIT,))
             self._operations(c)
+            try: evidence.ensure_schema(c)
+            except evidence.EvidenceStateError as exc: raise AppError(str(exc)) from exc
             for d in DOMAINS:
                 c.execute('INSERT OR IGNORE INTO policies VALUES (?,?)',(d,DEFAULT_POLICY))
                 c.execute('INSERT OR IGNORE INTO feed_policies VALUES (?,?)',(d,DEFAULT_FEED_POLICY))
@@ -244,15 +247,24 @@ class Core:
         with self._selection_lock:
             agents=c.execute('SELECT id,version FROM agents WHERE revoked=0 AND restricted=0 ORDER BY id').fetchall()
             grouped=defaultdict(list)
-            cursor=c.execute('SELECT o.agent,o.correct,o.created FROM outcomes o JOIN agents a ON a.id=o.agent AND a.version=o.version WHERE o.domain=? AND a.revoked=0 AND a.restricted=0',(d,))
+            cursor=c.execute('SELECT o.agent,o.correct,o.created FROM outcomes o JOIN agents a ON a.id=o.agent AND a.version=o.version WHERE o.domain=? AND a.revoked=0 AND a.restricted=0 ORDER BY o.agent,o.created,o.rowid',(d,))
             cursor.row_factory=None
             for agent,correct,created in cursor:
                 grouped[agent].append((correct,created))
             return [(a['id'],aggregate(grouped[a['id']],now,policy)) for a in agents]
+    def ranked_candidates(self,c,d,policy,now):
+        # The cache is disposable. The database snapshot is authoritative.
+        # The fallback reference scan takes the same lock, so perform it
+        # outside the cache lock via a reentrant lock.
+        with self._selection_lock:
+            try:
+                return evidence.rank_cached(self._evidence_cache,c,d,policy,now,self.candidates)
+            except evidence.EvidenceStateError as exc:
+                raise AppError(str(exc)) from exc
     def membership(self,c,d):
         key=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
         pol=POLICIES[key]
-        return key,select(self.candidates(c,d,pol,time.time()),pol)
+        return key,self.ranked_candidates(c,d,pol,time.time())
     def shadow_policy(self,d,key):
         self._operator_only()
         domain_ok(d)
@@ -260,7 +272,7 @@ class Core:
         with self.tx(read_only=True) as c:
             old=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
             now=time.time()
-            rankings={k:select(self.candidates(c,d,POLICIES[k],now),POLICIES[k]) for k in (old,key)}
+            rankings={k:self.ranked_candidates(c,d,POLICIES[k],now) for k in (old,key)}
             before={r['agent'] for r in rankings[old] if r['member']}
             after={r['agent'] for r in rankings[key] if r['member']}
             return {'domain':d,'active':old,'candidate':key,'active_members':len(before),'candidate_members':len(after),'would_enter':sorted(after-before),'would_leave':sorted(before-after),'evaluated_at':now,'applied':False}
@@ -317,19 +329,27 @@ class Core:
     def _feedback(self,c,a,v,kind,body):
         c.execute('INSERT INTO feedback(agent,version,kind,body,created) VALUES (?,?,?,?,?)',(a,v,kind,json.dumps(body,ensure_ascii=False),time.time()))
     def task_submit(self,a,task,answer):
-        bounded(task,64); integer(answer,-10**9,10**9)
+        integer(answer,-10**9,10**9)
+        return self._complete_task(a,task,answer,False)
+    def task_abstain(self,a,task):
+        # An explicit abstention ends the task and is unsuccessful evidence.
+        # A missing/unattempted response is not automatically an abstention.
+        return self._complete_task(a,task,None,True)
+    def _complete_task(self,a,task,answer,abstained):
+        bounded(task,64)
         with self.tx() as c:
             row=self.principal(c,a,True); v=row['version']
             t=c.execute('SELECT * FROM tasks WHERE id=? AND agent=? AND version=?',(task,a,v)).fetchone()
             if not t: raise AppError('not_found_or_stale')
             if t['submitted']: raise AppError('already_submitted')
-            correct=int(answer==t['answer']); now=time.time()
+            correct=int(not abstained and answer==t['answer']); now=time.time()
+            status='abstained' if abstained else 'correct' if correct else 'wrong'
             c.execute('UPDATE tasks SET submitted=1 WHERE id=?',(task,))
             c.execute('INSERT INTO outcomes VALUES (?,?,?,?,?,?)',(task,a,v,t['domain'],correct,now))
-            self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
+            self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'assessment_status':status,'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
             key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
-            self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'policy':key,'selection':own})
-            return {'accepted':True,'correct':bool(correct),'policy':key,'membership':own}
+            self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'assessment_status':status,'policy':key,'selection':own})
+            return {'accepted':True,'correct':bool(correct),'assessment_status':status,'policy':key,'membership':own}
     def feedback(self,a,after=0,limit=20):
         integer(after,0,2**63-1); integer(limit,1,100)
         with self.tx(read_only=True) as c:

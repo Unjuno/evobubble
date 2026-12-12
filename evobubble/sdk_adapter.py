@@ -54,6 +54,8 @@ def build_sdk_server(core, token=None, *, auth=None, token_verifier=None):
     def tasks_get(domain:D) -> dict[str, Any]: return invoke('tasks_get',domain=domain)
     @server.tool(description=descriptions['tasks_submit'])
     def tasks_submit(task:StrictStr,answer:StrictInt) -> dict[str, Any]: return invoke('tasks_submit',task=task,answer=answer)
+    @server.tool(description=descriptions['tasks_abstain'])
+    def tasks_abstain(task:StrictStr) -> dict[str, Any]: return invoke('tasks_abstain',task=task)
     @server.tool(description=descriptions['feedback_get'], annotations=read)
     def feedback_get(after:StrictInt=0,limit:StrictInt=20) -> dict[str, Any]: return invoke('feedback_get',after=after,limit=limit)
     @server.tool(description=descriptions['feedback_ack'])

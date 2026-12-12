@@ -1,5 +1,5 @@
 {
-  "version": "0.5.0rc5",
+  "version": "0.5.0rc6",
   "tools": [
     {
       "name": "agent_me",
@@ -74,6 +74,22 @@
         "required": [
           "task",
           "answer"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
+      "name": "tasks_abstain",
+      "description": "Explicitly end your own current-version assessment without an answer. Records unsuccessful evidence, not a sanction.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "task": {
+            "type": "string"
+          }
+        },
+        "required": [
+          "task"
         ],
         "additionalProperties": false
       }

@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.5 (2026-12-12)
+# Release gate — 0.5.0-rc.6 (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.6 performance and integration
+
+See [REVIEW_RC6.md](REVIEW_RC6.md) and [RC6_RESULTS.json](RC6_RESULTS.json). Local research GO; public deployment NO-GO. Real local model integration completed, but no controlled learning efficacy study has been performed. A bounded cache, explicit abstention and 122 passing local tests do not establish public-host safety.
 
 ## RC.5 final staged audit
 

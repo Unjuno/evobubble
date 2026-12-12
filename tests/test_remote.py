@@ -96,7 +96,7 @@ class RemoteTests(SocketFixture):
                             tools=(await a.list_tools()).tools
                             self.assertTrue(all(t.description for t in tools))
                             names={t.name for t in tools}
-                            self.assertEqual(len(names),16)
+                            self.assertEqual(len(names),17)
                             self.assertNotIn('register',names)
                             for _ in range(8):
                                 task=await call(a,'tasks_get',{'domain':'arithmetic'})
@@ -120,6 +120,12 @@ class RemoteTests(SocketFixture):
                             self.assertTrue(rechecked['correct'])
                             self.assertEqual(rechecked['method'],'bounded_knapsack_enumeration@1')
                             self.assertEqual((await call(a,'agent_me'))['communities'][2]['evidence_count'],0)
+                            next_task=await call(a,'tasks_get',{'domain':'optimization'})
+                            abstained=await call(a,'tasks_abstain',{'task':next_task['id']})
+                            self.assertEqual(abstained['assessment_status'],'abstained')
+                            self.assertFalse(abstained['correct'])
+                            self.assertEqual((await call(a,'agent_me'))['communities'][2]['evidence_count'],1)
+                            self.assertEqual((await call(b,'feedback_get'))['items'],[])
                             for _ in range(5):
                                 ra,rb=await asyncio.gather(call(a,'agent_me'),call(b,'agent_me'))
                                 self.assertEqual(ra['id'],self.a['agent_id'])

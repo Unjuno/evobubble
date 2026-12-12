@@ -78,7 +78,7 @@ class Tests(unittest.TestCase):
         s=Session(self.core,self.a)
         def req(method,params={},id=1):return s.handle({'jsonrpc':'2.0','id':id,'method':method,'params':params})
         self.assertIn('error',req('tools/list'));self.assertEqual(req('initialize',{'protocolVersion':'2025-11-25'})['result']['protocolVersion'],'2025-11-25')
-        s.handle({'jsonrpc':'2.0','method':'notifications/initialized'});self.assertEqual(len(req('tools/list')['result']['tools']),16)
+        s.handle({'jsonrpc':'2.0','method':'notifications/initialized'});self.assertEqual(len(req('tools/list')['result']['tools']),17)
         self.assertTrue(req('tools/call',{'name':'tasks_submit','arguments':{'task':'x','answer':True}})['result']['isError'])
         self.assertTrue(req('tools/call',{'name':'agent_me','arguments':{'agent':self.b}})['result']['isError'])
         self.assertEqual(req('tools/call',{'name':'agent_me'})['result']['structuredContent']['id'],self.a)

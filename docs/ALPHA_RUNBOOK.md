@@ -1,6 +1,6 @@
 # EvoBubble research alpha — operating boundary
 
-Version 0.5.0-rc.5. 16 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
+Version 0.5.0-rc.6. 17 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
 
 ## Trusted loopback pilot
 
@@ -56,3 +56,7 @@ References: https://py.sdk.modelcontextprotocol.io/run/authorization/ and https:
 ## RC.5 audit operating notes
 
 The CLI and transport use read-consistent snapshots for read operations, while mutations retain transactional authorization and state checks. A read begun before an operator change can finish on its existing snapshot; new requests must observe current credentials and controls. Selection scans are serialized within one Core process to bound local CPU contention. This does not bound storage, total request rate or multiprocess resource use. Database checks include selected logical record invariants; do not treat them as full data provenance or restore certification. See FINAL_AUDIT_RC5.md for measured long-history tradeoffs and the still-blocking hosted pilot conditions.
+
+## RC.6 evidence and abstention
+
+Upgrade all service processes together after backup and verification. Startup migrates the revision metadata additively and checks it against the raw outcomes. Cache is disposable; do not edit triggers or metadata directly, and never replace an open database file. See REVIEW_RC6.md for cache limits and numeric replay behavior. Explicit tasks_abstain ends an assigned task with unsuccessful evidence and a separate status; do not automatically convert missing/incomplete tasks into abstention. The local real-model smoke is an operator-side research adapter, not server-side training or a production dependency.
