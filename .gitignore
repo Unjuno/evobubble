@@ -25,3 +25,9 @@ credentials.json
 .DS_Store
 .idea/
 .vscode/
+
+# Private experiment keys and participant records (use a separate private directory)
+pilot-private/
+seed.json
+answer_key.json
+participant-records/

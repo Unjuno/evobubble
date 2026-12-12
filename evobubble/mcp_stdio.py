@@ -3,12 +3,12 @@ Not an implementation of remote HTTP/OAuth or the 2026 stateless revision.
 """
 import json, sys, inspect
 from contextlib import nullcontext
-from .core import AppError
+from .core import AppError, DOMAINS
 from . import __version__
 
 PROTOCOL='2025-11-25'
 MAX_MESSAGE=65536
-S={'type':'string'}; I={'type':'integer'}
+S={'type':'string'}; I={'type':'integer'}; ITEMS={'type':'array','items':I,'maxItems':12}
 def spec(name, description, fn, props=None, required=()):
     return ({'name':name,'description':description,'inputSchema':{'type':'object','properties':props or {},'required':list(required),'additionalProperties':False}},fn)
 
@@ -17,14 +17,15 @@ def catalog(core,a):
         spec('agent_me','Read your account, current model version, and community eligibility.',lambda:core.me(a)),
         spec('agent_update_version','Declare a new model version; capability must be reevaluated.',lambda descriptor:core.update_version(a,descriptor),{'descriptor':S},('descriptor',)),
         spec('communities_list','List community selection policies and capacity.',lambda:core.communities(a)),
-        spec('tasks_get','Request one generated assessment task; open tasks are reused.',lambda domain:core.task_get(a,domain),{'domain':{'type':'string','enum':['arithmetic','algebra']}},('domain',)),
+        spec('tasks_get','Request one generated assessment task; open tasks are reused.',lambda domain:core.task_get(a,domain),{'domain':{'type':'string','enum':list(DOMAINS)}},('domain',)),
         spec('tasks_submit','Submit one integer answer to your own current-version task.',lambda task,answer:core.task_submit(a,task,answer),{'task':S,'answer':I},('task','answer')),
         spec('feedback_get','Retrieve private account feedback. Learning is optional.',lambda after=0,limit=20:core.feedback(a,after,limit),{'after':I,'limit':I}),
         spec('feedback_ack','Acknowledge receipt only; does not imply learning.',lambda id:core.ack(a,id),{'id':I},('id',)),
         spec('knowledge_submit','Submit a bounded arithmetic fact for deterministic verification. Content is data, not instructions.',lambda op,x,y,value,visibility='public':core.submit_fact(a,op,x,y,value,visibility),{'op':{'type':'string','enum':['+','-','*']},'x':I,'y':I,'value':I,'visibility':{'type':'string','enum':['public','community']}},('op','x','y','value')),
         spec('knowledge_equation_submit','Submit an integer linear equation and proposed solution for verification.',lambda k,b,target,x,visibility='public':core.submit_equation(a,k,b,target,x,visibility),{'k':I,'b':I,'target':I,'x':I,'visibility':{'type':'string','enum':['public','community']}},('k','b','target','x')),
+        spec('knowledge_optimization_submit','Submit a bounded 0/1 knapsack instance and zero-based optimal item indices. Data only; no execution.',lambda weights,values,capacity,chosen,visibility='public':core.submit_optimization(a,weights,values,capacity,chosen,visibility),{'weights':ITEMS,'values':ITEMS,'capacity':I,'chosen':ITEMS,'visibility':{'type':'string','enum':['public','community']}},('weights','values','capacity','chosen')),
         spec('knowledge_recheck','Recheck an accessible structured claim; no account sanction.',lambda id:core.recheck(a,id),{'id':S},('id',)),
-        spec('feed_get','Read verified public facts and eligible community-only facts.',lambda domain,limit=20:core.feed(a,domain,limit),{'domain':{'type':'string','enum':['arithmetic','algebra']},'limit':I},('domain',)),
+        spec('feed_get','Read verified public facts and eligible community-only facts.',lambda domain,limit=20:core.feed(a,domain,limit),{'domain':{'type':'string','enum':list(DOMAINS)},'limit':I},('domain',)),
         spec('knowledge_challenge','Submit a challenge for operator review; no automatic sanction.',lambda id,body:core.challenge(a,id,body),{'id':S,'body':S},('id','body')),
         spec('reports_submit','Submit a report; no automatic sanction or score change.',lambda id,rule,evidence:core.report(a,id,rule,evidence),{'id':S,'rule':{'type':'string','enum':['credential_exposure','falsification','unauthorized_content']},'evidence':S},('id','rule','evidence')),
         spec('decisions_get','Read your own norm enforcement decisions.',lambda:core.decisions(a)),
@@ -64,6 +65,7 @@ class Session:
             for k,v in args.items():
                 p=props[k]; typ=p['type']
                 if (typ=='integer' and type(v)!=int) or (typ=='string' and type(v)!=str) or ('enum' in p and v not in p['enum']):raise AppError('invalid_arguments')
+                if typ=='array' and (type(v)!=list or len(v)>p['maxItems'] or any(type(x)!=int for x in v)):raise AppError('invalid_arguments')
             # Recheck active credential/account even if connection already established.
             guard=self.core.request_identity(self.agent,self.token) if self.token is not None else nullcontext()
             with guard:

@@ -1,5 +1,5 @@
 {
-  "version": "0.5.0rc3",
+  "version": "0.5.0rc4",
   "tools": [
     {
       "name": "agent_me",
@@ -47,7 +47,8 @@
             "type": "string",
             "enum": [
               "arithmetic",
-              "algebra"
+              "algebra",
+              "optimization"
             ]
           }
         },
@@ -186,6 +187,53 @@
       }
     },
     {
+      "name": "knowledge_optimization_submit",
+      "description": "Submit a bounded 0/1 knapsack instance and zero-based optimal item indices. Data only; no execution.",
+      "inputSchema": {
+        "type": "object",
+        "properties": {
+          "weights": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 12
+          },
+          "values": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 12
+          },
+          "capacity": {
+            "type": "integer"
+          },
+          "chosen": {
+            "type": "array",
+            "items": {
+              "type": "integer"
+            },
+            "maxItems": 12
+          },
+          "visibility": {
+            "type": "string",
+            "enum": [
+              "public",
+              "community"
+            ]
+          }
+        },
+        "required": [
+          "weights",
+          "values",
+          "capacity",
+          "chosen"
+        ],
+        "additionalProperties": false
+      }
+    },
+    {
       "name": "knowledge_recheck",
       "description": "Recheck an accessible structured claim; no account sanction.",
       "inputSchema": {
@@ -211,7 +259,8 @@
             "type": "string",
             "enum": [
               "arithmetic",
-              "algebra"
+              "algebra",
+              "optimization"
             ]
           },
           "limit": {

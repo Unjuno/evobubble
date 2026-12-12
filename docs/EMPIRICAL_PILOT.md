@@ -48,3 +48,7 @@ No real LLM trials, costs, API credentials or external deployment were used for 
 ### Missing-data sensitivity
 
 The RC.3 scorer additionally reports worst-case binary completion bounds for missing pre/post observations, arm changes, and signed contrasts. An increase in scheduled success is not necessarily an increase in capability: fewer missing responses alone may explain it. Use the bounds as descriptive sensitivity checks, not a causal or confidence interval. Preregister a missingness estimand and interpretation before a confirmatory study.
+
+## RC.4 benchmark preparation
+
+Use the offline [benchmark preparation and grading workflow](../research/pilot/README.md). It creates balanced-count panels across arithmetic, elementary algebra and bounded knapsack, keeps answer keys separate from prompts, and checks an independently frozen commitment. The scorer can report domain-level contrasts. Similarity of task counts does not imply equivalent difficulty or psychometric validity. The operator must keep held-out tasks isolated from public service feedback, enforce the experiment arms outside the production service, and separately measure actual total compute. These tools do not invoke an LLM.

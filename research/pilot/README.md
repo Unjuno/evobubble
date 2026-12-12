@@ -16,5 +16,20 @@ This does not establish randomization, label validity, equivalent pre/post diffi
 
 Tests:
 
-    cd research/pilot
-    python -m unittest -v test_score
+    PYTHONPATH=. python -m unittest discover -s research/pilot -v
+
+## Preparing a new benchmark
+
+From repository root, use a new private directory outside Git. Generate a fresh random benchmark seed and answer key, then store the printed commitment independently in the study protocol before collecting any observations. The same benchmark can be regenerated with its private seed and the exact generator/runtime revision.
+
+    PYTHONPATH=. python research/pilot/benchmark.py generate /private/new-pilot --per-domain 8
+    PYTHONPATH=. python research/pilot/benchmark.py prompts /private/new-pilot/answer_key.json pre /private/pre-prompts.json --commitment FROZEN_DIGEST
+    PYTHONPATH=. python research/pilot/benchmark.py manifest /private/new-pilot/answer_key.json /private/cohorts.json /private/manifest.json --commitment FROZEN_DIGEST
+    PYTHONPATH=. python research/pilot/benchmark.py grade /private/new-pilot/answer_key.json /private/replies.jsonl /private/observations.csv --commitment FROZEN_DIGEST
+    python research/pilot/score.py /private/manifest.json /private/observations.csv
+
+FROZEN_DIGEST is the benchmark commitment captured independently, not a value copied from a possibly altered key. Prompt exports include only task IDs, domains and questions. The operator must give the right panel to the right isolated agent/arm at the right time, and must not provide the answer key or held-out solutions in training or feedback. The cohort file contains a JSON array of cohort objects as described above.
+
+Each response JSONL row has agent_id, phase, task_id and response (a string or null for missing). Only pre/post observations are graded; strict signed ASCII integer responses are accepted. Nonconforming responses are abstentions. Duplicate or off-panel rows are rejected. The resulting CSV has no answer key. The manifest includes task_domains; the scorer reports the same contrasts and missing-data bounds separately by domain. No causal inference, model invocation, external cost accounting or automatic efficacy verdict is performed.
+
+Question IDs use canonicalized instance content to avoid exact duplicate instances; this does not establish semantic independence or equal difficulty. Panel counts are matched across three task families. Optimization labels are checked by dynamic programming and bounded exhaustive enumeration. Protect the private seed, answer key, prompt schedule, raw replies and output files. The digest establishes a commitment to a particular key, not its provenance or trustworthiness; preserve the frozen digest separately. Do not upload participant data or actual seeds to GitHub.

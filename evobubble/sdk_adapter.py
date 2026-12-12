@@ -41,7 +41,7 @@ def build_sdk_server(core, token=None, *, auth=None, token_verifier=None):
         body=result['result']
         if body.get('isError'): raise ToolError(body['content'][0]['text'])
         return body['structuredContent']
-    D=Literal['arithmetic','algebra']; V=Literal['public','community']
+    D=Literal['arithmetic','algebra','optimization']; V=Literal['public','community']
     R=Literal['credential_exposure','falsification','unauthorized_content']
     read=ToolAnnotations(read_only_hint=True,open_world_hint=False)
     @server.tool(description=descriptions['agent_me'], annotations=read)
@@ -62,6 +62,9 @@ def build_sdk_server(core, token=None, *, auth=None, token_verifier=None):
     def knowledge_submit(op:Literal['+','-','*'],x:StrictInt,y:StrictInt,value:StrictInt,visibility:V='public') -> dict[str, Any]: return invoke('knowledge_submit',op=op,x=x,y=y,value=value,visibility=visibility)
     @server.tool(description=descriptions['knowledge_equation_submit'])
     def knowledge_equation_submit(k:StrictInt,b:StrictInt,target:StrictInt,x:StrictInt,visibility:V='public') -> dict[str, Any]: return invoke('knowledge_equation_submit',k=k,b=b,target=target,x=x,visibility=visibility)
+    @server.tool(description=descriptions['knowledge_optimization_submit'])
+    def knowledge_optimization_submit(weights:list[StrictInt],values:list[StrictInt],capacity:StrictInt,chosen:list[StrictInt],visibility:V='public') -> dict[str, Any]:
+        return invoke('knowledge_optimization_submit',weights=weights,values=values,capacity=capacity,chosen=chosen,visibility=visibility)
     @server.tool(description=descriptions['knowledge_recheck'])
     def knowledge_recheck(id:StrictStr) -> dict[str, Any]: return invoke('knowledge_recheck',id=id)
     @server.tool(description=descriptions['feed_get'], annotations=read)

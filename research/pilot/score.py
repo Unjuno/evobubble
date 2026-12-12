@@ -45,6 +45,14 @@ def validate_manifest(manifest):
 
 def score(manifest, rows):
     panels,cohorts,enrollment=validate_manifest(manifest)
+    domain_map=manifest.get('task_domains')
+    domains=()
+    if domain_map is not None:
+        if not isinstance(domain_map,dict) or set(domain_map)!={q for panel in panels.values() for q in panel} or any(not isinstance(d,str) or not d for d in domain_map.values()):
+            raise ValueError('incomplete or invalid task-domain mapping')
+        domains=tuple(sorted({domain_map[q] for p in PHASES for q in panels[p]}))
+        if any(not any(domain_map[q]==d for q in panels[p]) for p in PHASES for d in domains):
+            raise ValueError('each measured domain must occur in both phases')
     observations={}
     for r in rows:
         a,phase,q,status=(r[k] for k in ('agent_id','phase','task_id','status'))
@@ -89,7 +97,7 @@ def score(manifest, rows):
         lower=sum(w*arm_results[a]['change_missing_sensitivity_bounds'][0 if w>=0 else 1] for a,w in weights.items())
         upper=sum(w*arm_results[a]['change_missing_sensitivity_bounds'][1 if w>=0 else 0] for a,w in weights.items())
         return {'estimate':estimate,'descriptive_se':se,'missing_sensitivity_bounds':[lower,upper]}
-    return {'unit':'cohort','outcome':'confirmed success per scheduled evaluation',
+    result={'unit':'cohort','outcome':'confirmed success per scheduled evaluation',
         'cohorts':outcomes,'arms':arm_results,'contrasts':{
         'feedback_given_selection_D_minus_B':contrast({'D':1,'B':-1}),
         'feedback_without_selection_C_minus_A':contrast({'C':1,'A':-1}),
@@ -101,6 +109,18 @@ def score(manifest, rows):
                   'Absent records are reported as missing, not observed wrong responses.',
                   'Missing-sensitivity bounds describe worst-case completion, not sampling confidence intervals or causal effects.',
                   'The operator must establish randomization, cohort independence, grading and data provenance.']}
+    # Reuse exactly the same estimand and missingness handling in each domain.
+    if domains:
+        result['by_domain']={}
+        for domain in domains:
+            filtered={p:[q for q in panels[p] if domain_map[q]==domain] for p in PHASES}
+            child={'cohorts':manifest['cohorts'],'panels':{
+                'selection':list(panels['selection']),'feedback':list(panels['feedback']),**filtered}}
+            rows=[{'agent_id':a,'phase':p,'task_id':q,'status':v}
+                  for (a,p,q),v in observations.items() if domain_map[q]==domain]
+            sub=score(child,rows)
+            result['by_domain'][domain]={'arms':sub['arms'],'contrasts':sub['contrasts']}
+    return result
 
 def main():
     p=argparse.ArgumentParser(description=__doc__)
