@@ -69,7 +69,7 @@ class Session:
             # Recheck active credential/account even if connection already established.
             guard=self.core.request_identity(self.agent,self.token) if self.token is not None else nullcontext()
             with guard:
-                with self.core.tx() as c:self.core.principal(c,self.agent)
+                with self.core.tx(read_only=True) as c:self.core.principal(c,self.agent)
                 result=fn(**args)
             if not isinstance(result,dict):result={'items':result}
             content={'content':[{'type':'text','text':json.dumps(result,ensure_ascii=False)}],'structuredContent':result,'isError':False}

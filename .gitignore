@@ -31,3 +31,8 @@ pilot-private/
 seed.json
 answer_key.json
 participant-records/
+
+# Local audit tools and coverage artifacts
+.audit-venv/
+.coverage
+.coverage.*

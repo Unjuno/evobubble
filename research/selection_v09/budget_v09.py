@@ -5,7 +5,7 @@ import numpy as np
 import csv,json,sys,platform,time
 from pathlib import Path
 from statistics import NormalDist
-from world_v08 import make_world,metrics,top,task_metrics,ENVS as BASE_ENVS,N,FIT,GUARD,TEST,METRICS
+from world_v08 import make_world,metrics,top,ENVS as BASE_ENVS,N,FIT,GUARD,TEST,METRICS
 T=FIT+GUARD; K=2
 ENVS=dict(BASE_ENVS, sharp_specialists={'special':3.2,'fam':2.5,'quality':.25}, near_ties={'quality':.07,'special':.15,'fam':.6})
 TUNE_ENVS=list(BASE_ENVS)[:8];TEST_ENVS=list(ENVS)

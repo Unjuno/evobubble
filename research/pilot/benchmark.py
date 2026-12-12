@@ -147,14 +147,14 @@ def private_json(path,data):
         f.write('\n')
 
 
-def main():
+def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     sub=p.add_subparsers(dest='cmd',required=True)
     g=sub.add_parser('generate');g.add_argument('directory');g.add_argument('--per-domain',type=int,default=8)
     q=sub.add_parser('prompts');q.add_argument('key');q.add_argument('phase',choices=PANELS);q.add_argument('destination');q.add_argument('--commitment',required=True)
     m=sub.add_parser('manifest');m.add_argument('key');m.add_argument('cohorts');m.add_argument('destination');m.add_argument('--commitment',required=True)
     g=sub.add_parser('grade');g.add_argument('key');g.add_argument('responses');g.add_argument('destination');g.add_argument('--commitment',required=True)
-    args=p.parse_args()
+    args=p.parse_args(argv)
     os.umask(0o077)
     if args.cmd=='generate':
         seed=secrets.token_bytes(32)

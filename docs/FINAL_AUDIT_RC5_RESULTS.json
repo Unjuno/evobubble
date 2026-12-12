@@ -1,0 +1,454 @@
+{
+  "review_date": "2026-12-12",
+  "baseline": "57a1e473e401404f42a5b563a261bc750fd2060f",
+  "candidate": "0.5.0rc5",
+  "environment": {
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "sdk": "2.3.0",
+    "numpy": "2.3.5",
+    "cpu": "AMD EPYC 9254 VM",
+    "logical_cpus": 4,
+    "clock": "not fixed",
+    "gpu": false
+  },
+  "tests": {
+    "service": 70,
+    "pilot": 20,
+    "selection": 14,
+    "all_passed": true,
+    "real_model_runs": 0
+  },
+  "coverage": {
+    "tool": "coverage.py 7.18.0",
+    "scope": "evobubble package and pilot benchmark/score",
+    "counts": {
+      "covered_lines": 1204,
+      "num_statements": 1272,
+      "covered_branches": 391,
+      "num_branches": 502
+    },
+    "by_file": {
+      "evobubble/__init__.py": {
+        "covered_lines": 1,
+        "num_statements": 1,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100",
+        "num_branches": 0,
+        "num_partial_branches": 0,
+        "covered_branches": 0,
+        "missing_branches": 0,
+        "percent_branches_covered": 100.0,
+        "percent_branches_covered_display": "100"
+      },
+      "evobubble/__main__.py": {
+        "covered_lines": 70,
+        "num_statements": 70,
+        "percent_covered": 100.0,
+        "percent_covered_display": "100",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100",
+        "num_branches": 40,
+        "num_partial_branches": 0,
+        "covered_branches": 40,
+        "missing_branches": 0,
+        "percent_branches_covered": 100.0,
+        "percent_branches_covered_display": "100"
+      },
+      "evobubble/core.py": {
+        "covered_lines": 471,
+        "num_statements": 478,
+        "percent_covered": 92.74193548387096,
+        "percent_covered_display": "93",
+        "missing_lines": 7,
+        "excluded_lines": 0,
+        "percent_statements_covered": 98.53556485355648,
+        "percent_statements_covered_display": "99",
+        "num_branches": 142,
+        "num_partial_branches": 38,
+        "covered_branches": 104,
+        "missing_branches": 38,
+        "percent_branches_covered": 73.2394366197183,
+        "percent_branches_covered_display": "73"
+      },
+      "evobubble/mcp_stdio.py": {
+        "covered_lines": 54,
+        "num_statements": 67,
+        "percent_covered": 74.76635514018692,
+        "percent_covered_display": "75",
+        "missing_lines": 13,
+        "excluded_lines": 0,
+        "percent_statements_covered": 80.59701492537313,
+        "percent_statements_covered_display": "81",
+        "num_branches": 40,
+        "num_partial_branches": 8,
+        "covered_branches": 26,
+        "missing_branches": 14,
+        "percent_branches_covered": 65.0,
+        "percent_branches_covered_display": "65"
+      },
+      "evobubble/oauth.py": {
+        "covered_lines": 86,
+        "num_statements": 108,
+        "percent_covered": 75.65789473684211,
+        "percent_covered_display": "76",
+        "missing_lines": 22,
+        "excluded_lines": 0,
+        "percent_statements_covered": 79.62962962962963,
+        "percent_statements_covered_display": "80",
+        "num_branches": 44,
+        "num_partial_branches": 7,
+        "covered_branches": 29,
+        "missing_branches": 15,
+        "percent_branches_covered": 65.9090909090909,
+        "percent_branches_covered_display": "66"
+      },
+      "evobubble/optimization.py": {
+        "covered_lines": 47,
+        "num_statements": 49,
+        "percent_covered": 94.20289855072464,
+        "percent_covered_display": "94",
+        "missing_lines": 2,
+        "excluded_lines": 0,
+        "percent_statements_covered": 95.91836734693878,
+        "percent_statements_covered_display": "96",
+        "num_branches": 20,
+        "num_partial_branches": 2,
+        "covered_branches": 18,
+        "missing_branches": 2,
+        "percent_branches_covered": 90.0,
+        "percent_branches_covered_display": "90"
+      },
+      "evobubble/policies.py": {
+        "covered_lines": 70,
+        "num_statements": 70,
+        "percent_covered": 98.93617021276596,
+        "percent_covered_display": "99",
+        "missing_lines": 0,
+        "excluded_lines": 0,
+        "percent_statements_covered": 100.0,
+        "percent_statements_covered_display": "100",
+        "num_branches": 24,
+        "num_partial_branches": 1,
+        "covered_branches": 23,
+        "missing_branches": 1,
+        "percent_branches_covered": 95.83333333333333,
+        "percent_branches_covered_display": "96"
+      },
+      "evobubble/remote.py": {
+        "covered_lines": 38,
+        "num_statements": 47,
+        "percent_covered": 79.66101694915254,
+        "percent_covered_display": "80",
+        "missing_lines": 9,
+        "excluded_lines": 0,
+        "percent_statements_covered": 80.85106382978724,
+        "percent_statements_covered_display": "81",
+        "num_branches": 12,
+        "num_partial_branches": 1,
+        "covered_branches": 9,
+        "missing_branches": 3,
+        "percent_branches_covered": 75.0,
+        "percent_branches_covered_display": "75"
+      },
+      "evobubble/sdk_adapter.py": {
+        "covered_lines": 73,
+        "num_statements": 77,
+        "percent_covered": 87.60330578512396,
+        "percent_covered_display": "88",
+        "missing_lines": 4,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.8051948051948,
+        "percent_statements_covered_display": "95",
+        "num_branches": 44,
+        "num_partial_branches": 11,
+        "covered_branches": 33,
+        "missing_branches": 11,
+        "percent_branches_covered": 75.0,
+        "percent_branches_covered_display": "75"
+      },
+      "evobubble/storage.py": {
+        "covered_lines": 70,
+        "num_statements": 74,
+        "percent_covered": 87.73584905660377,
+        "percent_covered_display": "88",
+        "missing_lines": 4,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.5945945945946,
+        "percent_statements_covered_display": "95",
+        "num_branches": 32,
+        "num_partial_branches": 9,
+        "covered_branches": 23,
+        "missing_branches": 9,
+        "percent_branches_covered": 71.875,
+        "percent_branches_covered_display": "72"
+      },
+      "research/pilot/benchmark.py": {
+        "covered_lines": 132,
+        "num_statements": 134,
+        "percent_covered": 93.36734693877551,
+        "percent_covered_display": "93",
+        "missing_lines": 2,
+        "excluded_lines": 0,
+        "percent_statements_covered": 98.50746268656717,
+        "percent_statements_covered_display": "99",
+        "num_branches": 62,
+        "num_partial_branches": 11,
+        "covered_branches": 51,
+        "missing_branches": 11,
+        "percent_branches_covered": 82.25806451612904,
+        "percent_branches_covered_display": "82"
+      },
+      "research/pilot/score.py": {
+        "covered_lines": 92,
+        "num_statements": 97,
+        "percent_covered": 91.36690647482014,
+        "percent_covered_display": "91",
+        "missing_lines": 5,
+        "excluded_lines": 0,
+        "percent_statements_covered": 94.84536082474227,
+        "percent_statements_covered_display": "95",
+        "num_branches": 42,
+        "num_partial_branches": 7,
+        "covered_branches": 35,
+        "missing_branches": 7,
+        "percent_branches_covered": 83.33333333333333,
+        "percent_branches_covered_display": "83"
+      }
+    },
+    "statement_percent": 94.65408805031447,
+    "branch_percent": 77.88844621513944
+  },
+  "static_review": {
+    "tool": "ruff 0.17.7",
+    "undefined_and_syntax_checks": "PASS",
+    "runtime_security_rule_checks": "PASS",
+    "initial_security_rule_flags": 3,
+    "historical_main_commits": 16,
+    "unique_blobs_reviewed": 109,
+    "limited_secret_pattern_matches": 0
+  },
+  "dependency_audit": {
+    "tool": "pip-audit 2.10.1",
+    "advisory_source": "PyPI vulnerability service",
+    "scope": "installed runtime distributions excluding pip/setuptools/wheel",
+    "environments": {
+      "sdk": {
+        "packages": [
+          {
+            "name": "annotated-types",
+            "version": "0.8.0"
+          },
+          {
+            "name": "anyio",
+            "version": "4.16.0"
+          },
+          {
+            "name": "attrs",
+            "version": "26.1.0"
+          },
+          {
+            "name": "cffi",
+            "version": "2.1.1"
+          },
+          {
+            "name": "click",
+            "version": "8.5.1"
+          },
+          {
+            "name": "cryptography",
+            "version": "51.0.1"
+          },
+          {
+            "name": "h11",
+            "version": "0.16.0"
+          },
+          {
+            "name": "httpcore2",
+            "version": "2.18.1"
+          },
+          {
+            "name": "httpx2",
+            "version": "2.18.1"
+          },
+          {
+            "name": "idna",
+            "version": "3.21"
+          },
+          {
+            "name": "jsonschema",
+            "version": "4.26.0"
+          },
+          {
+            "name": "jsonschema-specifications",
+            "version": "2025.9.1"
+          },
+          {
+            "name": "mcp",
+            "version": "2.3.0"
+          },
+          {
+            "name": "mcp-types",
+            "version": "2.3.0"
+          },
+          {
+            "name": "opentelemetry-api",
+            "version": "1.46.1"
+          },
+          {
+            "name": "pycparser",
+            "version": "3.12"
+          },
+          {
+            "name": "pydantic",
+            "version": "2.14.4"
+          },
+          {
+            "name": "pydantic-core",
+            "version": "2.50.5"
+          },
+          {
+            "name": "pyjwt",
+            "version": "2.15.1"
+          },
+          {
+            "name": "python-multipart",
+            "version": "0.0.34"
+          },
+          {
+            "name": "referencing",
+            "version": "0.37.0"
+          },
+          {
+            "name": "rpds-py",
+            "version": "2026.9.1"
+          },
+          {
+            "name": "sse-starlette",
+            "version": "3.7.1"
+          },
+          {
+            "name": "starlette",
+            "version": "1.10.0"
+          },
+          {
+            "name": "truststore",
+            "version": "0.10.5"
+          },
+          {
+            "name": "typing-extensions",
+            "version": "4.16.0"
+          },
+          {
+            "name": "typing-inspection",
+            "version": "0.4.5"
+          },
+          {
+            "name": "uvicorn",
+            "version": "0.56.0"
+          }
+        ],
+        "advisory_matches": 0,
+        "skipped": 0
+      },
+      "research": {
+        "packages": [
+          {
+            "name": "numpy",
+            "version": "2.3.5"
+          }
+        ],
+        "advisory_matches": 0,
+        "skipped": 0
+      }
+    }
+  },
+  "math_cross_checks": {
+    "small_knapsack_instances": 6561,
+    "previous_random_knapsack_instances_in_regression": 256,
+    "binary_pair_cases": 16,
+    "random_pair_panels": 256,
+    "pairs_per_panel": 28,
+    "missing_binary_completions": 256
+  },
+  "replay": {
+    "fixed_confirmation_worlds": 6528,
+    "exact_match_except_runtime": true,
+    "selected": "v09",
+    "evaluation_responses": 4224,
+    "full_evaluation_responses": 12288,
+    "runtime_seconds": 12.004751505097374
+  },
+  "local_performance": {
+    "accounts": 64,
+    "domains": 3,
+    "outcomes": 98304,
+    "workers": 4,
+    "request_pairs_per_run": 32,
+    "runs_per_variant": 3,
+    "conditions": {
+      "baseline": [
+        {
+          "history_per_account_domain": 512,
+          "outcomes": 98304,
+          "workers": 4,
+          "median_ms": 181.11285497434437,
+          "p95_ms": 5521.2797140702605,
+          "elapsed_s": 5.96605196793098
+        },
+        {
+          "history_per_account_domain": 512,
+          "outcomes": 98304,
+          "workers": 4,
+          "median_ms": 178.17546497099102,
+          "p95_ms": 5756.615338963456,
+          "elapsed_s": 6.072036452940665
+        },
+        {
+          "history_per_account_domain": 512,
+          "outcomes": 98304,
+          "workers": 4,
+          "median_ms": 185.8476364868693,
+          "p95_ms": 5642.393051995896,
+          "elapsed_s": 6.123948405031115
+        }
+      ],
+      "final": [
+        {
+          "history_per_account_domain": 512,
+          "outcomes": 98304,
+          "workers": 4,
+          "median_ms": 628.4507265081629,
+          "p95_ms": 682.0458410074934,
+          "elapsed_s": 5.0794617250794545
+        },
+        {
+          "history_per_account_domain": 512,
+          "outcomes": 98304,
+          "workers": 4,
+          "median_ms": 686.662687046919,
+          "p95_ms": 716.4886569371447,
+          "elapsed_s": 5.538999138982035
+        },
+        {
+          "history_per_account_domain": 512,
+          "outcomes": 98304,
+          "workers": 4,
+          "median_ms": 712.6993374549784,
+          "p95_ms": 774.0736970445141,
+          "elapsed_s": 5.736203430918977
+        }
+      ]
+    },
+    "limitations": "Generated database fixture, internal agent_me+feed_get pairs, no network, no real model, no production SLO. No statistical inference."
+  },
+  "public_host": "NOT_EVALUATED",
+  "real_llm_efficacy": "NOT_EVALUATED",
+  "independent_security_review": "NOT_EVALUATED"
+}

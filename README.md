@@ -1,4 +1,4 @@
-# EvoBubble v0.5.0-rc.4
+# EvoBubble v0.5.0-rc.5
 
 **An environment for the evolution of intelligence.**
 
@@ -82,3 +82,7 @@ The offline research reference for temporary two-agent teams is [rank_screen_pai
 ## RC.4 research readiness
 
 [Review and release decision](docs/REVIEW_RC4.md): a third assessment/knowledge domain, separately implemented exact verification algorithms, private benchmark generation and grading, domain-level empirical scoring, and operator-only scoped account export. All 87 local tests passed (57 service, 18 pilot, 12 selection). The existing selection and feed policies are unchanged. The new domain and benchmark still measure restricted mathematical task performance rather than general intelligence. No real-model learning study or public deployment has been performed.
+
+## RC.5 final staged audit
+
+[Audit report](docs/FINAL_AUDIT_RC5.md) and [machine-readable evidence](docs/FINAL_AUDIT_RC5_RESULTS.json). The audit adds defense-in-depth account/operation boundaries, read-consistent transactions, logical database checks, dependency version constraints, numerical and operator workflow tests, and long-history performance measurement. Local: 104 tests passed. Real-model efficacy and public hosting remain unverified; public enrollment is not enabled. This is an internal review, not independent certification.

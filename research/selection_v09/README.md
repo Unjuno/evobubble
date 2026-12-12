@@ -50,3 +50,7 @@ The original source files for the world generator, v0.9 budget study, v0.10 sequ
     python -m unittest -v test_sequential test_staged_policy
 
 The staged adapter rejects inconsistent screening labels, invalid dimensions, missing/nonbinary labels and mismatched IDs. Only actual supplied observations enter selection; panel separation and grading remain operator responsibilities. Smaller configurations are explicitly experimental.
+
+## RC.5 final audit
+
+Explicit imports replace previous wildcard imports, with no intended mathematical change. Replayed all 6,528 confirmation worlds on Python 3.12.3/NumPy 2.3.5; archived statistics and all decisions exactly reproduced (excluding runtime). Additional pair-utility oracle tests: python -m unittest -v test_final_audit. See ../../docs/FINAL_AUDIT_RC5.md.
