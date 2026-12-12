@@ -4,6 +4,7 @@ Not an implementation of remote HTTP/OAuth or the 2026 stateless revision.
 import json, sys, inspect
 from contextlib import nullcontext
 from .core import AppError
+from . import __version__
 
 PROTOCOL='2025-11-25'
 MAX_MESSAGE=65536
@@ -50,7 +51,7 @@ class Session:
             if self.state!='new': return envelope(id,error=(-32600,'Already initialized'))
             if not isinstance(params.get('protocolVersion'),str): return envelope(id,error=(-32602,'Protocol version required'))
             self.state='initializing'
-            return envelope(id,{'protocolVersion':PROTOCOL,'capabilities':{'tools':{}},'serverInfo':{'name':'EvoBubble','version':'0.5.0rc2'}})
+            return envelope(id,{'protocolVersion':PROTOCOL,'capabilities':{'tools':{}},'serverInfo':{'name':'EvoBubble','version':__version__}})
         if method=='ping':return envelope(id,{})
         if self.state!='ready':return envelope(id,error=(-32002,'Not initialized'))
         if method=='tools/list':return envelope(id,{'tools':[m for m,_ in self.tools.values()]})

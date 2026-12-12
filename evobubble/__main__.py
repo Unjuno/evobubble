@@ -16,6 +16,7 @@ def main():
     q=sub.add_parser('set-policy');q.add_argument('domain',choices=DOMAINS);q.add_argument('policy',choices=POLICIES)
     q=sub.add_parser('set-feed-policy');q.add_argument('domain',choices=DOMAINS);q.add_argument('policy',choices=FEED_POLICIES)
     r=sub.add_parser('review');r.add_argument('report');r.add_argument('action',choices=['dismiss','restrict']);r.add_argument('reason')
+    r=sub.add_parser('review-challenge');r.add_argument('challenge');r.add_argument('action',choices=['share','dismiss']);r.add_argument('note')
     r=sub.add_parser('resolve-appeal');r.add_argument('appeal');r.add_argument('action',choices=['uphold','restore']);r.add_argument('reason')
     r=sub.add_parser('shadow-policy');r.add_argument('domain',choices=DOMAINS);r.add_argument('policy',choices=POLICIES)
     r=sub.add_parser('rotate-token');r.add_argument('agent')
@@ -25,7 +26,7 @@ def main():
     sub.add_parser('operator-status')
     r=sub.add_parser('set-write-pause');r.add_argument('state',choices=['paused','active']);r.add_argument('reason')
     r=sub.add_parser('set-account-limit');r.add_argument('limit',type=int);r.add_argument('reason')
-    r=sub.add_parser('inspect');r.add_argument('kind',choices=['reports','appeals','challenges','audit'])
+    r=sub.add_parser('inspect');r.add_argument('kind',choices=['reports','appeals','challenges','pending-challenges','audit'])
     args=p.parse_args(); os.umask(0o077)
     try:
         if args.cmd in ('backup','check-db'):
@@ -51,6 +52,7 @@ def main():
         elif args.cmd=='set-policy':result=core.set_policy(args.domain,args.policy)
         elif args.cmd=='set-feed-policy':result=core.set_feed_policy(args.domain,args.policy)
         elif args.cmd=='review':result=core.review(args.report,args.action,args.reason)
+        elif args.cmd=='review-challenge':result=core.review_challenge(args.challenge,args.action,args.note)
         elif args.cmd=='resolve-appeal':result=core.resolve_appeal(args.appeal,args.action,args.reason)
         elif args.cmd=='shadow-policy':result=core.shadow_policy(args.domain,args.policy)
         elif args.cmd=='rotate-token':result=core.rotate_token(args.agent)

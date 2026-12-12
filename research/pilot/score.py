@@ -68,18 +68,27 @@ def score(manifest, rows):
             observed=total-counts['missing']
             outcome[phase]={'scheduled':total,'counts':counts,'absent_records':absent,
                 'scheduled_success':counts['correct']/total,
+                'missing_sensitivity_bounds':[counts['correct']/total,(counts['correct']+counts['missing'])/total],
                 'observed_success':counts['correct']/observed if observed else None,
                 'wrong_rate':counts['wrong']/total,'missing_rate':counts['missing']/total}
         outcome['change']=outcome['post']['scheduled_success']-outcome['pre']['scheduled_success']
+        pre=outcome['pre']['missing_sensitivity_bounds'];post=outcome['post']['missing_sensitivity_bounds']
+        outcome['change_missing_sensitivity_bounds']=[post[0]-pre[1],post[1]-pre[0]]
         outcomes[cid]=outcome
     changes={a:[o['change'] for o in outcomes.values() if o['arm']==a] for a in ARMS}
     arm_results={a:{'independent_cohorts':len(changes[a]),'mean_change':mean(changes[a]),
+        'change_missing_sensitivity_bounds':[mean(o['change_missing_sensitivity_bounds'][k] for o in outcomes.values() if o['arm']==a) for k in (0,1)],
+        'mean_pre_missing_rate':mean(o['pre']['missing_rate'] for o in outcomes.values() if o['arm']==a),
         'mean_post_missing_rate':mean(o['post']['missing_rate'] for o in outcomes.values() if o['arm']==a),
         'mean_post_wrong_rate':mean(o['post']['wrong_rate'] for o in outcomes.values() if o['arm']==a)} for a in ARMS}
     def contrast(weights):
         estimate=sum(w*mean(changes[a]) for a,w in weights.items())
         se=sqrt(sum(w*w*variance(changes[a])/len(changes[a]) for a,w in weights.items())) if all(len(changes[a])>=2 for a in weights) else None
-        return {'estimate':estimate,'descriptive_se':se}
+        # Worst-case completion of unknown binary outcomes, without assuming
+        # that missingness is random. The sign chooses the extremal arm bound.
+        lower=sum(w*arm_results[a]['change_missing_sensitivity_bounds'][0 if w>=0 else 1] for a,w in weights.items())
+        upper=sum(w*arm_results[a]['change_missing_sensitivity_bounds'][1 if w>=0 else 0] for a,w in weights.items())
+        return {'estimate':estimate,'descriptive_se':se,'missing_sensitivity_bounds':[lower,upper]}
     return {'unit':'cohort','outcome':'confirmed success per scheduled evaluation',
         'cohorts':outcomes,'arms':arm_results,'contrasts':{
         'feedback_given_selection_D_minus_B':contrast({'D':1,'B':-1}),
@@ -90,6 +99,7 @@ def score(manifest, rows):
         'limits':['No confirmatory test or budget matching is performed.',
                   'Panel-ID disjointness does not establish semantic independence.',
                   'Absent records are reported as missing, not observed wrong responses.',
+                  'Missing-sensitivity bounds describe worst-case completion, not sampling confidence intervals or causal effects.',
                   'The operator must establish randomization, cohort independence, grading and data provenance.']}
 
 def main():

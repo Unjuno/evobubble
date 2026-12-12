@@ -50,4 +50,23 @@ class PilotScoreTests(unittest.TestCase):
         self.assertEqual(r['arms']['D']['independent_cohorts'],2)
         self.assertEqual(r['arms']['D']['mean_change'],.5)
         self.assertAlmostEqual(r['contrasts']['feedback_given_selection_D_minus_B']['descriptive_se'],.5)
+    def test_pre_missing_can_explain_apparent_improvement(self):
+        rows=[r for r in self.rows if not(r['agent_id']=='aD' and r['phase']=='pre')]
+        r=score(self.m,rows)
+        d=r['contrasts']['feedback_given_selection_D_minus_B']
+        self.assertEqual(d['estimate'],1)
+        self.assertEqual(d['missing_sensitivity_bounds'],[0,1])
+        self.assertEqual(r['arms']['D']['mean_pre_missing_rate'],1)
+
+    def test_missing_bounds_exact_when_complete(self):
+        r=score(self.m,self.rows)
+        for c in r['contrasts'].values():
+            self.assertEqual(c['missing_sensitivity_bounds'],[c['estimate'],c['estimate']])
+
+    def test_negative_arm_sign_uses_correct_bound(self):
+        rows=[r for r in self.rows if not(r['agent_id']=='aB' and r['phase']=='pre')]
+        d=score(self.m,rows)['contrasts']['feedback_given_selection_D_minus_B']
+        self.assertEqual(d['estimate'],-1)
+        self.assertEqual(d['missing_sensitivity_bounds'],[-1,0])
+
 if __name__=='__main__':unittest.main()

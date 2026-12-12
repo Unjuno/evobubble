@@ -17,6 +17,9 @@ def verify_db(path):
             required={'agents','versions','policies','feed_policies','tasks','outcomes','feedback','knowledge','challenges','reports','decisions','appeals','audit','oauth_bindings','action_budget'}
             present={r[0] for r in c.execute("SELECT name FROM sqlite_master WHERE type='table'")}
             if not required<=present:raise AppError('database_schema_incomplete')
+            if 'challenge_reviews' in present:
+                columns={r[1] for r in c.execute('PRAGMA table_info(challenge_reviews)')}
+                if not {'challenge','action','note','created'}<=columns:raise AppError('database_schema_incomplete')
             if 'operations' in present and c.execute('SELECT COUNT(*) FROM operations WHERE singleton=1 AND paused IN (0,1) AND active_account_limit BETWEEN 1 AND 256').fetchone()[0]!=1:
                 raise AppError('operations_state_unavailable')
         return {'integrity':'ok','foreign_keys':'ok'}

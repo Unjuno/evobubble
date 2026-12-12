@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.2 with pre-publication review (2026-12-12)
+# Release gate — 0.5.0-rc.3 (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.3 design review
+
+See [DESIGN_REVIEW_RC3.md](DESIGN_REVIEW_RC3.md). Reviewed comments now reach account-private feedback without an automatic score change or sanction. Weighted accuracy and ranking scores are distinct. Missing-outcome sensitivity bounds supplement the offline pilot scorer. 66 local tests passed across the three suites. Public deployment and real-model efficacy remain unverified.
 
 ## Pre-publication review
 
@@ -48,4 +52,4 @@ Run from repository root:
     python -m unittest discover -s tests -v
     PYTHONPATH=. python research/elastic_simulation.py
 
-For official SDK check install requirements-sdk.txt first, explicitly verify import and run the full suite without a skipped SDK test. Check CI at the exact RC.2 commit under review.
+For official SDK check install requirements-sdk.txt first, explicitly verify import and run the full suite without a skipped SDK test. Check CI at the exact release commit under review.
