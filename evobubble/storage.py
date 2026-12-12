@@ -1,5 +1,6 @@
 """Operator-only SQLite snapshot and integrity checks. Backups are private data."""
 import os
+import json
 import sqlite3
 from contextlib import closing
 from pathlib import Path
@@ -43,6 +44,21 @@ def backup_db(source,destination):
         finally:src.close()
         result=verify_db(destination)
         return {'backup_created':True,**result}
+    except BaseException:
+        destination.unlink(missing_ok=True)
+        raise
+
+def export_account_file(core,agent,destination):
+    """Write a new private file. Never overwrite existing data."""
+    destination=Path(destination)
+    try:
+        fd=os.open(destination,os.O_WRONLY|os.O_CREAT|os.O_EXCL,0o600)
+    except OSError as exc:raise AppError('export_destination_unavailable') from exc
+    try:
+        with os.fdopen(fd,'w',encoding='utf-8') as f:
+            json.dump(core.export_account(agent),f,ensure_ascii=False,indent=2,allow_nan=False)
+            f.write('\n')
+        return {'export_created':True}
     except BaseException:
         destination.unlink(missing_ok=True)
         raise

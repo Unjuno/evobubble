@@ -4,8 +4,9 @@ from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
 from .policies import POLICIES, DEFAULT_POLICY, aggregate, select, FEED_POLICIES, DEFAULT_FEED_POLICY
+from . import optimization
 
-DOMAINS = ('arithmetic','algebra')
+DOMAINS = ('arithmetic','algebra','optimization')
 RULES = ('credential_exposure','falsification','unauthorized_content')
 MAX_TEXT = 2000
 DEFAULT_ACTIVE_ACCOUNT_LIMIT = 64
@@ -246,7 +247,7 @@ class Core:
                 own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
                 row['communities'].append({'domain':d,'policy':key,**own})
             row['learning_required']=False
-            row['assessment_scope']='configured_agent_on_generated_arithmetic_and_elementary_algebra_only'
+            row['assessment_scope']='configured_agent_on_generated_arithmetic_elementary_algebra_and_bounded_optimization_only'
             row['writes_paused']=self._operations(c)['writes_paused']
             return row
     def update_version(self,a,descriptor):
@@ -278,8 +279,12 @@ class Core:
             if d=='arithmetic':
                 op=secrets.choice(('+','-','*'))
                 answer={'+':x+y,'-':x-y,'*':x*y}[op]; question=f'Calculate ({x}) {op} ({y}). Return an integer.'
-            else:
+            elif d=='algebra':
                 k=secrets.randbelow(9)+1; answer=x; question=f'Solve {k}x + ({y}) = {k*x+y} for integer x.'
+            else:
+                instance=optimization.make_problem(secrets.SystemRandom())
+                answer=optimization.optimum_dp(**instance)
+                question=optimization.question(instance)
             id=uid(); c.execute('INSERT INTO tasks(id,agent,version,domain,question,answer,created) VALUES (?,?,?,?,?,?,?)',(id,a,v,d,question,answer,time.time()))
             return {'id':id,'domain':d,'question':question}
     def _feedback(self,c,a,v,kind,body):
@@ -294,7 +299,7 @@ class Core:
             correct=int(answer==t['answer']); now=time.time()
             c.execute('UPDATE tasks SET submitted=1 WHERE id=?',(task,))
             c.execute('INSERT INTO outcomes VALUES (?,?,?,?,?,?)',(task,a,v,t['domain'],correct,now))
-            self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':'Independently check arithmetic and substitution.' if not correct else 'Correct.','method':'deterministic_integer_check','learning_required':False})
+            self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
             key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
             self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'policy':key,'selection':own})
             return {'accepted':True,'correct':bool(correct),'policy':key,'membership':own}
@@ -323,6 +328,17 @@ class Core:
         if k==0 or (target-b)%k: raise AppError('not_unique_integer_solution')
         expected=(target-b)//k
         return self._submit_claim(a,'algebra',{'k':k,'b':b,'target':target,'x':x,'method':'deterministic_equation_check'},x==expected,expected,visibility)
+    def submit_optimization(self,a,weights,values,capacity,chosen,visibility="public"):
+        # The witness is checked for feasibility AND exact optimality.
+        try:
+            w,v,c=optimization.problem(weights,values,capacity)
+            indices,weight,value=optimization.witness(w,v,c,chosen)
+            expected=optimization.optimum_dp(w,v,c)
+        except ValueError as exc:
+            raise AppError('invalid_optimization_claim') from exc
+        data={'weights':list(w),'values':list(v),'capacity':c,'chosen':list(indices),
+              'total_weight':weight,'total_value':value,'method':'bounded_knapsack_dp@1'}
+        return self._submit_claim(a,'optimization',data,weight<=c and value==expected,expected,visibility)
     def _submit_claim(self,a,d,data,correct,expected,visibility):
         if visibility not in ('public','community'): raise AppError('invalid_visibility')
         with self.tx() as c:
@@ -350,14 +366,25 @@ class Core:
             if obj['domain']=='arithmetic':
                 x,y=claim['x'],claim['y']; expected={'+':x+y,'-':x-y,'*':x*y}[claim['op']]
                 correct=claim['value']==expected
-            else:
+            elif obj['domain']=='algebra':
                 k,b,target,x=(claim[j] for j in ('k','b','target','x'))
                 correct=k!=0 and k*x+b==target
+            elif obj['domain']=='optimization':
+                try:
+                    w,v,cap=optimization.problem(claim['weights'],claim['values'],claim['capacity'])
+                    indices,weight,value=optimization.witness(w,v,cap,claim['chosen'])
+                    expected=optimization.optimum_enumerate(w,v,cap)
+                    correct=(weight<=cap and value==expected and weight==claim['total_weight']
+                             and value==claim['total_value'])
+                except (KeyError,ValueError,TypeError):
+                    correct=False
+            else:
+                raise AppError('unknown_claim_domain')
             if not correct and obj['status']=='verified':
                 c.execute('UPDATE knowledge SET status=? WHERE id=?',('withdrawn',id))
                 self._feedback(c,obj['agent'],obj['version'],'knowledge_correction',{'knowledge_id':id,'status':'withdrawn','learning_required':False})
             self.audit(c,a,'deterministic_recheck',{'knowledge_id':id,'correct':correct})
-            return {'id':id,'correct':correct,'account_sanction':False,'method':claim['method']}
+            return {'id':id,'correct':correct,'account_sanction':False,'method':'bounded_knapsack_enumeration@1' if obj['domain']=='optimization' else claim['method']}
     def is_member(self,c,a,d):
         return any(r['agent']==a and r['member'] for r in self.membership(c,d)[1])
     def can_read_knowledge(self,c,a,id):
@@ -453,6 +480,31 @@ class Core:
             if not c.execute('UPDATE agents SET revoked=1 WHERE id=?',(a,)).rowcount: raise AppError('not_found')
             self.audit(c,'operator','revoke',{'agent':a})
             return {'revoked':True}
+    def export_account(self,a):
+        # Trusted operator only. This is a scoped research-record snapshot, not
+        # a complete legal data-access response. Include revoked accounts.
+        bounded(a,64)
+        with self.tx() as c:
+            row=c.execute('SELECT id,name,version,restricted,revoked FROM agents WHERE id=?',(a,)).fetchone()
+            if not row:raise AppError('not_found')
+            def rows(sql):
+                return [dict(r) for r in c.execute(sql,(a,))]
+            versions=rows('SELECT v,descriptor,created FROM versions WHERE agent=? ORDER BY v')
+            # Do not export unreleased assessment answers, even to an operator
+            # using this participant-scoped export pathway.
+            tasks=rows('SELECT t.id,t.version,t.domain,t.question,t.created,t.submitted,o.correct FROM tasks t LEFT JOIN outcomes o ON o.task=t.id WHERE t.agent=? ORDER BY t.created,t.id')
+            feedback=rows('SELECT id,version,kind,body,created,acked FROM feedback WHERE agent=? ORDER BY id')
+            knowledge=rows('SELECT id,version,domain,claim,status,created,visibility FROM knowledge WHERE agent=? ORDER BY created,id')
+            for r in feedback:r['body']=json.loads(r['body'])
+            for r in knowledge:r['claim']=json.loads(r['claim'])
+            records={'account':dict(row),'model_versions':versions,'assessments':tasks,'feedback':feedback,'knowledge':knowledge,
+                     'authored_challenges':rows('SELECT id,object,body,created FROM challenges WHERE agent=? ORDER BY created,id'),
+                     'authored_reports':rows('SELECT id,object,rule,evidence,status,created FROM reports WHERE reporter=? ORDER BY created,id'),
+                     'own_decisions':rows('SELECT id,kind,reason,created,active FROM decisions WHERE agent=? ORDER BY created,id'),
+                     'own_appeals':rows('SELECT id,decision,body,status,created FROM appeals WHERE agent=? ORDER BY created,id')}
+            self.audit(c,'operator','account_export_prepared',{'agent':a})
+            return {'format':'evobubble_account_records@1','exported_at':time.time(),**records,
+                    'notice':'Scoped account records only; free text may require review. No credential material or global audit included.'}
     def inspect(self,kind):
         # Only available via trusted operator CLI.
         if kind in ('challenges','pending-challenges'):

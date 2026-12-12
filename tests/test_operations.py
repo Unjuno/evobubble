@@ -32,7 +32,7 @@ class OperationsTests(unittest.TestCase):
         self.assertEqual(other.feed(b,'arithmetic')['items'][0]['id'],fact['id'])
         self.assertEqual(other.feedback(a)['items'][0]['id'],feedback['id'])
         self.assertEqual(other.decisions(a)[0]['id'],decision)
-        self.assertEqual(len(other.communities(a)),2)
+        self.assertEqual(len(other.communities(a)),3)
         methods=[
             lambda:other.register('C','v1'),
             lambda:other.update_version(a,'v2'),

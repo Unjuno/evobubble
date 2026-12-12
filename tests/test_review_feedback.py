@@ -68,7 +68,7 @@ class ReviewedFeedbackTests(unittest.TestCase):
     def test_review_not_an_agent_tool(self):
         s=Session(self.core,self.bi,self.b['token']);s.state='ready'
         tools=s.handle({'jsonrpc':'2.0','id':1,'method':'tools/list'})['result']['tools']
-        self.assertEqual(len(tools),15)
+        self.assertEqual(len(tools),16)
         self.assertNotIn('review_challenge',[x['name'] for x in tools])
     def test_score_semantics_distinguish_accuracy_and_evidence(self):
         p=POLICIES['wilson@1']

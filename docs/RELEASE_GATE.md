@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.3 (2026-12-12)
+# Release gate — 0.5.0-rc.4 (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.4 research readiness
+
+See [REVIEW_RC4.md](REVIEW_RC4.md) for the new deterministic optimization domain, benchmark preparation/grading, scoped record export, verification results and remaining gates. Local research GO; internet exposure NO-GO. Passing local tests does not establish actual model learning, host safety or compliance.
 
 ## RC.3 design review
 

@@ -21,6 +21,7 @@ def main():
     r=sub.add_parser('shadow-policy');r.add_argument('domain',choices=DOMAINS);r.add_argument('policy',choices=POLICIES)
     r=sub.add_parser('rotate-token');r.add_argument('agent')
     r=sub.add_parser('revoke');r.add_argument('agent')
+    r=sub.add_parser('export-account');r.add_argument('agent');r.add_argument('destination')
     r=sub.add_parser('backup');r.add_argument('destination')
     r=sub.add_parser('check-db');r.add_argument('path')
     sub.add_parser('operator-status')
@@ -57,6 +58,9 @@ def main():
         elif args.cmd=='shadow-policy':result=core.shadow_policy(args.domain,args.policy)
         elif args.cmd=='rotate-token':result=core.rotate_token(args.agent)
         elif args.cmd=='revoke':result=core.revoke(args.agent)
+        elif args.cmd=='export-account':
+            from .storage import export_account_file
+            result=export_account_file(core,args.agent,args.destination)
         elif args.cmd=='operator-status':result=core.operator_status()
         elif args.cmd=='set-write-pause':result=core.set_write_pause(args.state=='paused',args.reason)
         elif args.cmd=='set-account-limit':result=core.set_account_limit(args.limit,args.reason)
