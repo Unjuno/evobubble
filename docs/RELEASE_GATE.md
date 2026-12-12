@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.4 (2026-12-12)
+# Release gate — 0.5.0-rc.5 (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.5 final staged audit
+
+See [FINAL_AUDIT_RC5.md](FINAL_AUDIT_RC5.md) for the audit stages, test and coverage evidence, dependency and reproducibility checks, performance tradeoffs and outstanding finite release gates. Local research GO; public deployment NO-GO; real-model efficacy NOT EVALUATED.
 
 ## RC.4 research readiness
 

@@ -2,7 +2,11 @@
 The three candidates are fixed before drawing this new panel. Family-wise one-sided
 normal bounds account for all three candidates and all declared comparisons.
 """
-from sequential import *
+from sequential import (GATES,TEST,ENVS,METRICS,N,T,FULL_COST,choose_pair,top,make_world,metrics,stat)
+import json,time
+from pathlib import Path
+from statistics import NormalDist
+import numpy as np
 CONFIG={'v09':(32,12),'conservative':(64,12),'wide_screen':(32,24)}
 ARMS2=['full',*CONFIG]
 SEED=37100000; REPS=384

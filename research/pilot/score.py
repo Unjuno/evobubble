@@ -122,10 +122,10 @@ def score(manifest, rows):
             result['by_domain'][domain]={'arms':sub['arms'],'contrasts':sub['contrasts']}
     return result
 
-def main():
+def main(argv=None):
     p=argparse.ArgumentParser(description=__doc__)
     p.add_argument('manifest');p.add_argument('observations')
-    args=p.parse_args()
+    args=p.parse_args(argv)
     with open(args.observations,newline='',encoding='utf-8') as f:
         result=score(json.loads(Path(args.manifest).read_text(encoding='utf-8')),csv.DictReader(f))
     print(json.dumps(result,indent=2,allow_nan=False))

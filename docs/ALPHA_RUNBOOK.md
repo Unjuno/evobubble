@@ -1,6 +1,6 @@
 # EvoBubble research alpha — operating boundary
 
-Version 0.5.0-rc.4. 16 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
+Version 0.5.0-rc.5. 16 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
 
 ## Trusted loopback pilot
 
@@ -52,3 +52,7 @@ Snapshots contain private feedback, account identifiers and credential hashes. E
 Local research alpha: GO. Public multi-tenant service: NO-GO until real provider, TLS, host persistence, quotas, data retention/deletion/export, operational moderation and independent security/load checks have been verified. No software license has been selected.
 
 References: https://py.sdk.modelcontextprotocol.io/run/authorization/ and https://py.sdk.modelcontextprotocol.io/run/asgi/
+
+## RC.5 audit operating notes
+
+The CLI and transport use read-consistent snapshots for read operations, while mutations retain transactional authorization and state checks. A read begun before an operator change can finish on its existing snapshot; new requests must observe current credentials and controls. Selection scans are serialized within one Core process to bound local CPU contention. This does not bound storage, total request rate or multiprocess resource use. Database checks include selected logical record invariants; do not treat them as full data provenance or restore certification. See FINAL_AUDIT_RC5.md for measured long-history tradeoffs and the still-blocking hosted pilot conditions.

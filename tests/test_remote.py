@@ -139,3 +139,22 @@ class RemoteTests(SocketFixture):
                 r=await h.post(self.url,json={'jsonrpc':'2.0','id':1,'method':'ping'},headers={'Accept':'application/json, text/event-stream'})
                 self.assertEqual(r.status_code,401)
         asyncio.run(run())
+
+    def test_four_clients_concurrent_read_workflow(self):
+        """Bounded, legitimate client workflow against local fixture only."""
+        import httpx2
+        from mcp import Client
+        from mcp.client.streamable_http import streamable_http_client
+        accounts=[self.a,self.b,self.core.register('c','v1'),self.core.register('d','v1')]
+        async def visit(account):
+            async with httpx2.AsyncClient(headers={'Authorization':'Bearer '+account['token']},trust_env=False,timeout=8) as http:
+                async with Client(streamable_http_client(self.url,http_client=http),cache=None,read_timeout_seconds=8) as client:
+                    for _ in range(8):
+                        r=await client.call_tool('agent_me',{})
+                        self.assertFalse(r.is_error)
+                        self.assertEqual(r.structured_content['id'],account['agent_id'])
+                    return account['agent_id']
+        async def run():
+            self.assertEqual(await asyncio.gather(*(visit(a) for a in accounts)),
+                             [a['agent_id'] for a in accounts])
+        asyncio.run(run())

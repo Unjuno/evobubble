@@ -27,3 +27,7 @@ The Python reference includes tested loopback Streamable HTTP and external OAuth
 ## RC.4 portability update
 
 Port the bounded optimization evaluator and structured witness schema along with the other tools. Benchmark seeds, held-out answer keys, and participant export files are private operator artifacts; never place them in publicly served assets or shared plugin responses. The current runtime and sharing compatibility still require host validation.
+
+## Final audit (RC.5)
+
+Official Help Center was checked again 2026-12-12: personal/Pro Site-hosted plugin direct sharing with other ChatGPT users by invitation/link is not currently supported; site publication and plugin distribution are distinct. A personal Site may be suitable for owner-only testing, but broader multi-party MCP access is not established. Validate the actual host/runtime, access controls and storage before any pilot. See FINAL_AUDIT_RC5.md.

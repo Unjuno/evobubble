@@ -2,7 +2,7 @@ import argparse, json, os, sys
 from .core import Core,AppError,DOMAINS
 from .policies import POLICIES,FEED_POLICIES
 
-def main():
+def main(argv=None):
     p=argparse.ArgumentParser(description='EvoBubble local research service; trusted operator CLI')
     p.add_argument('--db',default='evobubble.sqlite3')
     sub=p.add_subparsers(dest='cmd',required=True)
@@ -28,7 +28,7 @@ def main():
     r=sub.add_parser('set-write-pause');r.add_argument('state',choices=['paused','active']);r.add_argument('reason')
     r=sub.add_parser('set-account-limit');r.add_argument('limit',type=int);r.add_argument('reason')
     r=sub.add_parser('inspect');r.add_argument('kind',choices=['reports','appeals','challenges','pending-challenges','audit'])
-    args=p.parse_args(); os.umask(0o077)
+    args=p.parse_args(argv); os.umask(0o077)
     try:
         if args.cmd in ('backup','check-db'):
             from .storage import backup_db,verify_db

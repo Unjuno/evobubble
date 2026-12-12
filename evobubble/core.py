@@ -1,5 +1,5 @@
 """Local research core. All agent operations scoped to authenticated principal."""
-import hashlib, json, secrets, sqlite3, time, uuid
+import hashlib, json, secrets, sqlite3, time, uuid, threading
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
@@ -62,6 +62,7 @@ CREATE TABLE IF NOT EXISTS action_budget(agent TEXT REFERENCES agents(id),kind T
 class Core:
     def __init__(self,path):
         self.path=path
+        self._selection_lock=threading.Lock()
         c=sqlite3.connect(self.path,timeout=10)
         try:
             c.executescript(SCHEMA)
@@ -92,12 +93,13 @@ class Core:
         finally: _REQUEST_OAUTH.reset(marker)
 
     @contextmanager
-    def tx(self):
+    def tx(self,read_only=False):
         c=sqlite3.connect(self.path, timeout=10)
         c.row_factory=sqlite3.Row
         c.execute('PRAGMA foreign_keys=ON')
         try:
-            c.execute('BEGIN IMMEDIATE')
+            if read_only:c.execute('PRAGMA query_only=ON')
+            c.execute('BEGIN' if read_only else 'BEGIN IMMEDIATE')
             identity=_REQUEST_CREDENTIAL.get()
             if identity is not None:
                 owner,agent,credential=identity
@@ -113,6 +115,9 @@ class Core:
         except BaseException:
             c.rollback(); raise
         finally: c.close()
+    def _operator_only(self):
+        if _REQUEST_CREDENTIAL.get() is not None or _REQUEST_OAUTH.get() is not None:
+            raise AppError('operator_required')
     def audit(self,c,actor,event,detail):
         c.execute('INSERT INTO audit(at,actor,event,detail) VALUES (?,?,?,?)',(time.time(),actor,event,json.dumps(detail,ensure_ascii=False,sort_keys=True)))
     def _operations(self,c):
@@ -122,9 +127,11 @@ class Core:
     def _require_mutation_enabled(self,c):
         if self._operations(c)['writes_paused']: raise AppError('writes_paused')
     def operator_status(self):
-        with self.tx() as c:
+        self._operator_only()
+        with self.tx(read_only=True) as c:
             return {**self._operations(c),'active_accounts':c.execute('SELECT COUNT(*) FROM agents WHERE revoked=0').fetchone()[0]}
     def set_write_pause(self,paused,reason):
+        self._operator_only()
         if type(paused) is not bool: raise AppError('invalid_pause_state')
         reason=bounded(reason)
         with self.tx() as c:
@@ -133,6 +140,7 @@ class Core:
             self.audit(c,'operator','write_pause',{'old':old,'new':paused,'reason':reason})
             return self._operations(c)
     def set_account_limit(self,limit,reason):
+        self._operator_only()
         integer(limit,1,MAX_ACTIVE_ACCOUNT_LIMIT);reason=bounded(reason)
         with self.tx() as c:
             old=self._operations(c)['active_account_limit']
@@ -140,6 +148,7 @@ class Core:
             self.audit(c,'operator','active_account_limit',{'old':old,'new':limit,'reason':reason})
             return self._operations(c)
     def register(self,name,descriptor):
+        self._operator_only()
         name,descriptor=bounded(name,80),bounded(descriptor,200)
         a=uid(); token=secrets.token_urlsafe(32)
         with self.tx() as c:
@@ -152,11 +161,12 @@ class Core:
         return {'agent_id':a,'token':token}
     def authenticate(self,token):
         if not isinstance(token,str) or not 20<=len(token)<=256: raise AppError('unauthorized')
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             a=c.execute('SELECT id FROM agents WHERE token_hash=? AND revoked=0',(token_hash(token),)).fetchone()
             if not a: raise AppError('unauthorized')
             return a['id']
     def bind_oauth(self,a,issuer,subject,client_id):
+        self._operator_only()
         # Trusted operator only. Unique one-to-one binding; no silent reassignment.
         issuer,subject,client_id=bounded(issuer,512),bounded(subject,512),bounded(client_id,512)
         from urllib.parse import urlsplit
@@ -172,17 +182,19 @@ class Core:
             self.audit(c,'operator','oauth_bind',{'agent':a})
         return {'agent_id':a,'bound':True}
     def unbind_oauth(self,a):
+        self._operator_only()
         with self.tx() as c:
             if not c.execute('DELETE FROM oauth_bindings WHERE agent=?',(a,)).rowcount:
                 raise AppError('not_found')
             self.audit(c,'operator','oauth_unbind',{'agent':a})
         return {'agent_id':a,'bound':False}
     def oauth_agent(self,issuer,subject,client_id):
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             row=c.execute('SELECT a.id FROM oauth_bindings b JOIN agents a ON a.id=b.agent WHERE b.issuer=? AND b.subject=? AND b.client_id=? AND a.revoked=0',(issuer,subject,client_id)).fetchone()
             if not row: raise AppError('unauthorized')
             return row['id']
     def rotate_token(self,a):
+        self._operator_only()
         token=secrets.token_urlsafe(32)
         with self.tx() as c:
             self.principal(c,a)
@@ -196,12 +208,20 @@ class Core:
         if r and r[0]>=limit: raise AppError('daily_action_limit')
         c.execute('INSERT INTO action_budget VALUES (?,?,?,1) ON CONFLICT(agent,kind,day) DO UPDATE SET n=n+1',(a,kind,day))
     def principal(self,c,a,write=False,mutation=False):
+        # An authenticated request is always bound to one account, even if
+        # a future internal caller accidentally passes a different account ID.
+        identity=_REQUEST_CREDENTIAL.get()
+        oauth=_REQUEST_OAUTH.get()
+        if ((identity is not None and (identity[0] is not self or identity[1]!=a))
+                or (oauth is not None and (oauth[0] is not self or oauth[1]!=a))):
+            raise AppError('unauthorized')
         row=c.execute('SELECT id,name,version,restricted,revoked FROM agents WHERE id=?',(a,)).fetchone()
         if not row or row['revoked']: raise AppError('unauthorized')
         if write or mutation: self._require_mutation_enabled(c)
         if write and row['restricted']: raise AppError('restricted')
         return row
     def set_policy(self,d,key):
+        self._operator_only()
         domain_ok(d)
         if key not in POLICIES: raise AppError('unknown_policy')
         with self.tx() as c:
@@ -210,6 +230,7 @@ class Core:
             self.audit(c,'operator','policy_change',{'domain':d,'old':old,'new':key})
         return {'domain':d,'policy':key}
     def set_feed_policy(self,d,key):
+        self._operator_only()
         domain_ok(d)
         if key not in FEED_POLICIES: raise AppError('unknown_policy')
         with self.tx() as c:
@@ -218,19 +239,25 @@ class Core:
             self.audit(c,'operator','feed_policy_change',{'domain':d,'old':old,'new':key})
         return {'domain':d,'feed_policy':key}
     def candidates(self,c,d,policy,now):
-        agents=c.execute('SELECT id,version FROM agents WHERE revoked=0 AND restricted=0 ORDER BY id').fetchall()
-        grouped=defaultdict(list)
-        for r in c.execute('SELECT o.agent,o.correct,o.created FROM outcomes o JOIN agents a ON a.id=o.agent AND a.version=o.version WHERE o.domain=? AND a.revoked=0 AND a.restricted=0',(d,)):
-            grouped[r['agent']].append((r['correct'],r['created']))
-        return [(a['id'],aggregate(grouped[a['id']],now,policy)) for a in agents]
+        # Serialize Python-heavy selection scans in this process. Reads use
+        # WAL snapshots rather than a database-wide reserved write lock.
+        with self._selection_lock:
+            agents=c.execute('SELECT id,version FROM agents WHERE revoked=0 AND restricted=0 ORDER BY id').fetchall()
+            grouped=defaultdict(list)
+            cursor=c.execute('SELECT o.agent,o.correct,o.created FROM outcomes o JOIN agents a ON a.id=o.agent AND a.version=o.version WHERE o.domain=? AND a.revoked=0 AND a.restricted=0',(d,))
+            cursor.row_factory=None
+            for agent,correct,created in cursor:
+                grouped[agent].append((correct,created))
+            return [(a['id'],aggregate(grouped[a['id']],now,policy)) for a in agents]
     def membership(self,c,d):
         key=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
         pol=POLICIES[key]
         return key,select(self.candidates(c,d,pol,time.time()),pol)
     def shadow_policy(self,d,key):
+        self._operator_only()
         domain_ok(d)
         if key not in POLICIES: raise AppError('unknown_policy')
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             old=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
             now=time.time()
             rankings={k:select(self.candidates(c,d,POLICIES[k],now),POLICIES[k]) for k in (old,key)}
@@ -238,7 +265,7 @@ class Core:
             after={r['agent'] for r in rankings[key] if r['member']}
             return {'domain':d,'active':old,'candidate':key,'active_members':len(before),'candidate_members':len(after),'would_enter':sorted(after-before),'would_leave':sorted(before-after),'evaluated_at':now,'applied':False}
     def me(self,a):
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             row=dict(self.principal(c,a)); row.pop('revoked')
             row['model']=c.execute('SELECT descriptor FROM versions WHERE agent=? AND v=?',(a,row['version'])).fetchone()[0]
             row['communities']=[]
@@ -261,7 +288,7 @@ class Core:
             self.audit(c,a,'version_change',{'version':v})
             return {'version':v,'requalification_required':True}
     def communities(self,a):
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             self.principal(c,a); result=[]
             for d in DOMAINS:
                 key,entries=self.membership(c,d); pol=POLICIES[key]
@@ -305,7 +332,7 @@ class Core:
             return {'accepted':True,'correct':bool(correct),'policy':key,'membership':own}
     def feedback(self,a,after=0,limit=20):
         integer(after,0,2**63-1); integer(limit,1,100)
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             self.principal(c,a)
             data=[]
             for f in c.execute('SELECT id,version,kind,body,created,acked FROM feedback WHERE agent=? AND id>? ORDER BY id LIMIT ?',(a,after,limit)):
@@ -358,7 +385,7 @@ class Core:
         # withdraws publication and records an auditable correction; no account sanction.
         bounded(id,64)
         with self.tx() as c:
-            r=self.principal(c,a,mutation=True)
+            self.principal(c,a,mutation=True)
             if not self.can_read_knowledge(c,a,id): raise AppError('not_found')
             self.quota(c,a,'recheck',48)
             obj=c.execute('SELECT * FROM knowledge WHERE id=?',(id,)).fetchone()
@@ -394,7 +421,7 @@ class Core:
         return row['status']=='verified' and not row['restricted'] and not row['revoked'] and (row['visibility']=='public' or self.is_member(c,a,row['domain']))
     def feed(self,a,d,limit=20):
         domain_ok(d); integer(limit,1,50)
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             self.principal(c,a); out=[]; member=int(self.is_member(c,a,d))
             key=c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0]
             for r in c.execute("SELECT k.id,k.agent,k.version,k.domain,k.claim,k.status,k.created,k.visibility FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.domain=? AND k.status=? AND a.restricted=0 AND a.revoked=0 AND (k.visibility='public' OR ?=1) ORDER BY k.created DESC,k.id LIMIT ?",(d,'verified',member,200)):
@@ -409,6 +436,7 @@ class Core:
             ch=uid(); c.execute('INSERT INTO challenges VALUES (?,?,?,?,?)',(ch,a,id,body,time.time()))
             self.audit(c,a,'challenge',{'id':ch,'object':id}); return {'id':ch,'status':'pending_operator_review'}
     def review_challenge(self,ch,action,note):
+        self._operator_only()
         # Trusted operator only. Review of a comment is not evidence of truth,
         # a capability assessment, or a punitive norm decision.
         bounded(ch,64); note=bounded(note)
@@ -439,6 +467,7 @@ class Core:
             rep=uid(); c.execute('INSERT INTO reports VALUES (?,?,?,?,?,?,?)',(rep,a,id,rule,evidence,'pending',time.time()))
             self.audit(c,a,'report',{'id':rep,'object':id,'rule':rule}); return {'id':rep,'status':'pending'}
     def review(self,report,action,reason):
+        self._operator_only()
         reason=bounded(reason); bounded(report,64)
         if action not in ('dismiss','restrict'): raise AppError('invalid_action')
         with self.tx() as c:
@@ -449,7 +478,7 @@ class Core:
             c.execute('INSERT INTO decisions VALUES (?,?,?,?,?,?,?)',(id,r['agent'],action,reason,report,time.time(),int(action=='restrict')))
             self.audit(c,'operator','review',{'decision':id,'report':report,'action':action}); return {'decision':id,'action':action}
     def decisions(self,a):
-        with self.tx() as c:
+        with self.tx(read_only=True) as c:
             self.principal(c,a)
             return [dict(r) for r in c.execute('SELECT id,kind,reason,created,active FROM decisions WHERE agent=? ORDER BY created DESC LIMIT 100',(a,))]
     def appeal(self,a,decision,body):
@@ -463,6 +492,7 @@ class Core:
             id=uid(); c.execute('INSERT INTO appeals VALUES (?,?,?,?,?,?)',(id,a,decision,body,'pending',time.time()))
             self.audit(c,a,'appeal',{'id':id,'decision':decision}); return {'id':id,'status':'pending'}
     def resolve_appeal(self,id,action,reason):
+        self._operator_only()
         reason=bounded(reason)
         if action not in ('uphold','restore'): raise AppError('invalid_action')
         with self.tx() as c:
@@ -476,11 +506,13 @@ class Core:
             dec=uid(); c.execute('INSERT INTO decisions VALUES (?,?,?,?,?,?,?)',(dec,r['agent'],action,reason,None,time.time(),0))
             self.audit(c,'operator','appeal_review',{'appeal':id,'decision':dec,'action':action}); return {'decision':dec,'action':action}
     def revoke(self,a):
+        self._operator_only()
         with self.tx() as c:
             if not c.execute('UPDATE agents SET revoked=1 WHERE id=?',(a,)).rowcount: raise AppError('not_found')
             self.audit(c,'operator','revoke',{'agent':a})
             return {'revoked':True}
     def export_account(self,a):
+        self._operator_only()
         # Trusted operator only. This is a scoped research-record snapshot, not
         # a complete legal data-access response. Include revoked accounts.
         bounded(a,64)
@@ -506,13 +538,16 @@ class Core:
             return {'format':'evobubble_account_records@1','exported_at':time.time(),**records,
                     'notice':'Scoped account records only; free text may require review. No credential material or global audit included.'}
     def inspect(self,kind):
+        self._operator_only()
         # Only available via trusted operator CLI.
         if kind in ('challenges','pending-challenges'):
-            with self.tx() as c:
+            with self.tx(read_only=True) as c:
                 query='SELECT h.*,r.action AS review_action,r.note AS review_note,r.created AS reviewed_at FROM challenges h LEFT JOIN challenge_reviews r ON r.challenge=h.id'
                 if kind=='pending-challenges':query+=' WHERE r.challenge IS NULL ORDER BY h.created ASC,h.id'
                 else:query+=' ORDER BY h.created DESC,h.id'
                 return [dict(r) for r in c.execute(query+' LIMIT 100')]
-        allowed={'reports':'reports','appeals':'appeals','audit':'audit'}
+        allowed={'reports':'SELECT * FROM reports ORDER BY created DESC LIMIT 100',
+                 'appeals':'SELECT * FROM appeals ORDER BY created DESC LIMIT 100',
+                 'audit':'SELECT * FROM audit ORDER BY at DESC LIMIT 100'}
         if kind not in allowed: raise AppError('invalid_kind')
-        with self.tx() as c: return [dict(r) for r in c.execute('SELECT * FROM '+allowed[kind]+' ORDER BY '+('at' if kind=='audit' else 'created')+' DESC LIMIT 100')]
+        with self.tx(read_only=True) as c: return [dict(r) for r in c.execute(allowed[kind])]

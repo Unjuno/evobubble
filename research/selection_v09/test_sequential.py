@@ -1,6 +1,6 @@
 import unittest
 import numpy as np
-from sequential import *
+from sequential import N,T,M,L,ARMS,STEPS,cost,select_paths,top
 from confirm import groups
 
 class SequentialTests(unittest.TestCase):
