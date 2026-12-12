@@ -44,3 +44,7 @@ No real LLM trials, costs, API credentials or external deployment were used for 
 ## Offline scoring implementation
 
 [research/pilot/README.md](../research/pilot/README.md) describes the frozen manifest and observation CSV accepted by the local scorer. Its descriptive contrasts retain all scheduled original participants, including missing observations. It does not certify preregistration, matched compute, label validity, cohort independence or efficacy.
+
+### Missing-data sensitivity
+
+The RC.3 scorer additionally reports worst-case binary completion bounds for missing pre/post observations, arm changes, and signed contrasts. An increase in scheduled success is not necessarily an increase in capability: fewer missing responses alone may explain it. Use the bounds as descriptive sensitivity checks, not a causal or confidence interval. Preregister a missingness estimand and interpretation before a confirmatory study.

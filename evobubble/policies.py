@@ -52,12 +52,15 @@ def aggregate(rows, now, policy: Policy) -> Evidence:
         successes += weight*correct
     return Evidence(successes,total,len(rows))
 
-# Membership changes do not alter the account, feedback, or knowledge ACL.
+# Membership changes do not delete accounts or feedback. Current membership
+# does govern access to community-only knowledge.
 def select(candidates, policy):
     ranked = []
     for agent, ev in candidates:
         score, reason = policy.rank(ev)
-        ranked.append({'agent':agent,'score':score,'reason':reason,'evidence_count':ev.count,'effective_weight':ev.total})
+        ranked.append({'agent':agent,'score':score,'score_kind':'weighted_wilson_heuristic' if policy.mode=='wilson' else 'weighted_mean',
+                       'observed_weighted_accuracy':ev.successes/ev.total if ev.total>0 else None,
+                       'reason':reason,'evidence_count':ev.count,'effective_weight':ev.total})
     ranked.sort(key=lambda x:(-x['score'],x['agent']))
     capacity = policy.capacity_for(sum(row['reason']=='eligible' for row in ranked))
     taken = 0

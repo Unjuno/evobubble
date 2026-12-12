@@ -46,6 +46,7 @@ CREATE TABLE IF NOT EXISTS outcomes(task TEXT PRIMARY KEY REFERENCES tasks(id),a
 CREATE TABLE IF NOT EXISTS feedback(id INTEGER PRIMARY KEY AUTOINCREMENT,agent TEXT REFERENCES agents(id),version INTEGER,kind TEXT,body TEXT,created REAL,acked INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS knowledge(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),version INTEGER,domain TEXT,claim TEXT,status TEXT,created REAL,visibility TEXT NOT NULL);
 CREATE TABLE IF NOT EXISTS challenges(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),object TEXT REFERENCES knowledge(id),body TEXT,created REAL);
+CREATE TABLE IF NOT EXISTS challenge_reviews(challenge TEXT PRIMARY KEY REFERENCES challenges(id),action TEXT NOT NULL CHECK(action IN ('share','dismiss')),note TEXT NOT NULL,created REAL NOT NULL);
 CREATE TABLE IF NOT EXISTS reports(id TEXT PRIMARY KEY,reporter TEXT REFERENCES agents(id),object TEXT REFERENCES knowledge(id),rule TEXT,evidence TEXT,status TEXT,created REAL);
 CREATE TABLE IF NOT EXISTS decisions(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),kind TEXT,reason TEXT,report TEXT,created REAL,active INTEGER NOT NULL DEFAULT 0);
 CREATE TABLE IF NOT EXISTS appeals(id TEXT PRIMARY KEY,agent TEXT REFERENCES agents(id),decision TEXT REFERENCES decisions(id),body TEXT,status TEXT,created REAL);
@@ -245,6 +246,7 @@ class Core:
                 own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
                 row['communities'].append({'domain':d,'policy':key,**own})
             row['learning_required']=False
+            row['assessment_scope']='configured_agent_on_generated_arithmetic_and_elementary_algebra_only'
             row['writes_paused']=self._operations(c)['writes_paused']
             return row
     def update_version(self,a,descriptor):
@@ -379,6 +381,27 @@ class Core:
             self.quota(c,a,'challenge',24)
             ch=uid(); c.execute('INSERT INTO challenges VALUES (?,?,?,?,?)',(ch,a,id,body,time.time()))
             self.audit(c,a,'challenge',{'id':ch,'object':id}); return {'id':ch,'status':'pending_operator_review'}
+    def review_challenge(self,ch,action,note):
+        # Trusted operator only. Review of a comment is not evidence of truth,
+        # a capability assessment, or a punitive norm decision.
+        bounded(ch,64); note=bounded(note)
+        if action not in ('share','dismiss'): raise AppError('invalid_action')
+        with self.tx() as c:
+            row=c.execute('SELECT h.id,h.agent AS challenger,h.object,k.agent AS author,k.version AS author_version,a.version AS challenger_version FROM challenges h JOIN knowledge k ON k.id=h.object JOIN agents a ON a.id=h.agent WHERE h.id=? AND NOT EXISTS(SELECT 1 FROM challenge_reviews r WHERE r.challenge=h.id)',(ch,)).fetchone()
+            if not row: raise AppError('not_found_or_closed')
+            c.execute('INSERT INTO challenge_reviews VALUES (?,?,?,?)',(ch,action,note,time.time()))
+            common={'challenge_id':ch,'knowledge_id':row['object'],'status':'reviewed_shared' if action=='share' else 'dismissed',
+                    'verification':'operator_comment_not_verified_claim','account_sanction':False,'learning_required':False,
+                    'untrusted_text':True}
+            # Raw challenger text never enters another agent's feedback.
+            # Operator must deliberately provide a suitable summary instead.
+            self._feedback(c,row['challenger'],row['challenger_version'],'challenge_review',
+                           {**common,'note':note,'recipient_version_basis':'review_time'})
+            if action=='share' and row['author']!=row['challenger']:
+                self._feedback(c,row['author'],row['author_version'],'reviewed_peer_feedback',
+                               {**common,'note':note,'recipient_version_basis':'claim_version'})
+            self.audit(c,'operator','challenge_review',{'challenge_id':ch,'action':action})
+            return {'id':ch,'status':common['status'],'account_sanction':False}
     def report(self,a,id,rule,evidence):
         bounded(id,64); evidence=bounded(evidence)
         if rule not in RULES: raise AppError('unknown_rule')
@@ -432,6 +455,12 @@ class Core:
             return {'revoked':True}
     def inspect(self,kind):
         # Only available via trusted operator CLI.
-        allowed={'reports':'reports','appeals':'appeals','challenges':'challenges','audit':'audit'}
+        if kind in ('challenges','pending-challenges'):
+            with self.tx() as c:
+                query='SELECT h.*,r.action AS review_action,r.note AS review_note,r.created AS reviewed_at FROM challenges h LEFT JOIN challenge_reviews r ON r.challenge=h.id'
+                if kind=='pending-challenges':query+=' WHERE r.challenge IS NULL ORDER BY h.created ASC,h.id'
+                else:query+=' ORDER BY h.created DESC,h.id'
+                return [dict(r) for r in c.execute(query+' LIMIT 100')]
+        allowed={'reports':'reports','appeals':'appeals','audit':'audit'}
         if kind not in allowed: raise AppError('invalid_kind')
         with self.tx() as c: return [dict(r) for r in c.execute('SELECT * FROM '+allowed[kind]+' ORDER BY '+('at' if kind=='audit' else 'created')+' DESC LIMIT 100')]
