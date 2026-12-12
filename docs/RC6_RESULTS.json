@@ -1,0 +1,567 @@
+{
+  "baseline": "c2692246ef720af5b795b7183d680bb1356134c6",
+  "candidate": "0.5.0rc6",
+  "date": "2026-12-13",
+  "environment": {
+    "cpu": "AMD EPYC 9254 VM",
+    "logical_cpus": 4,
+    "clock": "not fixed",
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "sdk": "2.3.0",
+    "numpy": "2.3.5",
+    "gpu": false
+  },
+  "tests": {
+    "service": 87,
+    "pilot": 21,
+    "selection": 14,
+    "total": 122,
+    "passed": true
+  },
+  "warm_benchmark": {
+    "accounts": 64,
+    "domains": 3,
+    "outcomes": 98304,
+    "pairs_per_condition": 32,
+    "runs_per_revision": 3,
+    "measurements": {
+      "baseline": [
+        {
+          "python": "3.12.3",
+          "platform": "Linux-6.8.0-142-generic-x86_64-with-glibc2.39",
+          "logical_cpus": 4,
+          "accounts": 64,
+          "request_pairs_per_condition": 32,
+          "conditions": [
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 1,
+              "median_ms": 147.2726784995757,
+              "p95_ms": 159.10531906411052,
+              "elapsed_s": 4.769751528045163
+            },
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 4,
+              "median_ms": 719.9040679843165,
+              "p95_ms": 796.0633869515732,
+              "elapsed_s": 5.778795960010029
+            }
+          ]
+        },
+        {
+          "python": "3.12.3",
+          "platform": "Linux-6.8.0-142-generic-x86_64-with-glibc2.39",
+          "logical_cpus": 4,
+          "accounts": 64,
+          "request_pairs_per_condition": 32,
+          "conditions": [
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 1,
+              "median_ms": 150.5455125006847,
+              "p95_ms": 162.10816300008446,
+              "elapsed_s": 4.838231442030519
+            },
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 4,
+              "median_ms": 651.1273425421678,
+              "p95_ms": 684.2826039064676,
+              "elapsed_s": 5.2760381560074165
+            }
+          ]
+        },
+        {
+          "python": "3.12.3",
+          "platform": "Linux-6.8.0-142-generic-x86_64-with-glibc2.39",
+          "logical_cpus": 4,
+          "accounts": 64,
+          "request_pairs_per_condition": 32,
+          "conditions": [
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 1,
+              "median_ms": 149.0867950487882,
+              "p95_ms": 166.89245007000864,
+              "elapsed_s": 4.785691639990546
+            },
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 4,
+              "median_ms": 653.5751905175857,
+              "p95_ms": 693.5004560509697,
+              "elapsed_s": 5.293139509973116
+            }
+          ]
+        }
+      ],
+      "candidate": [
+        {
+          "python": "3.12.3",
+          "platform": "Linux-6.8.0-142-generic-x86_64-with-glibc2.39",
+          "logical_cpus": 4,
+          "accounts": 64,
+          "request_pairs_per_condition": 32,
+          "conditions": [
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 1,
+              "median_ms": 2.2419129963964224,
+              "p95_ms": 6.781429052352905,
+              "elapsed_s": 0.09896008600480855
+            },
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 4,
+              "median_ms": 8.500346972141415,
+              "p95_ms": 16.490123001858592,
+              "elapsed_s": 0.07871714909560978
+            }
+          ]
+        },
+        {
+          "python": "3.12.3",
+          "platform": "Linux-6.8.0-142-generic-x86_64-with-glibc2.39",
+          "logical_cpus": 4,
+          "accounts": 64,
+          "request_pairs_per_condition": 32,
+          "conditions": [
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 1,
+              "median_ms": 2.232578000985086,
+              "p95_ms": 6.897839019075036,
+              "elapsed_s": 0.09392535896040499
+            },
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 4,
+              "median_ms": 7.551430549938232,
+              "p95_ms": 20.333119085989892,
+              "elapsed_s": 0.0812277119839564
+            }
+          ]
+        },
+        {
+          "python": "3.12.3",
+          "platform": "Linux-6.8.0-142-generic-x86_64-with-glibc2.39",
+          "logical_cpus": 4,
+          "accounts": 64,
+          "request_pairs_per_condition": 32,
+          "conditions": [
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 1,
+              "median_ms": 2.139962976798415,
+              "p95_ms": 5.757607985287905,
+              "elapsed_s": 0.09484840102959424
+            },
+            {
+              "history_per_account_domain": 512,
+              "outcomes": 98304,
+              "workers": 4,
+              "median_ms": 8.364931039977819,
+              "p95_ms": 18.174755037762225,
+              "elapsed_s": 0.08681630995124578
+            }
+          ]
+        }
+      ]
+    }
+  },
+  "cold_write_benchmark": {
+    "baseline": {
+      "python": "3.12.3",
+      "accounts": 64,
+      "history_per_account_domain": 512,
+      "initial_outcomes": 98304,
+      "rounds": 12,
+      "reopen_ms": 1.101040979847312,
+      "cold_read_ms": 136.98925799690187,
+      "warm_read": {
+        "median_ms": 134.79009602451697,
+        "range_ms": [
+          133.08236293960363,
+          140.20056405570358
+        ]
+      },
+      "write_assessment": {
+        "median_ms": 38.0711080506444,
+        "range_ms": [
+          35.69503908511251,
+          39.64125504717231
+        ]
+      },
+      "read_after_write": {
+        "median_ms": 139.02786700055003,
+        "range_ms": [
+          133.30209499690682,
+          149.06556496862322
+        ]
+      }
+    },
+    "candidate": {
+      "python": "3.12.3",
+      "accounts": 64,
+      "history_per_account_domain": 512,
+      "initial_outcomes": 98304,
+      "rounds": 12,
+      "reopen_ms": 11.324246064759791,
+      "cold_read_ms": 90.41614504531026,
+      "warm_read": {
+        "median_ms": 2.1177735179662704,
+        "range_ms": [
+          2.0950529724359512,
+          2.226033015176654
+        ]
+      },
+      "write_assessment": {
+        "median_ms": 3.686390002258122,
+        "range_ms": [
+          3.123663947917521,
+          4.683265928179026
+        ]
+      },
+      "read_after_write": {
+        "median_ms": 2.7739739743992686,
+        "range_ms": [
+          2.686463063582778,
+          3.369753947481513
+        ]
+      }
+    }
+  },
+  "real_model_smoke": {
+    "model_repo": "Qwen/Qwen2.5-0.5B-Instruct-GGUF",
+    "revision": "9217f5db79a29953eb74d5343926648285ec7e67",
+    "filename": "qwen2.5-0.5b-instruct-q4_k_m.gguf",
+    "runtime_archive_sha256": "9dfd06783e12d2d03db426fa77497f380acea847b8b3ce1c24b9d6b11b401e9b",
+    "initial": {
+      "kind": "real_model_integration_smoke",
+      "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "runtime_binary_sha256": "cadf98b72412985bf5504a512f158d7e422a14db81c07c1d14e0b55b8de81527",
+      "runtime_version": "version: 1.1.1-dev (build 13171, commit 88405c1af)\nbuilt with GNU 11.4.0 for Linux x86_64",
+      "threads": 2,
+      "gpu_layers": 0,
+      "context": 1024,
+      "batch_size": 128,
+      "parallel_slots": 1,
+      "max_output_tokens": 24,
+      "temperature": 0,
+      "seed": 20261213,
+      "rounds_per_domain_account": 2,
+      "accounts": 2,
+      "distinct_model_configurations": 1,
+      "records": [
+        {
+          "account_fixture": 1,
+          "domain": "arithmetic",
+          "status": "correct",
+          "format": "integer",
+          "prompt_tokens": 53,
+          "completion_tokens": 3,
+          "inference_seconds": 0.3282930430723354
+        },
+        {
+          "account_fixture": 1,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 58,
+          "completion_tokens": 4,
+          "inference_seconds": 0.20210093900095671
+        },
+        {
+          "account_fixture": 1,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 133,
+          "completion_tokens": 4,
+          "inference_seconds": 0.48599492001812905
+        },
+        {
+          "account_fixture": 1,
+          "domain": "arithmetic",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 53,
+          "completion_tokens": 6,
+          "inference_seconds": 0.23900160903576761
+        },
+        {
+          "account_fixture": 1,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 58,
+          "completion_tokens": 4,
+          "inference_seconds": 0.20764027698896825
+        },
+        {
+          "account_fixture": 1,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 154,
+          "completion_tokens": 3,
+          "inference_seconds": 0.563117085956037
+        },
+        {
+          "account_fixture": 2,
+          "domain": "arithmetic",
+          "status": "correct",
+          "format": "integer",
+          "prompt_tokens": 52,
+          "completion_tokens": 3,
+          "inference_seconds": 0.1816170399542898
+        },
+        {
+          "account_fixture": 2,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 57,
+          "completion_tokens": 3,
+          "inference_seconds": 0.16359296604059637
+        },
+        {
+          "account_fixture": 2,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 131,
+          "completion_tokens": 4,
+          "inference_seconds": 0.46785320597700775
+        },
+        {
+          "account_fixture": 2,
+          "domain": "arithmetic",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 53,
+          "completion_tokens": 5,
+          "inference_seconds": 0.2086566180223599
+        },
+        {
+          "account_fixture": 2,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 58,
+          "completion_tokens": 4,
+          "inference_seconds": 0.18609458592254668
+        },
+        {
+          "account_fixture": 2,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "prompt_tokens": 146,
+          "completion_tokens": 4,
+          "inference_seconds": 0.4951081130420789
+        }
+      ],
+      "status_counts": {
+        "correct": 2,
+        "wrong": 10
+      },
+      "prompt_tokens": 1006,
+      "completion_tokens": 47,
+      "feedback_isolation": "PASS",
+      "learning_claim": "NOT_EVALUATED",
+      "limits": "One small local quantized model, two fresh account fixtures, no controlled arms or feedback adoption, generated tasks only."
+    },
+    "retained_questions": {
+      "kind": "real_model_integration_smoke",
+      "model_sha256": "74a4da8c9fdbcd15bd1f6d01d621410d31c6fc00986f5eb687824e7b93d7a9db",
+      "runtime_binary_sha256": "cadf98b72412985bf5504a512f158d7e422a14db81c07c1d14e0b55b8de81527",
+      "runtime_version": "version: 1.1.1-dev (build 13171, commit 88405c1af)\nbuilt with GNU 11.4.0 for Linux x86_64",
+      "threads": 2,
+      "gpu_layers": 0,
+      "context": 1024,
+      "batch_size": 128,
+      "parallel_slots": 1,
+      "max_output_tokens": 24,
+      "temperature": 0,
+      "seed": 20261213,
+      "rounds_per_domain_account": 2,
+      "accounts": 2,
+      "distinct_model_configurations": 1,
+      "records": [
+        {
+          "account_fixture": 1,
+          "domain": "arithmetic",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Calculate (61) - (-7). Return an integer.",
+          "submitted_answer": 9,
+          "prompt_tokens": 52,
+          "completion_tokens": 2,
+          "inference_seconds": 0.30620210198685527,
+          "expected_answer": 68
+        },
+        {
+          "account_fixture": 1,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Solve 8x + (21) = -27 for integer x.",
+          "submitted_answer": 14,
+          "prompt_tokens": 57,
+          "completion_tokens": 3,
+          "inference_seconds": 0.21058070997241884,
+          "expected_answer": -6
+        },
+        {
+          "account_fixture": 1,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "question": "0/1 knapsack: choose each item at most once. Weights=[2, 4, 25, 18, 2, 10, 25, 25, 14, 3], values=[41, 21, 78, 42, 78, 7, 69, 65, 68, 9], capacity=64. Return the maximum attainable total value as an integer.",
+          "submitted_answer": 42,
+          "prompt_tokens": 146,
+          "completion_tokens": 3,
+          "inference_seconds": 0.5429820689605549,
+          "expected_answer": 316
+        },
+        {
+          "account_fixture": 1,
+          "domain": "arithmetic",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Calculate (34) - (30). Return an integer.",
+          "submitted_answer": 1,
+          "prompt_tokens": 53,
+          "completion_tokens": 2,
+          "inference_seconds": 0.16881203302182257,
+          "expected_answer": 4
+        },
+        {
+          "account_fixture": 1,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Solve 2x + (-57) = -201 for integer x.",
+          "submitted_answer": 113,
+          "prompt_tokens": 58,
+          "completion_tokens": 4,
+          "inference_seconds": 0.20779702602885664,
+          "expected_answer": -72
+        },
+        {
+          "account_fixture": 1,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "question": "0/1 knapsack: choose each item at most once. Weights=[9, 19, 22, 8, 14, 13, 21, 9, 22], values=[10, 4, 69, 64, 67, 45, 48, 43, 19], capacity=68. Return the maximum attainable total value as an integer.",
+          "submitted_answer": 48,
+          "prompt_tokens": 140,
+          "completion_tokens": 3,
+          "inference_seconds": 0.5370628309901804,
+          "expected_answer": 288
+        },
+        {
+          "account_fixture": 2,
+          "domain": "arithmetic",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Calculate (-87) * (38). Return an integer.",
+          "submitted_answer": 1486,
+          "prompt_tokens": 53,
+          "completion_tokens": 5,
+          "inference_seconds": 0.2192233030218631,
+          "expected_answer": -3306
+        },
+        {
+          "account_fixture": 2,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Solve 7x + (-17) = 431 for integer x.",
+          "submitted_answer": 121,
+          "prompt_tokens": 58,
+          "completion_tokens": 4,
+          "inference_seconds": 0.20285444997716695,
+          "expected_answer": 64
+        },
+        {
+          "account_fixture": 2,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "question": "0/1 knapsack: choose each item at most once. Weights=[22, 23, 12, 1, 14, 13, 15, 18, 23, 19], values=[86, 77, 8, 84, 32, 79, 87, 7, 83, 82], capacity=80. Return the maximum attainable total value as an integer.",
+          "submitted_answer": 89,
+          "prompt_tokens": 149,
+          "completion_tokens": 3,
+          "inference_seconds": 0.5056915869936347,
+          "expected_answer": 422
+        },
+        {
+          "account_fixture": 2,
+          "domain": "arithmetic",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Calculate (6) - (29). Return an integer.",
+          "submitted_answer": 41,
+          "prompt_tokens": 52,
+          "completion_tokens": 3,
+          "inference_seconds": 0.17533950204961002,
+          "expected_answer": -23
+        },
+        {
+          "account_fixture": 2,
+          "domain": "algebra",
+          "status": "wrong",
+          "format": "integer",
+          "question": "Solve 5x + (-43) = 97 for integer x.",
+          "submitted_answer": 100,
+          "prompt_tokens": 57,
+          "completion_tokens": 4,
+          "inference_seconds": 0.22685221198480576,
+          "expected_answer": 28
+        },
+        {
+          "account_fixture": 2,
+          "domain": "optimization",
+          "status": "wrong",
+          "format": "integer",
+          "question": "0/1 knapsack: choose each item at most once. Weights=[22, 18, 3, 5, 11, 18, 17, 18, 15, 1, 25, 15], values=[62, 49, 57, 39, 35, 31, 4, 14, 48, 12, 77, 43], capacity=84. Return the maximum attainable total value as an integer.",
+          "submitted_answer": 62,
+          "prompt_tokens": 164,
+          "completion_tokens": 3,
+          "inference_seconds": 0.6116868829121813,
+          "expected_answer": 330
+        }
+      ],
+      "status_counts": {
+        "wrong": 12
+      },
+      "prompt_tokens": 1039,
+      "completion_tokens": 39,
+      "feedback_isolation": "PASS",
+      "learning_claim": "NOT_EVALUATED",
+      "limits": "One small local quantized model, two fresh account fixtures, no controlled arms or feedback adoption. Generated questions use fresh random instances; retained questions and integer answers allow result checks, not exact rerunning of task generation."
+    },
+    "retained_questions_independent_grading": "12/12 agree",
+    "efficacy": "NOT_EVALUATED"
+  },
+  "limits": [
+    "Local generated fixtures only; no production latency SLO.",
+    "Numeric replay guard is heuristic at finite precision; no bitwise equality claim.",
+    "Actual local model integration, not an efficacy trial or public hosting."
+  ]
+}

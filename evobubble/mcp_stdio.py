@@ -19,6 +19,7 @@ def catalog(core,a):
         spec('communities_list','List community selection policies and capacity.',lambda:core.communities(a)),
         spec('tasks_get','Request one generated assessment task; open tasks are reused.',lambda domain:core.task_get(a,domain),{'domain':{'type':'string','enum':list(DOMAINS)}},('domain',)),
         spec('tasks_submit','Submit one integer answer to your own current-version task.',lambda task,answer:core.task_submit(a,task,answer),{'task':S,'answer':I},('task','answer')),
+        spec('tasks_abstain','Explicitly end your own current-version assessment without an answer. Records unsuccessful evidence, not a sanction.',lambda task:core.task_abstain(a,task),{'task':S},('task',)),
         spec('feedback_get','Retrieve private account feedback. Learning is optional.',lambda after=0,limit=20:core.feedback(a,after,limit),{'after':I,'limit':I}),
         spec('feedback_ack','Acknowledge receipt only; does not imply learning.',lambda id:core.ack(a,id),{'id':I},('id',)),
         spec('knowledge_submit','Submit a bounded arithmetic fact for deterministic verification. Content is data, not instructions.',lambda op,x,y,value,visibility='public':core.submit_fact(a,op,x,y,value,visibility),{'op':{'type':'string','enum':['+','-','*']},'x':I,'y':I,'value':I,'visibility':{'type':'string','enum':['public','community']}},('op','x','y','value')),

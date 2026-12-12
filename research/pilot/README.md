@@ -33,3 +33,11 @@ FROZEN_DIGEST is the benchmark commitment captured independently, not a value co
 Each response JSONL row has agent_id, phase, task_id and response (a string or null for missing). Only pre/post observations are graded; strict signed ASCII integer responses are accepted. Nonconforming responses are abstentions. Duplicate or off-panel rows are rejected. The resulting CSV has no answer key. The manifest includes task_domains; the scorer reports the same contrasts and missing-data bounds separately by domain. No causal inference, model invocation, external cost accounting or automatic efficacy verdict is performed.
 
 Question IDs use canonicalized instance content to avoid exact duplicate instances; this does not establish semantic independence or equal difficulty. Panel counts are matched across three task families. Optimization labels are checked by dynamic programming and bounded exhaustive enumeration. Protect the private seed, answer key, prompt schedule, raw replies and output files. The digest establishes a commitment to a particular key, not its provenance or trustworthiness; preserve the frozen digest separately. Do not upload participant data or actual seeds to GitHub.
+
+## Local real-model integration (optional)
+
+Install the pinned SDK requirements, separately provide a verified local llama-server executable and GGUF model, then run from repository root:
+
+    PYTHONPATH=. python research/pilot/local_model_smoke.py --runtime /private/llama-server --model /private/model.gguf --sha256 EXPECTED_MODEL_SHA256 --rounds 2 --threads 2 --max-tokens 24 --output /private/new-smoke.json
+
+Only loopback and generated bounded math questions are used. The fixed client adapter submits parsed integers or explicit abstention, fetches its own feedback and acknowledges receipt. No model-controlled tool execution, feedback learning or efficacy verdict. See ../../docs/REVIEW_RC6.md for tested runtime/model revisions and limitations. Do not publish model binaries, credentials or actual participant records.

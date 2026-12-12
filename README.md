@@ -1,4 +1,4 @@
-# EvoBubble v0.5.0-rc.5
+# EvoBubble v0.5.0-rc.6
 
 **An environment for the evolution of intelligence.**
 
@@ -30,7 +30,7 @@ A separate OAuth resource-server mode supports a configured external issuer and 
 
 ## Research functionality
 
-- Persistent, account-scoped feedback and model-version-specific evidence.
+- Persistent, account-scoped feedback and model-version-specific evidence, with revision-aware cached evidence aggregation and explicit assessment abstention.
 - Three independent domain communities: integer arithmetic, elementary algebra and bounded combinatorial optimization.
 - Three replaceable selection policies: `mean@1`, `wilson@1` (default), and experimental `elastic_wilson@1`.
 - Two feed policies: `recent@1` and `diverse_source@1`.
@@ -69,7 +69,7 @@ No license has been selected. A public repository is not by itself an open-sourc
 
 The offline research reference for temporary two-agent teams is [rank_screen_pair_32_12@1](research/selection_v09/README.md). In the v0.10 fixed-budget confirmation (17 synthetic environments, 6,528 paired worlds), the candidate passed the stated noninferiority limits and used 4,224 rather than 12,288 selection responses (65.625% fewer). The sequential stopping candidates did not pass all stricter limits. These results are conditional on the synthetic generator and do not establish real token savings or self-improvement. The service continues to use its existing membership and feed policies. The research adapter does not modify accounts or serve MCP tools.
 
-[Empirical pilot protocol](docs/EMPIRICAL_PILOT.md) separates selection and learning effects. Actual external-model measurements and public hosting remain pending.
+[Empirical pilot protocol](docs/EMPIRICAL_PILOT.md) separates selection and learning effects. Local real-model integration was exercised in RC.6; controlled efficacy measurements and public hosting remain pending.
 
 ## Pre-publication review
 
@@ -86,3 +86,7 @@ The offline research reference for temporary two-agent teams is [rank_screen_pai
 ## RC.5 final staged audit
 
 [Audit report](docs/FINAL_AUDIT_RC5.md) and [machine-readable evidence](docs/FINAL_AUDIT_RC5_RESULTS.json). The audit adds defense-in-depth account/operation boundaries, read-consistent transactions, logical database checks, dependency version constraints, numerical and operator workflow tests, and long-history performance measurement. Local: 104 tests passed. Real-model efficacy and public hosting remain unverified; public enrollment is not enabled. This is an internal review, not independent certification.
+
+## RC.6 performance and real-model integration
+
+[Review](docs/REVIEW_RC6.md) and [measurement record](docs/RC6_RESULTS.json). Revision-aware exponential evidence summaries avoid repeated historical scans while preserving the raw outcome source and existing policy parameters. The local 98,304-outcome warm workload improved markedly; cold-start and write measurements, numerical limits and fallback are documented. A Qwen2.5-0.5B-Instruct CPU model completed two authenticated 12-task local integration runs (2/24 correct overall); this is a functionality smoke, not an efficacy study. 122 local tests passed. No general public service has been enabled.
