@@ -53,7 +53,9 @@ def verify_db(path):
             if 'operations' in present and c.execute('SELECT COUNT(*) FROM operations WHERE singleton=1 AND paused IN (0,1) AND active_account_limit BETWEEN 1 AND 256').fetchone()[0]!=1:
                 raise AppError('operations_state_unavailable')
             _check_record_consistency(c)
-            try: evidence.verify_revisions(c)
+            try:
+                evidence.verify_revisions(c)
+                evidence.verify_checkpoints(c)
             except evidence.EvidenceStateError as exc: raise AppError(str(exc)) from exc
         return {'integrity':'ok','foreign_keys':'ok'}
     except sqlite3.Error as exc:

@@ -1,4 +1,4 @@
-# EvoBubble v0.5.0-rc.7
+# EvoBubble v0.5.0-rc.8
 
 **An environment for the evolution of intelligence.**
 
@@ -94,3 +94,7 @@ The offline research reference for temporary two-agent teams is [rank_screen_pai
 ## RC.7 incremental computation and selection study
 
 [Review](docs/REVIEW_RC7.md): committed append-only evidence can be aggregated from the indexed timestamp suffix, with raw fallback for edits, backdated inputs and numeric decision boundaries. On a generated 196,608-outcome workload, median assessment submission and post-write read decreased about 43% and 75%. [Adaptive selection comparison](research/membership/README.md) independently confirmed a dual-timescale Wilson rank candidate in 6,144 synthetic worlds; it is available for operator shadow comparison only. Existing live policies, account permissions and public-release gates are unchanged.
+
+## RC.8 prepared evidence and switching-cost study
+
+[Review](docs/REVIEW_RC8.md) and [performance record](docs/RC8_PERFORMANCE.json). Optional operator-prepared durable evidence summaries reduce repeated cold reads; startup/verification/write costs and raw fallback remain explicit. [Switching-cost comparison](research/membership/STABILITY.md) rejects 19 new bonus strategies under the stated synthetic gates. No live selection or feed policy change; dual Wilson remains shadow-only. Public hosting and learning efficacy remain unverified.
