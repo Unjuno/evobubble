@@ -24,6 +24,7 @@ def main(argv=None):
     r=sub.add_parser('export-account');r.add_argument('agent');r.add_argument('destination')
     r=sub.add_parser('backup');r.add_argument('destination')
     r=sub.add_parser('check-db');r.add_argument('path')
+    sub.add_parser('prepare-evidence',help='Operator-only checkpoint rebuild during write pause')
     sub.add_parser('operator-status')
     r=sub.add_parser('set-write-pause');r.add_argument('state',choices=['paused','active']);r.add_argument('reason')
     r=sub.add_parser('set-account-limit');r.add_argument('limit',type=int);r.add_argument('reason')
@@ -61,6 +62,7 @@ def main(argv=None):
         elif args.cmd=='export-account':
             from .storage import export_account_file
             result=export_account_file(core,args.agent,args.destination)
+        elif args.cmd=='prepare-evidence':result=core.prepare_evidence()
         elif args.cmd=='operator-status':result=core.operator_status()
         elif args.cmd=='set-write-pause':result=core.set_write_pause(args.state=='paused',args.reason)
         elif args.cmd=='set-account-limit':result=core.set_account_limit(args.limit,args.reason)

@@ -79,6 +79,7 @@ class Core:
             self._operations(c)
             try: evidence.ensure_schema(c)
             except evidence.EvidenceStateError as exc: raise AppError(str(exc)) from exc
+            self._evidence_cache.checkpoints_enabled=bool(c.execute('SELECT 1 FROM evidence_checkpoints LIMIT 1').fetchone())
             for d in DOMAINS:
                 c.execute('INSERT OR IGNORE INTO policies VALUES (?,?)',(d,DEFAULT_POLICY))
                 c.execute('INSERT OR IGNORE INTO feed_policies VALUES (?,?)',(d,DEFAULT_FEED_POLICY))
@@ -266,6 +267,19 @@ class Core:
         key=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
         pol=POLICIES[key]
         return key,self.ranked_candidates(c,d,pol,time.time())
+    def prepare_evidence(self):
+        self._operator_only()
+        with self.tx() as c:
+            # Explicit maintenance operation. Keep selection policies intact.
+            if not self._operations(c)['writes_paused']:
+                raise AppError('pause_required_for_evidence_preparation')
+            with self._selection_lock:
+                counts={d:evidence.prepare_checkpoints(c,d,POLICIES['wilson@1']) for d in DOMAINS}
+            self.audit(c,'operator','evidence_prepared',counts)
+        # Publish only after a successful transaction. Other processes can
+        # enable checkpoint use on their next controlled restart.
+        self._evidence_cache.checkpoints_enabled=bool(sum(counts.values()))
+        return {'prepared_groups':counts,'policies_changed':False}
     def shadow_policy(self,d,key):
         self._operator_only()
         domain_ok(d)
@@ -358,6 +372,8 @@ class Core:
             status='abstained' if abstained else 'correct' if correct else 'wrong'
             c.execute('UPDATE tasks SET submitted=1 WHERE id=?',(task,))
             c.execute('INSERT INTO outcomes VALUES (?,?,?,?,?,?)',(task,a,v,t['domain'],correct,now))
+            if self._evidence_cache.checkpoints_enabled:
+                evidence.refresh_checkpoint(c,a,v,t['domain'],POLICIES['wilson@1'])
             self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'assessment_status':status,'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
             key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
             self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'assessment_status':status,'policy':key,'selection':own})

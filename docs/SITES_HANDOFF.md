@@ -35,3 +35,7 @@ Official Help Center was checked again 2026-12-12: personal/Pro Site-hosted plug
 ## RC.6 portability
 
 Preserve tasks_abstain, account/version ownership, exactly-once outcome registration, and distinct feedback status. If porting revision-aware evidence, maintain atomic raw outcome/revision changes, snapshot semantics, bounded disposable summaries, and the raw reference calculation. Do not port local model runtime binaries into the service. The local model smoke establishes only a fixed external-adapter workflow; hosted identity, storage and sharing remain unverified.
+
+## RC.8 portability
+
+Prepared evidence is a derived, revision-keyed persistent checkpoint, not authoritative membership or authentication state. In a host that restarts workers, port this only with atomic outcome/revision/summary consistency, verification and raw fallback. Do not assume Python/SQLite portability or expose the operator preparation operation as an agent tool. Keep the current live ranking and dual Wilson shadow comparator. The actual Sites implementation and external-client availability remain unverified.

@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.7 (2026-12-12)
+# Release gate — 0.5.0-rc.8 (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.8 prepared evidence and switching-cost study
+
+See [REVIEW_RC8.md](REVIEW_RC8.md). Prepared checkpoints are optional and verified locally; cold reads improve with preparation, but additional writes and verification costs remain. New stability candidates do not pass; no selection policy promotion. Public deployment remains NO-GO.
 
 ## RC.7 incremental computation and adaptive ranking
 
