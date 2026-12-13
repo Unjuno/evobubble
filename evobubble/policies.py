@@ -1,5 +1,5 @@
 """Pure, replaceable policy functions; no database or network authority."""
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from math import exp, sqrt, ceil
 
 @dataclass(frozen=True)
@@ -51,6 +51,45 @@ def aggregate(rows, now, policy: Policy) -> Evidence:
         total += weight
         successes += weight*correct
     return Evidence(successes,total,len(rows))
+
+# The experimental ranking is deliberately excluded from POLICIES and
+# cannot be activated by the live set-policy command.
+DUAL_WILSON_SHADOW = 'dual_wilson_shadow@1'
+DUAL_SHORT = replace(POLICIES['wilson@1'],half_life_hours=72)
+SHADOW_KEYS = (*POLICIES,DUAL_WILSON_SHADOW)
+
+def dual_wilson_shadow(long_candidates,short_candidates):
+    """Fixed seven-day eligibility, adaptive ranking only; no state changes.
+
+    This is the independently confirmed *synthetic* candidate. It is not an
+    authorized live membership policy or a calibrated confidence interval.
+    """
+    long=dict(long_candidates);short=dict(short_candidates)
+    if long.keys()!=short.keys():
+        raise ValueError('inconsistent candidate pools')
+    gate=POLICIES['wilson@1']
+    ranked=select(long_candidates,gate)
+    for row in ranked:
+        a=row['agent'];s=short[a];l=long[a]
+        eligible=row['reason'] in ('eligible','capacity')
+        recent=(s.successes+3)/(s.total+6)
+        long_mean=(l.successes+3)/(l.total+6)
+        switched=s.total>=6 and abs(recent-long_mean)>=.10
+        row['member']=False
+        row['reason']='eligible' if eligible else row['reason']
+        row['rank_timescale_hours']=72 if switched else 168
+        if switched and eligible:
+            row['score']=DUAL_SHORT.rank(s)[0]
+        row['score_kind']='dual_timescale_wilson_shadow_heuristic'
+    ranked.sort(key=lambda x:(-x['score'],x['agent']))
+    remaining=gate.capacity
+    for row in ranked:
+        if row['reason']!='eligible':continue
+        if remaining:
+            row['member']=True
+            remaining-=1
+        else:row['reason']='capacity'
+    return ranked
 
 # Membership changes do not delete accounts or feedback. Current membership
 # does govern access to community-only knowledge.

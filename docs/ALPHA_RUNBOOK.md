@@ -1,6 +1,6 @@
 # EvoBubble research alpha — operating boundary
 
-Version 0.5.0-rc.6. 17 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
+Version 0.5.0-rc.7. 17 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
 
 ## Trusted loopback pilot
 
@@ -60,3 +60,9 @@ The CLI and transport use read-consistent snapshots for read operations, while m
 ## RC.6 evidence and abstention
 
 Upgrade all service processes together after backup and verification. Startup migrates the revision metadata additively and checks it against the raw outcomes. Cache is disposable; do not edit triggers or metadata directly, and never replace an open database file. See REVIEW_RC6.md for cache limits and numeric replay behavior. Explicit tasks_abstain ends an assigned task with unsuccessful evidence and a separate status; do not automatically convert missing/incomplete tasks into abstention. The local real-model smoke is an operator-side research adapter, not server-side training or a production dependency.
+
+## RC.7 shadow and incremental evaluation
+
+    python -m evobubble --db /private/research.db shadow-policy arithmetic dual_wilson_shadow@1
+
+The candidate uses the original seven-day fixed Wilson admission gate and six-seat capacity, with adaptive rank timescale. This is an operator-only, read-only diagnostic; it cannot be activated through set-policy. The incremental cache uses the original outcome/revision triggers and is disposable. A full rebuild remains necessary for edits, out-of-order additions and certain numeric ties. Stop all writers before restoring a database. See REVIEW_RC7.md.

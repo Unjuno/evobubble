@@ -1,0 +1,2708 @@
+{
+  "model": "fixed-seat selection only; common admission gate; no learning",
+  "settings": {
+    "agents": 48,
+    "seats": 6,
+    "days": 48,
+    "scored_days": 24,
+    "train_envs": [
+      "balanced",
+      "unequal",
+      "inverse_effort",
+      "reversal",
+      "noisy",
+      "slow_drift"
+    ],
+    "test_envs": [
+      "balanced",
+      "unequal",
+      "inverse_effort",
+      "reversal",
+      "noisy",
+      "slow_drift",
+      "near_ties",
+      "sparse",
+      "shared_bias",
+      "recurrent_shift",
+      "combined",
+      "correlated"
+    ],
+    "train_worlds_per_env": 96,
+    "test_worlds_per_env": 256,
+    "train_seed": 7102026,
+    "test_seed": 7202026,
+    "margins": {
+      "utility": 0.005,
+      "low_effort_recall": 0.03
+    },
+    "min_gain": 0.0025,
+    "numpy": "2.3.5"
+  },
+  "selected_on_training": "dual_bayes",
+  "decision": "FAIL",
+  "train": {
+    "wilson7": {
+      "absolute": {
+        "utility": 0.8394618584910458,
+        "low_effort_recall": 0.48190013944070237,
+        "oracle_gap": 0.04569249533771442,
+        "coverage": 1.0,
+        "turnover": 0.1331380208333333
+      },
+      "delta": {
+        "utility": 0.0,
+        "low_effort_recall": 0.0,
+        "oracle_gap": 0.0,
+        "coverage": 0.0,
+        "turnover": 0.0
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.0,
+        0.0
+      ],
+      "point_feasible": true,
+      "decision": "FAIL"
+    },
+    "mean7": {
+      "absolute": {
+        "utility": 0.8429909437644872,
+        "low_effort_recall": 0.6597162876223229,
+        "oracle_gap": 0.04216341006427352,
+        "coverage": 1.0,
+        "turnover": 0.14320505401234562
+      },
+      "delta": {
+        "utility": 0.003529085273440896,
+        "low_effort_recall": 0.17781614818162092,
+        "oracle_gap": -0.0035290852734409,
+        "coverage": 0.0,
+        "turnover": 0.010067033179012351
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -1.6097640568117865e-05,
+            "lower": -0.00032900138591935365,
+            "upper": 0.0002968061047831179
+          },
+          "low_effort_recall": {
+            "delta": -0.0011574074074074073,
+            "lower": -0.005173290535472715,
+            "upper": 0.0028584757206579006
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0016318022923947975,
+            "lower": -0.0010182565716850655,
+            "upper": 0.004281861156474661
+          },
+          "low_effort_recall": {
+            "delta": 0.23592629218103708,
+            "lower": 0.1890984168931795,
+            "upper": 0.2827541674688947
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.01852426508933288,
+            "lower": 0.015856194253737216,
+            "upper": 0.021192335924928543
+          },
+          "low_effort_recall": {
+            "delta": 0.13172743055555555,
+            "lower": 0.11489922018638105,
+            "upper": 0.14855564092473006
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.00033856561927984516,
+            "lower": -0.004644314057138685,
+            "upper": 0.005321445295698376
+          },
+          "low_effort_recall": {
+            "delta": 0.19175118755487963,
+            "lower": 0.14970473263593084,
+            "upper": 0.23379764247382842
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -0.004530674192962887,
+            "lower": -0.008551812769870097,
+            "upper": -0.0005095356160556772
+          },
+          "low_effort_recall": {
+            "delta": 0.23899965921314661,
+            "lower": 0.20099888370129676,
+            "upper": 0.27700043472499647
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.005226650473168871,
+            "lower": 0.0024099630086544155,
+            "upper": 0.008043337937683326
+          },
+          "low_effort_recall": {
+            "delta": 0.2696497269925148,
+            "lower": 0.21162960032531783,
+            "upper": 0.3276698536597118
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.0022044082025434878,
+        0.004853762344338308
+      ],
+      "point_feasible": true,
+      "decision": "UNCERTAIN"
+    },
+    "wilson_low7": {
+      "absolute": {
+        "utility": 0.844238805112812,
+        "low_effort_recall": 0.5975850302133143,
+        "oracle_gap": 0.04091554871594861,
+        "coverage": 1.0,
+        "turnover": 0.13931086033950604
+      },
+      "delta": {
+        "utility": 0.004776946621765848,
+        "low_effort_recall": 0.1156848907726132,
+        "oracle_gap": -0.004776946621765848,
+        "coverage": 0.0,
+        "turnover": 0.006172839506172843
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -2.315150272072982e-06,
+            "lower": -0.00021262891902591103,
+            "upper": 0.00020799861848176505
+          },
+          "low_effort_recall": {
+            "delta": -0.0009403935185185187,
+            "lower": -0.0035924489316498287,
+            "upper": 0.0017116618946127911
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0046024117293807345,
+            "lower": 0.002946756329911387,
+            "upper": 0.0062580671288500825
+          },
+          "low_effort_recall": {
+            "delta": 0.16792717327462925,
+            "lower": 0.13228968720445763,
+            "upper": 0.20356465934480086
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.012961637939712235,
+            "lower": 0.0110339721713425,
+            "upper": 0.01488930370808197
+          },
+          "low_effort_recall": {
+            "delta": 0.08846932870370372,
+            "lower": 0.07685266224559173,
+            "upper": 0.10008599516181571
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.002732656582257867,
+            "lower": -2.0575477089767105e-05,
+            "upper": 0.005485888641605501
+          },
+          "low_effort_recall": {
+            "delta": 0.10693117276117477,
+            "lower": 0.08391941385561895,
+            "upper": 0.1299429316667306
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0021490452298254226,
+            "lower": -5.04379077289124e-05,
+            "upper": 0.004348528367379758
+          },
+          "low_effort_recall": {
+            "delta": 0.1458201936322552,
+            "lower": 0.11954820851766146,
+            "upper": 0.17209217874684896
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.006218243399690899,
+            "lower": 0.0042839415124171255,
+            "upper": 0.008152545286964673
+          },
+          "low_effort_recall": {
+            "delta": 0.1859018697824346,
+            "lower": 0.14543484502017737,
+            "upper": 0.2263688945446918
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.003983556241572853,
+        0.005570337001958843
+      ],
+      "point_feasible": true,
+      "decision": "PASS"
+    },
+    "bayes7_6": {
+      "absolute": {
+        "utility": 0.8420562528031065,
+        "low_effort_recall": 0.5541213703209,
+        "oracle_gap": 0.043098101025654714,
+        "coverage": 1.0,
+        "turnover": 0.1383101851851852
+      },
+      "delta": {
+        "utility": 0.0025943943120597395,
+        "low_effort_recall": 0.07222123088019852,
+        "oracle_gap": -0.00259439431205975,
+        "coverage": 0.0,
+        "turnover": 0.005172164351851851
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 5.274110379269517e-05,
+            "lower": -0.00012198492974195338,
+            "upper": 0.00022746713732734372
+          },
+          "low_effort_recall": {
+            "delta": -7.233796296296387e-05,
+            "lower": -0.0019612935740700647,
+            "upper": 0.0018166176481441369
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0029159374850856803,
+            "lower": 0.002153072662501331,
+            "upper": 0.0036788023076700298
+          },
+          "low_effort_recall": {
+            "delta": 0.08121901343974573,
+            "lower": 0.06338174509097658,
+            "upper": 0.09905628178851489
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.005753664025860319,
+            "lower": 0.004803952825045065,
+            "upper": 0.0067033752266755725
+          },
+          "low_effort_recall": {
+            "delta": 0.036675347222222224,
+            "lower": 0.03111386131930928,
+            "upper": 0.04223683312513517
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.0019062772690338233,
+            "lower": -0.0013465436497828766,
+            "upper": 0.005159098187850523
+          },
+          "low_effort_recall": {
+            "delta": 0.1239687271728034,
+            "lower": 0.09983160726411838,
+            "upper": 0.1481058470814884
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.002766888040237886,
+            "lower": 0.0006617805705473085,
+            "upper": 0.004871995509928463
+          },
+          "low_effort_recall": {
+            "delta": 0.1371883100944263,
+            "lower": 0.11476638286319599,
+            "upper": 0.15961023732565663
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0021708579483480372,
+            "lower": 0.0014512137642909667,
+            "upper": 0.002890502132405108
+          },
+          "low_effort_recall": {
+            "delta": 0.05434832531495639,
+            "lower": 0.04042234742476396,
+            "upper": 0.06827430320514882
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.001906308149218456,
+        0.003282480474901024
+      ],
+      "point_feasible": true,
+      "decision": "UNCERTAIN"
+    },
+    "bayes7_18": {
+      "absolute": {
+        "utility": 0.8355420133868807,
+        "low_effort_recall": 0.43865133434178255,
+        "oracle_gap": 0.0496123404418798,
+        "coverage": 1.0,
+        "turnover": 0.13462094907407413
+      },
+      "delta": {
+        "utility": -0.003919845104165373,
+        "low_effort_recall": -0.043248805098918874,
+        "oracle_gap": 0.003919845104165363,
+        "coverage": 0.0,
+        "turnover": 0.0014829282407407421
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -9.569891660252013e-05,
+            "lower": -0.0003194085408444411,
+            "upper": 0.00012801070763940087
+          },
+          "low_effort_recall": {
+            "delta": -0.0002170138888888887,
+            "lower": -0.0028667075891562564,
+            "upper": 0.0024326798113784793
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.004240077532164633,
+            "lower": -0.005410627853863504,
+            "upper": -0.0030695272104657614
+          },
+          "low_effort_recall": {
+            "delta": -0.0966633844665561,
+            "lower": -0.12318564194171377,
+            "upper": -0.07014112699139843
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.015253386835963967,
+            "lower": -0.017258068311901333,
+            "upper": -0.013248705360026602
+          },
+          "low_effort_recall": {
+            "delta": -0.09989872685185186,
+            "lower": -0.11229178497406764,
+            "upper": -0.08750566872963608
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.0017678161438912734,
+            "lower": 0.0001489998682876856,
+            "upper": 0.0033866324194948613
+          },
+          "low_effort_recall": {
+            "delta": 0.04587637028083902,
+            "lower": 0.034975247062837486,
+            "upper": 0.05677749349884055
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0002878128908124465,
+            "lower": -0.00024969012941972527,
+            "upper": 0.0008253159110446183
+          },
+          "low_effort_recall": {
+            "delta": 0.002851019069680994,
+            "lower": -0.006873915618785743,
+            "upper": 0.01257595375814773
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -0.005985536374964829,
+            "lower": -0.007753512262865634,
+            "upper": -0.004217560487064023
+          },
+          "low_effort_recall": {
+            "delta": -0.11144109473673645,
+            "lower": -0.1445212365512046,
+            "upper": -0.0783609529222683
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        -0.004484404820588774,
+        -0.0033552853877419687
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "wilson3": {
+      "absolute": {
+        "utility": 0.8387123940961436,
+        "low_effort_recall": 0.4050302313946209,
+        "oracle_gap": 0.046441959732616944,
+        "coverage": 1.0,
+        "turnover": 0.21853298611111127
+      },
+      "delta": {
+        "utility": -0.000749464394902516,
+        "low_effort_recall": -0.07686990804608079,
+        "oracle_gap": 0.0007494643949025261,
+        "coverage": 0.0,
+        "turnover": 0.08539496527777769
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.013963055498581864,
+            "lower": -0.015425195786891093,
+            "upper": -0.012500915210272634
+          },
+          "low_effort_recall": {
+            "delta": -0.10112847222222221,
+            "lower": -0.11241238156291447,
+            "upper": -0.08984456288152995
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.011016320647246341,
+            "lower": -0.012591092707769699,
+            "upper": -0.009441548586722984
+          },
+          "low_effort_recall": {
+            "delta": -0.10942898355444998,
+            "lower": -0.1341826395596598,
+            "upper": -0.08467532754924013
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.029834610689471203,
+            "lower": -0.03267110968848447,
+            "upper": -0.026998111690457943
+          },
+          "low_effort_recall": {
+            "delta": -0.15176504629629628,
+            "lower": -0.16595710760359778,
+            "upper": -0.13757298498899478
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.07451557926253478,
+            "lower": 0.07135604780673163,
+            "upper": 0.07767511071833794
+          },
+          "low_effort_recall": {
+            "delta": 0.08281384355228764,
+            "lower": 0.06532601192870204,
+            "upper": 0.10030167517587325
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -0.016974503332151933,
+            "lower": -0.01908569360618658,
+            "upper": -0.014863313058117287
+          },
+          "low_effort_recall": {
+            "delta": -0.08496258792194067,
+            "lower": -0.10760678259571799,
+            "upper": -0.06231839324816335
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -0.007223875464498576,
+            "lower": -0.008927263633311752,
+            "upper": -0.005520487295685401
+          },
+          "low_effort_recall": {
+            "delta": -0.09674820183386312,
+            "lower": -0.12094893988324788,
+            "upper": -0.07254746378447836
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        -0.0016624080843511393,
+        0.00016347929454609586
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "bayes3_6": {
+      "absolute": {
+        "utility": 0.8414457282947505,
+        "low_effort_recall": 0.45706881377929487,
+        "oracle_gap": 0.043708625534009796,
+        "coverage": 1.0,
+        "turnover": 0.22696035879629678
+      },
+      "delta": {
+        "utility": 0.0019838698037046463,
+        "low_effort_recall": -0.02483132566140677,
+        "oracle_gap": -0.0019838698037046433,
+        "coverage": 0.0,
+        "turnover": 0.09382233796296299
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.013689984374336986,
+            "lower": -0.0151164108854009,
+            "upper": -0.01226355786327307
+          },
+          "low_effort_recall": {
+            "delta": -0.1004050925925926,
+            "lower": -0.11169933083729613,
+            "upper": -0.08911085434788907
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.008721679939544357,
+            "lower": -0.009972688171067983,
+            "upper": -0.0074706717080207305
+          },
+          "low_effort_recall": {
+            "delta": -0.060092765339966846,
+            "lower": -0.08230518934488971,
+            "upper": -0.03788034133504398
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.0226264542543998,
+            "lower": -0.025013423547821413,
+            "upper": -0.020239484960978188
+          },
+          "low_effort_recall": {
+            "delta": -0.1242042824074074,
+            "lower": -0.13786467471404382,
+            "upper": -0.110543890100771
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.07791465522990038,
+            "lower": 0.07420845339658678,
+            "upper": 0.08162085706321397
+          },
+          "low_effort_recall": {
+            "delta": 0.19739838371211108,
+            "lower": 0.17463050118734713,
+            "upper": 0.22016626623687502
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -0.014934462439116038,
+            "lower": -0.01708804755021335,
+            "upper": -0.012780877328018728
+          },
+          "low_effort_recall": {
+            "delta": 0.016936813661631547,
+            "lower": -0.003696048126932361,
+            "upper": 0.037569675450195454
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -0.006038855400275306,
+            "lower": -0.0075395556720436645,
+            "upper": -0.004538155128506948
+          },
+          "low_effort_recall": {
+            "delta": -0.07862101100221602,
+            "lower": -0.10468342184589147,
+            "upper": -0.05255860015854059
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.0010721665935865656,
+        0.0028955730138227314
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "bayes14_6": {
+      "absolute": {
+        "utility": 0.8310683889707371,
+        "low_effort_recall": 0.5885085300312878,
+        "oracle_gap": 0.05408596485802414,
+        "coverage": 1.0,
+        "turnover": 0.10085117669753083
+      },
+      "delta": {
+        "utility": -0.008393469520309785,
+        "low_effort_recall": 0.1066083905905865,
+        "oracle_gap": 0.008393469520309777,
+        "coverage": 0.0,
+        "turnover": -0.03228684413580248
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 0.004112589604197678,
+            "lower": 0.0033642512028498823,
+            "upper": 0.004860928005545473
+          },
+          "low_effort_recall": {
+            "delta": 0.040219907407407406,
+            "lower": 0.030868871976625155,
+            "upper": 0.049570942838189656
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0077375721627876105,
+            "lower": 0.0060042507817797824,
+            "upper": 0.009470893543795439
+          },
+          "low_effort_recall": {
+            "delta": 0.16915686231433413,
+            "lower": 0.1314993930213261,
+            "upper": 0.20681433160734217
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.016604280674859122,
+            "lower": 0.014413182371013767,
+            "upper": 0.018795378978704477
+          },
+          "low_effort_recall": {
+            "delta": 0.11451099537037036,
+            "lower": 0.09944832902979865,
+            "upper": 0.1295736617109421
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": -0.09265395734487146,
+            "lower": -0.09744975203265889,
+            "upper": -0.08785816265708403
+          },
+          "low_effort_recall": {
+            "delta": -0.019691316060020954,
+            "lower": -0.05283514237442158,
+            "upper": 0.013452510254379671
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.010380382948594604,
+            "lower": 0.00749250337297442,
+            "upper": 0.013268262524214789
+          },
+          "low_effort_recall": {
+            "delta": 0.2119340720186059,
+            "lower": 0.17565013797703016,
+            "upper": 0.24821800606018163
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.003458314832573713,
+            "lower": 0.0018690502768395302,
+            "upper": 0.005047579388307896
+          },
+          "low_effort_recall": {
+            "delta": 0.12351982249282178,
+            "lower": 0.09048161176382613,
+            "upper": 0.15655803322181744
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        -0.009476553877708599,
+        -0.007310385162910973
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "dual_bayes": {
+      "absolute": {
+        "utility": 0.8486205687552012,
+        "low_effort_recall": 0.5589975063949946,
+        "oracle_gap": 0.03653378507355969,
+        "coverage": 1.0,
+        "turnover": 0.14426601080246904
+      },
+      "delta": {
+        "utility": 0.009158710264154745,
+        "low_effort_recall": 0.07709736695429317,
+        "oracle_gap": -0.00915871026415475,
+        "coverage": 0.0,
+        "turnover": 0.011127989969135816
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.00010826558609322463,
+            "lower": -0.00030851451047873835,
+            "upper": 9.19833382922891e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.001229745370370373,
+            "lower": -0.003299011476611031,
+            "upper": 0.0008395207358702849
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.002727120006537453,
+            "lower": 0.0019633353305559846,
+            "upper": 0.003490904682518921
+          },
+          "low_effort_recall": {
+            "delta": 0.07800720788419016,
+            "lower": 0.061268640919824105,
+            "upper": 0.09474577484855622
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.00477759803849655,
+            "lower": 0.0038089125183305194,
+            "upper": 0.00574628355866258
+          },
+          "low_effort_recall": {
+            "delta": 0.029513888888888895,
+            "lower": 0.023465172253179345,
+            "upper": 0.035562605524598445
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.04269963846088565,
+            "lower": 0.03793693442868225,
+            "upper": 0.047462342493089046
+          },
+          "low_effort_recall": {
+            "delta": 0.16623285065257074,
+            "lower": 0.14229843879559007,
+            "upper": 0.1901672625095514
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0027261147251343085,
+            "lower": 0.0006233452878839385,
+            "upper": 0.004828884162384679
+          },
+          "low_effort_recall": {
+            "delta": 0.13615880236195976,
+            "lower": 0.11379240375001771,
+            "upper": 0.1585252009739018
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0021300559399677205,
+            "lower": 0.001408550418543568,
+            "upper": 0.002851561461391873
+          },
+          "low_effort_recall": {
+            "delta": 0.05390119730852008,
+            "lower": 0.039969554344466876,
+            "upper": 0.06783284027257329
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.008258287870651323,
+        0.01005913265765816
+      ],
+      "point_feasible": true,
+      "decision": "PASS"
+    },
+    "dual_wilson": {
+      "absolute": {
+        "utility": 0.845501024978173,
+        "low_effort_recall": 0.48598591717255374,
+        "oracle_gap": 0.03965332885058769,
+        "coverage": 1.0,
+        "turnover": 0.13908179012345678
+      },
+      "delta": {
+        "utility": 0.006039166487126745,
+        "low_effort_recall": 0.004085777731851568,
+        "oracle_gap": -0.006039166487126743,
+        "coverage": 0.0,
+        "turnover": 0.0059437692901234615
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.00015262959970225679,
+            "lower": -0.00025094543335532426,
+            "upper": -5.431376604918931e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.001157407407407409,
+            "lower": -0.002009598774874766,
+            "upper": -0.0003052160399400521
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -9.71651279464009e-05,
+            "lower": -0.00017634418063090617,
+            "upper": -1.7986075261895647e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.001114004629629629,
+            "lower": -0.0020314931772999222,
+            "upper": -0.0001965160819593359
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.0009624117529087676,
+            "lower": -0.0013199086403779228,
+            "upper": -0.0006049148654396124
+          },
+          "low_effort_recall": {
+            "delta": -0.006221064814814811,
+            "lower": -0.008570594140925444,
+            "upper": -0.003871535488704179
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.03752333145933084,
+            "lower": 0.033978338591378825,
+            "upper": 0.04106832432728285
+          },
+          "low_effort_recall": {
+            "delta": 0.033858791932874575,
+            "lower": 0.023458247144261934,
+            "upper": 0.044259336721487214
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -4.0382515741076846e-05,
+            "lower": -0.00010204704936313239,
+            "upper": 2.1282017880978698e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.000400167454688731,
+            "lower": -0.001013916374537272,
+            "upper": 0.00021358146515980988
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -3.5743540271857464e-05,
+            "lower": -8.659189933624492e-05,
+            "upper": 1.5104818792529983e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.00045148123522458644,
+            "lower": -0.001278063990199161,
+            "upper": 0.00037510151974998814
+          }
+        }
+      },
+      "z_one_sided": 2.665285106024977,
+      "mean_utility_bounds": [
+        0.005444815724290195,
+        0.006633517249963296
+      ],
+      "point_feasible": true,
+      "decision": "PASS"
+    }
+  },
+  "test": {
+    "wilson7": {
+      "absolute": {
+        "utility": 0.8020977454464706,
+        "low_effort_recall": 0.45121203621665956,
+        "oracle_gap": 0.061588136011463485,
+        "coverage": 1.0,
+        "turnover": 0.14241084346064833
+      },
+      "delta": {
+        "utility": 0.0,
+        "low_effort_recall": 0.0,
+        "oracle_gap": 0.0,
+        "coverage": 0.0,
+        "turnover": 0.0
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        0.0,
+        0.0
+      ],
+      "point_feasible": true,
+      "decision": "FAIL"
+    },
+    "mean7": {
+      "absolute": {
+        "utility": 0.7990148065843266,
+        "low_effort_recall": 0.6403757390820143,
+        "oracle_gap": 0.06467107487360865,
+        "coverage": 1.0,
+        "turnover": 0.16011329933449067
+      },
+      "delta": {
+        "utility": -0.003082938862145086,
+        "low_effort_recall": 0.18916370286535458,
+        "oracle_gap": 0.003082938862145078,
+        "coverage": 0.0,
+        "turnover": 0.017702455873842615
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 0.00020122154548595124,
+            "lower": -7.389383031238081e-06,
+            "upper": 0.00040983247400314056
+          },
+          "low_effort_recall": {
+            "delta": 0.002278645833333332,
+            "lower": 7.372755014061491e-05,
+            "upper": 0.00448356411652605
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.002007675723683631,
+            "lower": 3.1474157014908105e-06,
+            "upper": 0.004012204031665771
+          },
+          "low_effort_recall": {
+            "delta": 0.22433272486607858,
+            "lower": 0.1924833296309628,
+            "upper": 0.25618212010119434
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.0184222148523283,
+            "lower": 0.01684826309043621,
+            "upper": 0.019996166614220393
+          },
+          "low_effort_recall": {
+            "delta": 0.13273111979166669,
+            "lower": 0.12263887528205401,
+            "upper": 0.14282336430127937
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": -0.0011283174391143176,
+            "lower": -0.004710204188402803,
+            "upper": 0.0024535693101741677
+          },
+          "low_effort_recall": {
+            "delta": 0.1864619312305404,
+            "lower": 0.16025867752346248,
+            "upper": 0.2126651849376183
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -0.004266470626628866,
+            "lower": -0.007055601532434182,
+            "upper": -0.0014773397208235495
+          },
+          "low_effort_recall": {
+            "delta": 0.2175925320822632,
+            "lower": 0.18764897666388786,
+            "upper": 0.24753608750063855
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.002899708771943622,
+            "lower": 0.0012350076774977662,
+            "upper": 0.004564409866389478
+          },
+          "low_effort_recall": {
+            "delta": 0.2471334920273795,
+            "lower": 0.214444430443225,
+            "upper": 0.27982255361153396
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -0.004911316086215214,
+            "lower": -0.006150145367001242,
+            "upper": -0.003672486805429187
+          },
+          "low_effort_recall": {
+            "delta": 0.18995846746228573,
+            "lower": 0.1643830471679377,
+            "upper": 0.21553388775663376
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": 0.014949429719047905,
+            "lower": 0.01121883807011008,
+            "upper": 0.01868002136798573
+          },
+          "low_effort_recall": {
+            "delta": 0.4117895558064316,
+            "lower": 0.3825676362447666,
+            "upper": 0.44101147536809665
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": 0.0034734547469357896,
+            "lower": 0.0010552788688093628,
+            "upper": 0.0058916306250622165
+          },
+          "low_effort_recall": {
+            "delta": 0.24229600694444445,
+            "lower": 0.20826635136198712,
+            "upper": 0.27632566252690177
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": -0.006285373066488407,
+            "lower": -0.008906799370067733,
+            "upper": -0.00366394676290908
+          },
+          "low_effort_recall": {
+            "delta": 0.1700036593407202,
+            "lower": 0.15111067071840342,
+            "upper": 0.18889664796303698
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": -0.0648629206541274,
+            "lower": -0.0681721539284019,
+            "upper": -0.061553687379852895
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": 0.00250542616740796,
+            "lower": 0.0006435783666921789,
+            "upper": 0.004367273968123741
+          },
+          "low_effort_recall": {
+            "delta": 0.24538629899911296,
+            "lower": 0.21272612037057667,
+            "upper": 0.2780464776276492
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        -0.003792537411655854,
+        -0.0023733403126343184
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "wilson_low7": {
+      "absolute": {
+        "utility": 0.8038727347884013,
+        "low_effort_recall": 0.5743635593328301,
+        "oracle_gap": 0.05981314666953336,
+        "coverage": 1.0,
+        "turnover": 0.156894259982639
+      },
+      "delta": {
+        "utility": 0.001774989341930095,
+        "low_effort_recall": 0.1231515231161714,
+        "oracle_gap": -0.0017749893419300976,
+        "coverage": 0.0,
+        "turnover": 0.014483416521990713
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 0.00010904414622007075,
+            "lower": -5.021421717313671e-05,
+            "upper": 0.0002683025096132782
+          },
+          "low_effort_recall": {
+            "delta": 0.0008951822916666683,
+            "lower": -0.0007283962564430468,
+            "upper": 0.002518760839776383
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.0046927513222379405,
+            "lower": 0.003391719063994856,
+            "upper": 0.005993783580481025
+          },
+          "low_effort_recall": {
+            "delta": 0.1520289454709346,
+            "lower": 0.12957532373062466,
+            "upper": 0.17448256721124453
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.01339484415286335,
+            "lower": 0.012098374756083413,
+            "upper": 0.014691313549643287
+          },
+          "low_effort_recall": {
+            "delta": 0.09220377604166666,
+            "lower": 0.08445828479417179,
+            "upper": 0.09994926728916152
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.002291125963077522,
+            "lower": 0.0002359874624340906,
+            "upper": 0.004346264463720953
+          },
+          "low_effort_recall": {
+            "delta": 0.1123818319159264,
+            "lower": 0.09679658274148807,
+            "upper": 0.12796708109036475
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.002172591515484851,
+            "lower": 0.000558471257027953,
+            "upper": 0.003786711773941749
+          },
+          "low_effort_recall": {
+            "delta": 0.13857486520912585,
+            "lower": 0.11962121005728141,
+            "upper": 0.1575285203609703
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.004328670089210182,
+            "lower": 0.003146171055301406,
+            "upper": 0.005511169123118959
+          },
+          "low_effort_recall": {
+            "delta": 0.15926285557959594,
+            "lower": 0.13369694576365718,
+            "upper": 0.1848287653955347
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -0.0008277548303752317,
+            "lower": -0.0015256519067569875,
+            "upper": -0.00012985775399347577
+          },
+          "low_effort_recall": {
+            "delta": 0.11979745882879367,
+            "lower": 0.10353530357650463,
+            "upper": 0.1360596140810827
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": 0.021128754965922203,
+            "lower": 0.01839099870616624,
+            "upper": 0.023866511225678167
+          },
+          "low_effort_recall": {
+            "delta": 0.284266887441107,
+            "lower": 0.2612921053669965,
+            "upper": 0.30724166951521753
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": 0.005409281005848526,
+            "lower": 0.0037476024012734,
+            "upper": 0.007070959610423652
+          },
+          "low_effort_recall": {
+            "delta": 0.16427137586805557,
+            "lower": 0.13992731831696795,
+            "upper": 0.1886154334191432
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": -0.0008287386349971875,
+            "lower": -0.0024538086150370005,
+            "upper": 0.0007963313450426255
+          },
+          "low_effort_recall": {
+            "delta": 0.09231981356649281,
+            "lower": 0.08047432511417642,
+            "upper": 0.1041653020188092
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": -0.035314571017162615,
+            "lower": -0.03740257439908128,
+            "upper": -0.033226567635243946
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": 0.0047438734248315614,
+            "lower": 0.0035942512001402712,
+            "upper": 0.005893495649522852
+          },
+          "low_effort_recall": {
+            "delta": 0.16181528518069155,
+            "lower": 0.13848827593767812,
+            "upper": 0.18514229442370497
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        0.0013133200371447488,
+        0.0022366586467154476
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "bayes7_6": {
+      "absolute": {
+        "utility": 0.8015027701088231,
+        "low_effort_recall": 0.5284370894188649,
+        "oracle_gap": 0.06218311134911175,
+        "coverage": 1.0,
+        "turnover": 0.15344916449652757
+      },
+      "delta": {
+        "utility": -0.0005949753376482148,
+        "low_effort_recall": 0.0772250532022045,
+        "oracle_gap": 0.0005949753376482168,
+        "coverage": 0.0,
+        "turnover": 0.011038321035879655
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 9.036057039769852e-05,
+            "lower": -1.6513143586825328e-05,
+            "upper": 0.00019723428438222238
+          },
+          "low_effort_recall": {
+            "delta": 0.0007324218750000013,
+            "lower": -0.0004123634314311382,
+            "upper": 0.0018772071814311408
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.002873675504511829,
+            "lower": 0.00219263773075992,
+            "upper": 0.003554713278263738
+          },
+          "low_effort_recall": {
+            "delta": 0.07558815726354529,
+            "lower": 0.06372926106391398,
+            "upper": 0.08744705346317659
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.0060244842239731405,
+            "lower": 0.0053398605552951815,
+            "upper": 0.0067091078926510995
+          },
+          "low_effort_recall": {
+            "delta": 0.038601345486111105,
+            "lower": 0.03482760421052862,
+            "upper": 0.04237508676169359
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.0014450043322360557,
+            "lower": -0.0009360599741337944,
+            "upper": 0.0038260686386059057
+          },
+          "low_effort_recall": {
+            "delta": 0.13415549192353438,
+            "lower": 0.11737777757521675,
+            "upper": 0.150933206271852
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.00314635093655125,
+            "lower": 0.001721966386265425,
+            "upper": 0.004570735486837075
+          },
+          "low_effort_recall": {
+            "delta": 0.13437241159163552,
+            "lower": 0.11714346448657663,
+            "upper": 0.15160135869669442
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0017633743373047417,
+            "lower": 0.001318556076113665,
+            "upper": 0.0022081925984958183
+          },
+          "low_effort_recall": {
+            "delta": 0.04169826093219597,
+            "lower": 0.03434147001199435,
+            "upper": 0.049055051852397585
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -0.0001759460346204061,
+            "lower": -0.000731005260297848,
+            "upper": 0.0003791131910570358
+          },
+          "low_effort_recall": {
+            "delta": 0.10765907490998824,
+            "lower": 0.09448738355240949,
+            "upper": 0.120830766267567
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": 0.013254013084787773,
+            "lower": 0.01153174908020447,
+            "upper": 0.014976277089371074
+          },
+          "low_effort_recall": {
+            "delta": 0.11641241729860241,
+            "lower": 0.10374056867041999,
+            "upper": 0.12908426592678485
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": 0.0029043968310337675,
+            "lower": 0.0021124209290430077,
+            "upper": 0.003696372733024527
+          },
+          "low_effort_recall": {
+            "delta": 0.06800401475694445,
+            "lower": 0.058331558527870996,
+            "upper": 0.07767647098601792
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": -0.001656149983535128,
+            "lower": -0.0035497833405093576,
+            "upper": 0.0002374833734391016
+          },
+          "low_effort_recall": {
+            "delta": 0.11948284186304718,
+            "lower": 0.10603506824421258,
+            "upper": 0.1329306154818818
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": -0.03992530430387394,
+            "lower": -0.042232587296527346,
+            "upper": -0.03761802131122054
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": 0.003116036449454629,
+            "lower": 0.00239143989048892,
+            "upper": 0.0038406330084203378
+          },
+          "low_effort_recall": {
+            "delta": 0.08999420052584933,
+            "lower": 0.07582411442165372,
+            "upper": 0.10416428663004494
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        -0.0009874045423242839,
+        -0.000202546132972148
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "bayes7_18": {
+      "absolute": {
+        "utility": 0.7972441009258583,
+        "low_effort_recall": 0.4130466167658961,
+        "oracle_gap": 0.06644178053207561,
+        "coverage": 1.0,
+        "turnover": 0.14192934389467585
+      },
+      "delta": {
+        "utility": -0.004853644520611869,
+        "low_effort_recall": -0.03816541945076293,
+        "oracle_gap": 0.004853644520611876,
+        "coverage": 0.0,
+        "turnover": -0.00048149956597221916
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.00011445661752927747,
+            "lower": -0.0002636026813225696,
+            "upper": 3.468944626401467e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.001681857638888888,
+            "lower": -0.00320476428893927,
+            "upper": -0.00015895098883850559
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.00410437069695983,
+            "lower": -0.004942120151310319,
+            "upper": -0.0032666212426093405
+          },
+          "low_effort_recall": {
+            "delta": -0.08123750774244372,
+            "lower": -0.09646178213945701,
+            "upper": -0.06601323334543042
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.01589178032458382,
+            "lower": -0.017325667472394182,
+            "upper": -0.014457893176773455
+          },
+          "low_effort_recall": {
+            "delta": -0.10270182291666667,
+            "lower": -0.11144470143518409,
+            "upper": -0.09395894439814925
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.001522186632329856,
+            "lower": 0.00024613741144523986,
+            "upper": 0.002798235853214472
+          },
+          "low_effort_recall": {
+            "delta": 0.05320383211509083,
+            "lower": 0.045356473352931075,
+            "upper": 0.06105119087725059
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0005185044765717486,
+            "lower": -4.672686592200421e-05,
+            "upper": 0.0010837358190655014
+          },
+          "low_effort_recall": {
+            "delta": 0.006537981297764296,
+            "lower": -0.0009362789024688354,
+            "upper": 0.014012241497997426
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -0.00528170859795689,
+            "lower": -0.006293463008518763,
+            "upper": -0.004269954187395017
+          },
+          "low_effort_recall": {
+            "delta": -0.10613217964351765,
+            "lower": -0.12432364873173568,
+            "upper": -0.08794071055529962
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -2.673810328977528e-05,
+            "lower": -0.0002064373960029871,
+            "upper": 0.00015296118942343653
+          },
+          "low_effort_recall": {
+            "delta": -0.0070644367917625135,
+            "lower": -0.014809783689518196,
+            "upper": 0.000680910105993169
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": -0.015352790837177813,
+            "lower": -0.01770731348895208,
+            "upper": -0.012998268185403547
+          },
+          "low_effort_recall": {
+            "delta": -0.10866613825179351,
+            "lower": -0.12539297643122527,
+            "upper": -0.09193930007236176
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": -0.004883083095157963,
+            "lower": -0.0060241557213233125,
+            "upper": -0.0037420104689926134
+          },
+          "low_effort_recall": {
+            "delta": -0.09897732204861111,
+            "lower": -0.11604937581989276,
+            "upper": -0.08190526827732945
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": 0.00037335007705450963,
+            "lower": -0.0009064059795401017,
+            "upper": 0.001653106133649121
+          },
+          "low_effort_recall": {
+            "delta": 0.05576784687617625,
+            "lower": 0.048791828724763474,
+            "upper": 0.06274386502758902
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": -0.011724884384649283,
+            "lower": -0.012994584273217836,
+            "upper": -0.01045518449608073
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": -0.003277962775993987,
+            "lower": -0.004106753942274423,
+            "upper": -0.0024491716097135518
+          },
+          "low_effort_recall": {
+            "delta": -0.0670334286645013,
+            "lower": -0.08023271699822875,
+            "upper": -0.05383414033077384
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        -0.005192827155183208,
+        -0.004514461886040545
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "wilson3": {
+      "absolute": {
+        "utility": 0.8079602208622493,
+        "low_effort_recall": 0.3892580416327099,
+        "oracle_gap": 0.05572566059568502,
+        "coverage": 1.0,
+        "turnover": 0.2209879557291665
+      },
+      "delta": {
+        "utility": 0.005862475415778577,
+        "low_effort_recall": -0.06195399458394976,
+        "oracle_gap": -0.00586247541577857,
+        "coverage": 0.0,
+        "turnover": 0.0785771122685185
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.013531505083311886,
+            "lower": -0.014516294230247896,
+            "upper": -0.012546715936375876
+          },
+          "low_effort_recall": {
+            "delta": -0.09678819444444445,
+            "lower": -0.10474864560588401,
+            "upper": -0.08882774328300488
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.011443810924762404,
+            "lower": -0.01246674167480467,
+            "upper": -0.010420880174720138
+          },
+          "low_effort_recall": {
+            "delta": -0.10752257781563335,
+            "lower": -0.12227946113622731,
+            "upper": -0.09276569449503938
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.029051414832846068,
+            "lower": -0.031042522444149,
+            "upper": -0.027060307221543137
+          },
+          "low_effort_recall": {
+            "delta": -0.1476779513888889,
+            "lower": -0.1582927650968055,
+            "upper": -0.13706313768097228
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.072925501245652,
+            "lower": 0.0707207283658583,
+            "upper": 0.0751302741254457
+          },
+          "low_effort_recall": {
+            "delta": 0.09046830698526664,
+            "lower": 0.07963913762459746,
+            "upper": 0.10129747634593583
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -0.01748681139757011,
+            "lower": -0.018920397900961273,
+            "upper": -0.016053224894178948
+          },
+          "low_effort_recall": {
+            "delta": -0.09256637749804542,
+            "lower": -0.10634212067715182,
+            "upper": -0.07879063431893901
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -0.006728176747045338,
+            "lower": -0.007739414027521254,
+            "upper": -0.005716939466569421
+          },
+          "low_effort_recall": {
+            "delta": -0.09696640895419797,
+            "lower": -0.11314895454995871,
+            "upper": -0.08078386335843724
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -0.006741152932412802,
+            "lower": -0.0072585418376323665,
+            "upper": -0.006223764027193237
+          },
+          "low_effort_recall": {
+            "delta": -0.0494987627206622,
+            "lower": -0.06156631770312267,
+            "upper": -0.03743120773820173
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": -0.024798943574783846,
+            "lower": -0.027804251639041846,
+            "upper": -0.021793635510525846
+          },
+          "low_effort_recall": {
+            "delta": -0.12905391095308122,
+            "lower": -0.14640613211164427,
+            "upper": -0.11170168979451817
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": -0.012024452504520233,
+            "lower": -0.013382996387894388,
+            "upper": -0.010665908621146077
+          },
+          "low_effort_recall": {
+            "delta": -0.10856391059027777,
+            "lower": -0.12348440726342633,
+            "upper": -0.09364341391712921
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": 0.06049596651909432,
+            "lower": 0.05866323481566313,
+            "upper": 0.062328698222525514
+          },
+          "low_effort_recall": {
+            "delta": 0.09936908602787407,
+            "lower": 0.0896450805261223,
+            "upper": 0.10909309152962585
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": 0.06964439982203996,
+            "lower": 0.06668803245550996,
+            "upper": 0.07260076718856996
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": -0.01090989460019071,
+            "lower": -0.012112660390805838,
+            "upper": -0.00970712880957558
+          },
+          "low_effort_recall": {
+            "delta": -0.104647233655308,
+            "lower": -0.11975614677441483,
+            "upper": -0.08953832053620116
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        0.0053446650591122665,
+        0.006380285772444883
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "bayes3_6": {
+      "absolute": {
+        "utility": 0.8089323988159475,
+        "low_effort_recall": 0.44430434158620025,
+        "oracle_gap": 0.05475348264198649,
+        "coverage": 1.0,
+        "turnover": 0.23551432291666644
+      },
+      "delta": {
+        "utility": 0.006834653369477211,
+        "low_effort_recall": -0.006907694630459625,
+        "oracle_gap": -0.00683465336947721,
+        "coverage": 0.0,
+        "turnover": 0.09310347945601859
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.013449318962959745,
+            "lower": -0.014437859354297733,
+            "upper": -0.012460778571621757
+          },
+          "low_effort_recall": {
+            "delta": -0.0961642795138889,
+            "lower": -0.10409317171233656,
+            "upper": -0.08823538731544123
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.008865905778490054,
+            "lower": -0.009718894093211599,
+            "upper": -0.00801291746376851
+          },
+          "low_effort_recall": {
+            "delta": -0.05811533712279149,
+            "lower": -0.07036032324265958,
+            "upper": -0.0458703510029234
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.02212208958192754,
+            "lower": -0.02381564909220663,
+            "upper": -0.020428530071648448
+          },
+          "low_effort_recall": {
+            "delta": -0.12046983506944445,
+            "lower": -0.13048304627826596,
+            "upper": -0.11045662386062295
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.07654581402932988,
+            "lower": 0.07410198254804333,
+            "upper": 0.07898964551061642
+          },
+          "low_effort_recall": {
+            "delta": 0.20756360316608197,
+            "lower": 0.19329701454098544,
+            "upper": 0.2218301917911785
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -0.01471538728525896,
+            "lower": -0.016066102948145054,
+            "upper": -0.013364671622372867
+          },
+          "low_effort_recall": {
+            "delta": 0.010184471723813548,
+            "lower": -0.0039853301331111285,
+            "upper": 0.024354273580738224
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -0.0055226548970261444,
+            "lower": -0.006453713291592743,
+            "upper": -0.004591596502459546
+          },
+          "low_effort_recall": {
+            "delta": -0.079533027474264,
+            "lower": -0.0962713133809253,
+            "upper": -0.06279474156760269
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -0.006603471392963809,
+            "lower": -0.007173617520712918,
+            "upper": -0.006033325265214699
+          },
+          "low_effort_recall": {
+            "delta": 0.01739110598817624,
+            "lower": 0.006526379978870497,
+            "upper": 0.02825583199748198
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": -0.011456334503464616,
+            "lower": -0.013129220390240504,
+            "upper": -0.009783448616688728
+          },
+          "low_effort_recall": {
+            "delta": -0.05741867409586941,
+            "lower": -0.07097615250291792,
+            "upper": -0.04386119568882091
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": -0.009665140044053966,
+            "lower": -0.010781854301733106,
+            "upper": -0.008548425786374826
+          },
+          "low_effort_recall": {
+            "delta": -0.06751302083333333,
+            "lower": -0.08097805099473411,
+            "upper": -0.05404799067193254
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": 0.0615773098802851,
+            "lower": 0.059496780432990226,
+            "upper": 0.06365783932757997
+          },
+          "low_effort_recall": {
+            "delta": 0.2016313794627501,
+            "lower": 0.18997382111136202,
+            "upper": 0.21328893781413816
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": 0.044438232946147016,
+            "lower": 0.041739157827184986,
+            "upper": 0.047137308065109046
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": -0.008145213975890696,
+            "lower": -0.009084559433306267,
+            "upper": -0.007205868518475126
+          },
+          "low_effort_recall": {
+            "delta": -0.04044872179674597,
+            "lower": -0.05373150749103666,
+            "upper": -0.027165936102455275
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        0.0063774334830994745,
+        0.007291873255854938
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "bayes14_6": {
+      "absolute": {
+        "utility": 0.788112719543256,
+        "low_effort_recall": 0.5671297366193737,
+        "oracle_gap": 0.07557316191467883,
+        "coverage": 1.0,
+        "turnover": 0.11368362991898147
+      },
+      "delta": {
+        "utility": -0.01398502590321543,
+        "low_effort_recall": 0.11591770040271471,
+        "oracle_gap": 0.013985025903215431,
+        "coverage": 0.0,
+        "turnover": -0.02872721354166669
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": 0.004294153586724237,
+            "lower": 0.00370968435304657,
+            "upper": 0.004878622820401904
+          },
+          "low_effort_recall": {
+            "delta": 0.04104275173611112,
+            "lower": 0.034845955759276424,
+            "upper": 0.04723954771294581
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.007608679233669173,
+            "lower": 0.006400575578160172,
+            "upper": 0.008816782889178173
+          },
+          "low_effort_recall": {
+            "delta": 0.15585868461436006,
+            "lower": 0.13271872543265617,
+            "upper": 0.17899864379606395
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.016692335897587673,
+            "lower": 0.015215340476275372,
+            "upper": 0.018169331318899976
+          },
+          "low_effort_recall": {
+            "delta": 0.11463758680555555,
+            "lower": 0.10440196307276539,
+            "upper": 0.12487321053834571
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": -0.09170771920690779,
+            "lower": -0.09546683993675843,
+            "upper": -0.08794859847705715
+          },
+          "low_effort_recall": {
+            "delta": -0.013478142986272326,
+            "lower": -0.03352166150484663,
+            "upper": 0.006565375532301975
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.009742208064244093,
+            "lower": 0.007854415839633136,
+            "upper": 0.01163000028885505
+          },
+          "low_effort_recall": {
+            "delta": 0.20248572802405318,
+            "lower": 0.17742523689702527,
+            "upper": 0.22754621915108109
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0020805910977115508,
+            "lower": 0.0010682838678273837,
+            "upper": 0.003092898327595718
+          },
+          "low_effort_recall": {
+            "delta": 0.10207905153447161,
+            "lower": 0.08019807403197746,
+            "upper": 0.12396002903696576
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": 0.003087807101726937,
+            "lower": 0.0022587744580164788,
+            "upper": 0.003916839745437395
+          },
+          "low_effort_recall": {
+            "delta": 0.17309361164060572,
+            "lower": 0.15152603717736918,
+            "upper": 0.19466118610384225
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": 0.024551655916359535,
+            "lower": 0.021929405578682504,
+            "upper": 0.027173906254036567
+          },
+          "low_effort_recall": {
+            "delta": 0.2338024033707489,
+            "lower": 0.21256971051888784,
+            "upper": 0.25503509622260995
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": 0.00820834008368734,
+            "lower": 0.006651330721373139,
+            "upper": 0.00976534944600154
+          },
+          "low_effort_recall": {
+            "delta": 0.15249837239583336,
+            "lower": 0.13221205543273065,
+            "upper": 0.17278468935893607
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": -0.028766693259360578,
+            "lower": -0.03125577770341318,
+            "upper": -0.02627760881530797
+          },
+          "low_effort_recall": {
+            "delta": 0.05488131874762026,
+            "lower": 0.037442439857863524,
+            "upper": 0.072320197637377
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": -0.13120528263709083,
+            "lower": -0.1368026305508288,
+            "upper": -0.12560793472335285
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": 0.0075936132830635664,
+            "lower": 0.006389842447653806,
+            "upper": 0.008797384118473327
+          },
+          "low_effort_recall": {
+            "delta": 0.17411103894948832,
+            "lower": 0.14865514306119826,
+            "upper": 0.19956693483777838
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        -0.01469048491281323,
+        -0.013279566893617619
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "dual_bayes": {
+      "absolute": {
+        "utility": 0.807164518575575,
+        "low_effort_recall": 0.5318088228450257,
+        "oracle_gap": 0.05652136288235813,
+        "coverage": 1.0,
+        "turnover": 0.15851960358796263
+      },
+      "delta": {
+        "utility": 0.0050667731291053324,
+        "low_effort_recall": 0.08059678662836603,
+        "oracle_gap": -0.00506677312910533,
+        "coverage": 0.0,
+        "turnover": 0.01610876012731478
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.00015865489170883334,
+            "lower": -0.00031026014558651515,
+            "upper": -7.049637831151522e-06
+          },
+          "low_effort_recall": {
+            "delta": -0.0009765624999999991,
+            "lower": -0.0023381299144070444,
+            "upper": 0.00038500491440704616
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": 0.002731797087428709,
+            "lower": 0.00205804804576383,
+            "upper": 0.003405546129093588
+          },
+          "low_effort_recall": {
+            "delta": 0.07340661594998596,
+            "lower": 0.061476353018588774,
+            "upper": 0.08533687888138315
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": 0.004973932971221456,
+            "lower": 0.004293164387054089,
+            "upper": 0.005654701555388823
+          },
+          "low_effort_recall": {
+            "delta": 0.031087239583333336,
+            "lower": 0.0269360925941317,
+            "upper": 0.035238386572534974
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.04118926698517184,
+            "lower": 0.03808822326606653,
+            "upper": 0.04429031070427716
+          },
+          "low_effort_recall": {
+            "delta": 0.18014189990992474,
+            "lower": 0.16355884509181667,
+            "upper": 0.1967249547280328
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": 0.0031154144494922823,
+            "lower": 0.0016912573079635401,
+            "upper": 0.004539571591021025
+          },
+          "low_effort_recall": {
+            "delta": 0.13356079371816848,
+            "lower": 0.11625199084702682,
+            "upper": 0.15086959658931015
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": 0.0017404029720923652,
+            "lower": 0.001302809321490736,
+            "upper": 0.002177996622693994
+          },
+          "low_effort_recall": {
+            "delta": 0.041440577646572566,
+            "lower": 0.034149751607123836,
+            "upper": 0.048731403686021295
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -0.00017808405045836558,
+            "lower": -0.0007327575912178229,
+            "upper": 0.0003765894903010917
+          },
+          "low_effort_recall": {
+            "delta": 0.1075505679655438,
+            "lower": 0.09439841361668697,
+            "upper": 0.12070272231440063
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": 0.013245730460154466,
+            "lower": 0.011524096134521683,
+            "upper": 0.014967364785787248
+          },
+          "low_effort_recall": {
+            "delta": 0.11644496938193574,
+            "lower": 0.10377066715893189,
+            "upper": 0.1291192716049396
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": 0.002826755670828777,
+            "lower": 0.0020407702429403205,
+            "upper": 0.003612741098717233
+          },
+          "low_effort_recall": {
+            "delta": 0.06701388888888889,
+            "lower": 0.05727195882579033,
+            "upper": 0.07675581895198744
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": 0.008301155059333183,
+            "lower": 0.00606140913979503,
+            "upper": 0.010540900978871337
+          },
+          "low_effort_recall": {
+            "delta": 0.12901092034518813,
+            "lower": 0.1146043458394782,
+            "upper": 0.14341749485089805
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": -0.019963854744011564,
+            "lower": -0.022791393474943238,
+            "upper": -0.01713631601307989
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": 0.0029774155797196054,
+            "lower": 0.0022619521449225356,
+            "upper": 0.0036928790145166752
+          },
+          "low_effort_recall": {
+            "delta": 0.08848052865084935,
+            "lower": 0.07427180829204875,
+            "upper": 0.10268924900964994
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        0.0046088995925380625,
+        0.005524646665672592
+      ],
+      "point_feasible": false,
+      "decision": "FAIL"
+    },
+    "dual_wilson": {
+      "absolute": {
+        "utility": 0.8066507287278303,
+        "low_effort_recall": 0.45435059888285223,
+        "oracle_gap": 0.05703515273010377,
+        "coverage": 1.0,
+        "turnover": 0.1472213179976849
+      },
+      "delta": {
+        "utility": 0.004552983281359756,
+        "low_effort_recall": 0.0031385626661929495,
+        "oracle_gap": -0.004552983281359761,
+        "coverage": 0.0,
+        "turnover": 0.004810474537037064
+      },
+      "environments": {
+        "balanced": {
+          "utility": {
+            "delta": -0.00025009759641945887,
+            "lower": -0.00035442615754856244,
+            "upper": -0.0001457690352903553
+          },
+          "low_effort_recall": {
+            "delta": -0.0016276041666666672,
+            "lower": -0.0023270239487274027,
+            "upper": -0.0009281843846059315
+          }
+        },
+        "unequal": {
+          "utility": {
+            "delta": -0.00010387334986946281,
+            "lower": -0.0001795745176947824,
+            "upper": -2.8172182044143242e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.0014002913135593223,
+            "lower": -0.0025630257699313054,
+            "upper": -0.00023755685718733922
+          }
+        },
+        "inverse_effort": {
+          "utility": {
+            "delta": -0.0008940710151275062,
+            "lower": -0.0011241772219109188,
+            "upper": -0.0006639648083440937
+          },
+          "low_effort_recall": {
+            "delta": -0.006157769097222222,
+            "lower": -0.007775624829150599,
+            "upper": -0.004539913365293845
+          }
+        },
+        "reversal": {
+          "utility": {
+            "delta": 0.03558758984560693,
+            "lower": 0.03335834934568789,
+            "upper": 0.037816830345525965
+          },
+          "low_effort_recall": {
+            "delta": 0.03451677697881781,
+            "lower": 0.02801873704676277,
+            "upper": 0.04101481691087285
+          }
+        },
+        "noisy": {
+          "utility": {
+            "delta": -1.0198351645131307e-05,
+            "lower": -2.920203257508843e-05,
+            "upper": 8.805329284825814e-06
+          },
+          "low_effort_recall": {
+            "delta": -0.00020345052083333348,
+            "lower": -0.0005535617737256083,
+            "upper": 0.0001466607320589413
+          }
+        },
+        "slow_drift": {
+          "utility": {
+            "delta": -1.8581496554635236e-05,
+            "lower": -4.310996555990013e-05,
+            "upper": 5.946972450629659e-06
+          },
+          "low_effort_recall": {
+            "delta": -3.255208333333322e-05,
+            "lower": -0.00012624224411118064,
+            "upper": 6.11380774445142e-05
+          }
+        },
+        "near_ties": {
+          "utility": {
+            "delta": -1.1223167461354988e-08,
+            "lower": -4.3525258640088283e-08,
+            "upper": 2.1078923717378307e-08
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "sparse": {
+          "utility": {
+            "delta": -1.2912916263453037e-05,
+            "lower": -3.352122483795544e-05,
+            "upper": 7.695392311049372e-06
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "shared_bias": {
+          "utility": {
+            "delta": -6.478491580609938e-05,
+            "lower": -0.00012269239786512006,
+            "upper": -6.877433747078689e-06
+          },
+          "low_effort_recall": {
+            "delta": -0.0006781684027777784,
+            "lower": -0.0013648780842143858,
+            "upper": 8.541278658829015e-06
+          }
+        },
+        "recurrent_shift": {
+          "utility": {
+            "delta": 0.007220900266649817,
+            "lower": 0.006162140933574501,
+            "upper": 0.008279659599725134
+          },
+          "low_effort_recall": {
+            "delta": 0.01397823247489027,
+            "lower": 0.008751334033978646,
+            "upper": 0.019205130915801893
+          }
+        },
+        "combined": {
+          "utility": {
+            "delta": 0.013283252060753169,
+            "lower": 0.01159949347535579,
+            "upper": 0.014967010646150547
+          },
+          "low_effort_recall": {
+            "delta": 0.0,
+            "lower": 0.0,
+            "upper": 0.0
+          }
+        },
+        "correlated": {
+          "utility": {
+            "delta": -0.00010141193183962286,
+            "lower": -0.00016510144602911817,
+            "upper": -3.7722417650127565e-05
+          },
+          "low_effort_recall": {
+            "delta": -0.000732421875,
+            "lower": -0.0017415711191035002,
+            "upper": 0.0002767273691035002
+          }
+        }
+      },
+      "z_one_sided": 2.8781617390954826,
+      "mean_utility_bounds": [
+        0.004302929278755751,
+        0.004803037283963761
+      ],
+      "point_feasible": true,
+      "decision": "PASS"
+    }
+  },
+  "limits": "Synthetic assumptions, equal generated observations not equal actual compute. Normal approximation and family-wise bounds for preselected candidate only; other test arms exploratory. No actual membership policy promotion."
+}

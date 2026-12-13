@@ -12,6 +12,7 @@ import struct
 from .policies import Evidence, aggregate, select
 
 TABLE = 'evidence_revisions'
+MAX_EXTENSIONS = 128
 TRIGGERS = ('evidence_revision_insert','evidence_revision_delete','evidence_revision_update')
 DDL = (
     """CREATE TABLE evidence_revisions(
@@ -73,6 +74,7 @@ class Summary:
     anchor: float
     evidence: Evidence
     signature: bytes
+    extensions: int = 0
 
     def at(self,now,policy):
         if now<self.anchor:
@@ -83,7 +85,7 @@ class Summary:
 def summarize(rows,policy):
     anchor=max(t for _,t in rows)
     # Equal sequences can be safely treated as equal near a ranking tie.
-    h=hashlib.sha256()
+    h=hashlib.sha256(b"full\0")
     for correct,created in rows:
         h.update(struct.pack('!Bd',correct,created))
     return Summary(anchor,aggregate(rows,anchor,policy),h.digest())
@@ -95,6 +97,23 @@ def _rows(c,agent,version,domain):
         "SELECT correct,created FROM outcomes WHERE agent=? AND version=? AND domain=? ORDER BY created,rowid",
         (agent,version,domain))]
 
+def _tail(c,agent,version,domain,anchor):
+    """The existing (agent,version,domain,created) index serves this suffix."""
+    return [(r[0],r[1]) for r in c.execute(
+        "SELECT correct,created FROM outcomes WHERE agent=? AND version=? AND domain=? AND created>? ORDER BY created,rowid",
+        (agent,version,domain,anchor))]
+
+
+def extend(summary,tail,policy):
+    """Combine two exponential sums at the latest anchor. No mutation."""
+    fresh=summarize(tail,policy)
+    previous=summary.at(fresh.anchor,policy)
+    h=hashlib.sha256(b"append\0"+summary.signature+fresh.signature)
+    return Summary(fresh.anchor, Evidence(previous.successes+fresh.evidence.successes,
+                   previous.total+fresh.evidence.total,previous.count+fresh.evidence.count),
+                   h.digest(),summary.extensions+1)
+
+
 class EvidenceCache:
     """Caller serializes access. Bounded, in-process, disposable."""
     def __init__(self,limit=4096):
@@ -102,6 +121,39 @@ class EvidenceCache:
             raise ValueError('invalid cache limit')
         self.limit=limit
         self.entries=OrderedDict()
+        self.latest={}
+
+    @staticmethod
+    def _group(key):
+        return (*key[:3],key[-1])
+
+    def _publish(self,key,summary):
+        self.entries[key]=summary
+        group=self._group(key)
+        current=self.latest.get(group)
+        if current is None or key[3]>=current[3]:
+            self.latest[group]=key
+        while len(self.entries)>self.limit:
+            old,_=self.entries.popitem(last=False)
+            group=self._group(old)
+            if self.latest.get(group)==old:
+                del self.latest[group]
+
+    def _extend(self,c,key,policy):
+        prior=self.latest.get(self._group(key))
+        if prior is None:return None
+        old=self.entries.get(prior)
+        # Insert => revision +1, count +1; delete => +1,-1;
+        # update => +2,0 (or an old/new group change). Equal positive
+        # deltas exclude any committed non-insert changes to this group.
+        delta=key[4]-prior[4]
+        if old is None or old.extensions>=MAX_EXTENSIONS or delta<=0 or key[3]-prior[3]!=delta:
+            return None
+        tail=_tail(c,*key[:3],old.anchor)
+        # Equal/backdated timestamps, or any incomplete suffix, require
+        # the full deterministic reference scan. No rowid watermark.
+        if len(tail)!=delta:return None
+        return extend(old,tail,policy)
 
     def candidates(self,c,domain,policy,now):
         publish=bool(c.execute('PRAGMA query_only').fetchone()[0])
@@ -119,14 +171,13 @@ class EvidenceCache:
             summary=self.entries.get(key)
             rows=None
             if summary is None:
-                rows=_rows(c,agent,version,domain)
-                if len(rows)!=count:
-                    raise EvidenceStateError('evidence_revision_counts_inconsistent')
-                summary=summarize(rows,policy)
-                if publish:
-                    self.entries[key]=summary
-                    while len(self.entries)>self.limit:
-                        self.entries.popitem(last=False)
+                summary=self._extend(c,key,policy)
+                if summary is None:
+                    rows=_rows(c,agent,version,domain)
+                    if len(rows)!=count:
+                        raise EvidenceStateError('evidence_revision_counts_inconsistent')
+                    summary=summarize(rows,policy)
+                if publish:self._publish(key,summary)
             elif publish:
                 self.entries.move_to_end(key)
             ev=summary.at(now,policy)

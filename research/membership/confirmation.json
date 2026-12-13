@@ -1,0 +1,252 @@
+{
+  "candidate": "dual_wilson",
+  "selected_from": "sole exploratory passing candidate, not the original training selection",
+  "settings": {
+    "environments": [
+      "balanced",
+      "unequal",
+      "inverse_effort",
+      "reversal",
+      "noisy",
+      "slow_drift",
+      "near_ties",
+      "sparse",
+      "shared_bias",
+      "recurrent_shift",
+      "combined",
+      "correlated",
+      "late_reversal",
+      "rapid_shift",
+      "skew_effort",
+      "missing_burst"
+    ],
+    "worlds_per_environment": 384,
+    "seed": 7302026
+  },
+  "decision": "PASS",
+  "baseline": {
+    "utility": 0.7912878096044964,
+    "low_effort_recall": 0.41377681106764413,
+    "oracle_gap": 0.073245954278063,
+    "coverage": 1.0,
+    "turnover": 0.14813345449942114
+  },
+  "result": {
+    "absolute": {
+      "utility": 0.7972864522676341,
+      "low_effort_recall": 0.4168325703150759,
+      "oracle_gap": 0.06724731161492693,
+      "coverage": 1.0,
+      "turnover": 0.1550914623119213
+    },
+    "delta": {
+      "utility": 0.0059986426631361625,
+      "low_effort_recall": 0.003055759247431377,
+      "oracle_gap": -0.005998642663136162,
+      "coverage": 0.0,
+      "turnover": 0.006958007812499895
+    },
+    "environments": {
+      "balanced": {
+        "utility": {
+          "delta": -0.00015730685502278637,
+          "lower": -0.00022356143403149726,
+          "upper": -9.105227601407547e-05
+        },
+        "low_effort_recall": {
+          "delta": -0.0011935763888888883,
+          "lower": -0.0017375003794088224,
+          "upper": -0.0006496523983689543
+        }
+      },
+      "unequal": {
+        "utility": {
+          "delta": -7.922996564902699e-05,
+          "lower": -0.00014099590878442086,
+          "upper": -1.7464022513633123e-05
+        },
+        "low_effort_recall": {
+          "delta": -0.001144748263888889,
+          "lower": -0.002114894591642538,
+          "upper": -0.0001746019361352402
+        }
+      },
+      "inverse_effort": {
+        "utility": {
+          "delta": -0.0009697617441265834,
+          "lower": -0.0011730140590568076,
+          "upper": -0.0007665094291963591
+        },
+        "low_effort_recall": {
+          "delta": -0.00638382523148148,
+          "lower": -0.00773181676713478,
+          "upper": -0.00503583369582818
+        }
+      },
+      "reversal": {
+        "utility": {
+          "delta": 0.03736644108276299,
+          "lower": 0.035359889381266545,
+          "upper": 0.03937299278425944
+        },
+        "low_effort_recall": {
+          "delta": 0.034693460155899684,
+          "lower": 0.028893483880607456,
+          "upper": 0.040493436431191916
+        }
+      },
+      "noisy": {
+        "utility": {
+          "delta": -4.067503785173173e-05,
+          "lower": -9.374391574366449e-05,
+          "upper": 1.239384004020103e-05
+        },
+        "low_effort_recall": {
+          "delta": -0.00044422435234436577,
+          "lower": -0.0010599920937406188,
+          "upper": 0.00017154338905188724
+        }
+      },
+      "slow_drift": {
+        "utility": {
+          "delta": -1.4274095229178883e-05,
+          "lower": -3.204929671719126e-05,
+          "upper": 3.501106258833493e-06
+        },
+        "low_effort_recall": {
+          "delta": -0.00010727565996847945,
+          "lower": -0.00026953244060319136,
+          "upper": 5.498112066623248e-05
+        }
+      },
+      "near_ties": {
+        "utility": {
+          "delta": 0.0,
+          "lower": 0.0,
+          "upper": 0.0
+        },
+        "low_effort_recall": {
+          "delta": 0.0,
+          "lower": 0.0,
+          "upper": 0.0
+        }
+      },
+      "sparse": {
+        "utility": {
+          "delta": -2.8164985394144256e-06,
+          "lower": -1.1827168885732026e-05,
+          "upper": 6.1941718069031755e-06
+        },
+        "low_effort_recall": {
+          "delta": 0.0,
+          "lower": 0.0,
+          "upper": 0.0
+        }
+      },
+      "shared_bias": {
+        "utility": {
+          "delta": -5.9253182216130636e-05,
+          "lower": -0.00010319056778636956,
+          "upper": -1.53157966458917e-05
+        },
+        "low_effort_recall": {
+          "delta": -0.0007866753472222215,
+          "lower": -0.0013469022677641924,
+          "upper": -0.00022644842668025056
+        }
+      },
+      "recurrent_shift": {
+        "utility": {
+          "delta": 0.007143955392494967,
+          "lower": 0.0063776365378478105,
+          "upper": 0.007910274247142123
+        },
+        "low_effort_recall": {
+          "delta": 0.017909640366710836,
+          "lower": 0.013274496732378759,
+          "upper": 0.022544784001042914
+        }
+      },
+      "combined": {
+        "utility": {
+          "delta": 0.013493571269414367,
+          "lower": 0.011984306751902615,
+          "upper": 0.015002835786926119
+        },
+        "low_effort_recall": {
+          "delta": 0.0,
+          "lower": 0.0,
+          "upper": 0.0
+        }
+      },
+      "correlated": {
+        "utility": {
+          "delta": -0.00017310126025004506,
+          "lower": -0.0002519257365217314,
+          "upper": -9.427678397835869e-05
+        },
+        "low_effort_recall": {
+          "delta": -0.002210434190792905,
+          "lower": -0.003522686528628843,
+          "upper": -0.0008981818529569673
+        }
+      },
+      "late_reversal": {
+        "utility": {
+          "delta": 0.04068067396390066,
+          "lower": 0.03878325268548006,
+          "upper": 0.042578095242321264
+        },
+        "low_effort_recall": {
+          "delta": 0.026231730155940786,
+          "lower": 0.021674477300568692,
+          "upper": 0.03078898301131288
+        }
+      },
+      "rapid_shift": {
+        "utility": {
+          "delta": 0.0005228122986520462,
+          "lower": 0.0003583574631455391,
+          "upper": 0.0006872671341585534
+        },
+        "low_effort_recall": {
+          "delta": 0.0008891228214900642,
+          "lower": -8.639457289669466e-05,
+          "upper": 0.0018646402158768232
+        }
+      },
+      "skew_effort": {
+        "utility": {
+          "delta": -0.0007710352965991357,
+          "lower": -0.0009631220992695215,
+          "upper": -0.0005789484939287498
+        },
+        "low_effort_recall": {
+          "delta": -0.006278935185185186,
+          "lower": -0.007828847049279084,
+          "upper": -0.004729023321091289
+        }
+      },
+      "missing_burst": {
+        "utility": {
+          "delta": -0.0009617174615622302,
+          "lower": -0.001173024785863466,
+          "upper": -0.0007504101372609944
+        },
+        "low_effort_recall": {
+          "delta": -0.012282110921366935,
+          "lower": -0.014787531766397417,
+          "upper": -0.009776690076336452
+        }
+      }
+    },
+    "z_one_sided": 2.964647126022541,
+    "mean_utility_bounds": [
+      0.005794572284464102,
+      0.006202713041808244
+    ],
+    "point_feasible": true,
+    "decision": "PASS"
+  },
+  "limits": "Independent synthetic confirmation, not a real agent trial. Other arms were calculated but not used to select a new candidate."
+}
