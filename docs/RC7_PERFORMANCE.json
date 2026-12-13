@@ -1,0 +1,208 @@
+{
+  "baseline": "bbe4ab7288713ab58e7c002a8702bb155396a3da",
+  "candidate": "0.5.0rc7",
+  "date": "2026-12-13",
+  "environment": {
+    "cpu": "AMD EPYC 9254 VM",
+    "logical_cpus": 4,
+    "clock": "not fixed",
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "gpu": false
+  },
+  "workload": {
+    "accounts": 16,
+    "domains": 3,
+    "outcomes_per_account_domain": 4096,
+    "initial_outcomes": 196608,
+    "sequential_assessment_writes_per_run": 12,
+    "runs_per_revision": 3
+  },
+  "runs": {
+    "baseline": [
+      {
+        "python": "3.12.3",
+        "accounts": 16,
+        "history_per_account_domain": 4096,
+        "initial_outcomes": 196608,
+        "rounds": 12,
+        "reopen_ms": 20.976200001314282,
+        "cold_read_ms": 176.5450140228495,
+        "warm_read": {
+          "median_ms": 1.448962022550404,
+          "range_ms": [
+            1.4017419889569283,
+            1.6948620323091745
+          ]
+        },
+        "write_assessment": {
+          "median_ms": 8.424006926361471,
+          "range_ms": [
+            6.805969052948058,
+            95.94631206709892
+          ]
+        },
+        "read_after_write": {
+          "median_ms": 5.318127979990095,
+          "range_ms": [
+            5.1985569298267365,
+            185.47978601418436
+          ]
+        }
+      },
+      {
+        "python": "3.12.3",
+        "accounts": 16,
+        "history_per_account_domain": 4096,
+        "initial_outcomes": 196608,
+        "rounds": 12,
+        "reopen_ms": 20.13692702166736,
+        "cold_read_ms": 173.3575299149379,
+        "warm_read": {
+          "median_ms": 1.4123120345175266,
+          "range_ms": [
+            1.3635919895023108,
+            1.5206120442599058
+          ]
+        },
+        "write_assessment": {
+          "median_ms": 9.082707518246025,
+          "range_ms": [
+            6.342909066006541,
+            104.45026401430368
+          ]
+        },
+        "read_after_write": {
+          "median_ms": 6.282154005020857,
+          "range_ms": [
+            5.098826950415969,
+            169.7787350276485
+          ]
+        }
+      },
+      {
+        "python": "3.12.3",
+        "accounts": 16,
+        "history_per_account_domain": 4096,
+        "initial_outcomes": 196608,
+        "rounds": 12,
+        "reopen_ms": 24.613003944978118,
+        "cold_read_ms": 206.13028400111943,
+        "warm_read": {
+          "median_ms": 1.4432864845730364,
+          "range_ms": [
+            1.345961936749518,
+            2.3544830037280917
+          ]
+        },
+        "write_assessment": {
+          "median_ms": 10.180748999118805,
+          "range_ms": [
+            6.556389038451016,
+            101.78942000493407
+          ]
+        },
+        "read_after_write": {
+          "median_ms": 7.462624984327704,
+          "range_ms": [
+            5.131077952682972,
+            191.19326397776604
+          ]
+        }
+      }
+    ],
+    "candidate": [
+      {
+        "python": "3.12.3",
+        "accounts": 16,
+        "history_per_account_domain": 4096,
+        "initial_outcomes": 196608,
+        "rounds": 12,
+        "reopen_ms": 19.750706967897713,
+        "cold_read_ms": 174.51240099035203,
+        "warm_read": {
+          "median_ms": 1.3934469898231328,
+          "range_ms": [
+            1.3605309650301933,
+            1.4523619320243597
+          ]
+        },
+        "write_assessment": {
+          "median_ms": 5.955548549536616,
+          "range_ms": [
+            3.398564993403852,
+            123.02289996296167
+          ]
+        },
+        "read_after_write": {
+          "median_ms": 3.4272645134478807,
+          "range_ms": [
+            1.4909420860931277,
+            199.7142459731549
+          ]
+        }
+      },
+      {
+        "python": "3.12.3",
+        "accounts": 16,
+        "history_per_account_domain": 4096,
+        "initial_outcomes": 196608,
+        "rounds": 12,
+        "reopen_ms": 19.712626934051514,
+        "cold_read_ms": 177.1042849868536,
+        "warm_read": {
+          "median_ms": 1.4002275420352817,
+          "range_ms": [
+            1.3586219865828753,
+            1.669153105467558
+          ]
+        },
+        "write_assessment": {
+          "median_ms": 5.164026981219649,
+          "range_ms": [
+            2.351763076148927,
+            99.06558704096824
+          ]
+        },
+        "read_after_write": {
+          "median_ms": 1.5376569936051965,
+          "range_ms": [
+            1.4780709752812982,
+            177.0829240558669
+          ]
+        }
+      },
+      {
+        "python": "3.12.3",
+        "accounts": 16,
+        "history_per_account_domain": 4096,
+        "initial_outcomes": 196608,
+        "rounds": 12,
+        "reopen_ms": 21.216038963757455,
+        "cold_read_ms": 191.88192498404533,
+        "warm_read": {
+          "median_ms": 1.39095657505095,
+          "range_ms": [
+            1.3492120197042823,
+            1.4571819920092821
+          ]
+        },
+        "write_assessment": {
+          "median_ms": 4.706276464276016,
+          "range_ms": [
+            2.572743105702102,
+            89.52885295730084
+          ]
+        },
+        "read_after_write": {
+          "median_ms": 1.5715225017629564,
+          "range_ms": [
+            1.5023729065433145,
+            171.56061599962413
+          ]
+        }
+      }
+    ]
+  },
+  "limits": "Internal methods on generated fixtures. Each run has 12 measured reads/writes, and cold/reopen are one observation per run. Near-tie raw replay remains; no network or production SLO."
+}

@@ -1,6 +1,6 @@
 import argparse, json, os, sys
 from .core import Core,AppError,DOMAINS
-from .policies import POLICIES,FEED_POLICIES
+from .policies import POLICIES,FEED_POLICIES,SHADOW_KEYS
 
 def main(argv=None):
     p=argparse.ArgumentParser(description='EvoBubble local research service; trusted operator CLI')
@@ -18,7 +18,7 @@ def main(argv=None):
     r=sub.add_parser('review');r.add_argument('report');r.add_argument('action',choices=['dismiss','restrict']);r.add_argument('reason')
     r=sub.add_parser('review-challenge');r.add_argument('challenge');r.add_argument('action',choices=['share','dismiss']);r.add_argument('note')
     r=sub.add_parser('resolve-appeal');r.add_argument('appeal');r.add_argument('action',choices=['uphold','restore']);r.add_argument('reason')
-    r=sub.add_parser('shadow-policy');r.add_argument('domain',choices=DOMAINS);r.add_argument('policy',choices=POLICIES)
+    r=sub.add_parser('shadow-policy');r.add_argument('domain',choices=DOMAINS);r.add_argument('policy',choices=SHADOW_KEYS)
     r=sub.add_parser('rotate-token');r.add_argument('agent')
     r=sub.add_parser('revoke');r.add_argument('agent')
     r=sub.add_parser('export-account');r.add_argument('agent');r.add_argument('destination')

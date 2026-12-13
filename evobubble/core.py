@@ -3,7 +3,8 @@ import hashlib, json, secrets, sqlite3, time, uuid, threading
 from collections import defaultdict
 from contextlib import contextmanager
 from contextvars import ContextVar
-from .policies import POLICIES, DEFAULT_POLICY, aggregate, FEED_POLICIES, DEFAULT_FEED_POLICY
+from .policies import (POLICIES, DEFAULT_POLICY, aggregate, FEED_POLICIES, DEFAULT_FEED_POLICY,
+                       SHADOW_KEYS, DUAL_WILSON_SHADOW, DUAL_SHORT, dual_wilson_shadow)
 from . import optimization, evidence
 
 DOMAINS = ('arithmetic','algebra','optimization')
@@ -268,14 +269,25 @@ class Core:
     def shadow_policy(self,d,key):
         self._operator_only()
         domain_ok(d)
-        if key not in POLICIES: raise AppError('unknown_policy')
+        if key not in SHADOW_KEYS: raise AppError('unknown_policy')
         with self.tx(read_only=True) as c:
             old=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
             now=time.time()
-            rankings={k:self.ranked_candidates(c,d,POLICIES[k],now) for k in (old,key)}
-            before={r['agent'] for r in rankings[old] if r['member']}
-            after={r['agent'] for r in rankings[key] if r['member']}
-            return {'domain':d,'active':old,'candidate':key,'active_members':len(before),'candidate_members':len(after),'would_enter':sorted(after-before),'would_leave':sorted(before-after),'evaluated_at':now,'applied':False}
+            before_rows=self.ranked_candidates(c,d,POLICIES[old],now)
+            if key==DUAL_WILSON_SHADOW:
+                # Use raw evidence for the independent, non-operative review.
+                after_rows=dual_wilson_shadow(self.candidates(c,d,POLICIES['wilson@1'],now),
+                                             self.candidates(c,d,DUAL_SHORT,now))
+            else:
+                after_rows=self.ranked_candidates(c,d,POLICIES[key],now)
+            before={r['agent'] for r in before_rows if r['member']}
+            after={r['agent'] for r in after_rows if r['member']}
+            result={'domain':d,'active':old,'candidate':key,'active_members':len(before),'candidate_members':len(after),'would_enter':sorted(after-before),'would_leave':sorted(before-after),'evaluated_at':now,'applied':False}
+            if key==DUAL_WILSON_SHADOW:
+                result['shadow_only']=True
+                result['eligibility_policy']='wilson@1'
+                result['short_timescale_candidates']=sum(r['rank_timescale_hours']==72 and r['reason'] in ('eligible','capacity') for r in after_rows)
+            return result
     def me(self,a):
         with self.tx(read_only=True) as c:
             row=dict(self.principal(c,a)); row.pop('revoked')

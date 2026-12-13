@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.6 (2026-12-12)
+# Release gate — 0.5.0-rc.7 (2026-12-12)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.7 incremental computation and adaptive ranking
+
+See [REVIEW_RC7.md](REVIEW_RC7.md) and [membership comparison](../research/membership/README.md). Adopt the verified calculation improvement, but retain all live membership/feed parameters. The dual-timescale Wilson candidate is shadow-only; its synthetic confirmation is not real-model efficacy evidence. Public deployment remains NO-GO.
 
 ## RC.6 performance and integration
 

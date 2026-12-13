@@ -38,5 +38,6 @@ jobs:
       - run: python -m unittest -v test_sequential test_staged_policy test_final_audit
         working-directory: research/selection_v09
       - run: PYTHONPATH=. python -m unittest discover -s research/pilot -v
+      - run: PYTHONPATH=. python -m unittest discover -s research/membership -v
       - run: ruff check evobubble research tests --select F,E9
       - run: ruff check evobubble --select S

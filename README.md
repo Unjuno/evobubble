@@ -1,4 +1,4 @@
-# EvoBubble v0.5.0-rc.6
+# EvoBubble v0.5.0-rc.7
 
 **An environment for the evolution of intelligence.**
 
@@ -90,3 +90,7 @@ The offline research reference for temporary two-agent teams is [rank_screen_pai
 ## RC.6 performance and real-model integration
 
 [Review](docs/REVIEW_RC6.md) and [measurement record](docs/RC6_RESULTS.json). Revision-aware exponential evidence summaries avoid repeated historical scans while preserving the raw outcome source and existing policy parameters. The local 98,304-outcome warm workload improved markedly; cold-start and write measurements, numerical limits and fallback are documented. A Qwen2.5-0.5B-Instruct CPU model completed two authenticated 12-task local integration runs (2/24 correct overall); this is a functionality smoke, not an efficacy study. 122 local tests passed. No general public service has been enabled.
+
+## RC.7 incremental computation and selection study
+
+[Review](docs/REVIEW_RC7.md): committed append-only evidence can be aggregated from the indexed timestamp suffix, with raw fallback for edits, backdated inputs and numeric decision boundaries. On a generated 196,608-outcome workload, median assessment submission and post-write read decreased about 43% and 75%. [Adaptive selection comparison](research/membership/README.md) independently confirmed a dual-timescale Wilson rank candidate in 6,144 synthetic worlds; it is available for operator shadow comparison only. Existing live policies, account permissions and public-release gates are unchanged.
