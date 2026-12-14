@@ -1,0 +1,222 @@
+{
+  "baseline": "9165e6bbda1570f689c46750ecbb31a1fbdca306",
+  "candidate": "0.5.0rc10",
+  "date": "2026-12-14",
+  "environment": {
+    "cpu": "AMD EPYC 9254 VM",
+    "logical_cpus": 4,
+    "clock": "not fixed",
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "gpu": false
+  },
+  "workflow": {
+    "accounts": 256,
+    "workers": 8,
+    "rounds_per_variant": 3,
+    "mode": "batch",
+    "shared_admission_enabled": false,
+    "runs": {
+      "baseline": [
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181887,
+          "response_json_bytes": 6913200,
+          "transactions": 2048,
+          "writer_transactions": 512,
+          "elapsed_s": 5.841114115086384,
+          "workflows_per_s": 43.82725537561493,
+          "workflow_median_ms": 83.7217805092223,
+          "workflow_p95_ms": 780.5686870124191,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181874,
+          "response_json_bytes": 6913460,
+          "transactions": 2048,
+          "writer_transactions": 512,
+          "elapsed_s": 5.759760573040694,
+          "workflows_per_s": 44.44629195148166,
+          "workflow_median_ms": 83.9246305404231,
+          "workflow_p95_ms": 715.5307070352137,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181913,
+          "response_json_bytes": 6912322,
+          "transactions": 2048,
+          "writer_transactions": 512,
+          "elapsed_s": 6.247069734963588,
+          "workflows_per_s": 40.979212792714584,
+          "workflow_median_ms": 75.46513498527929,
+          "workflow_p95_ms": 807.9812149517238,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ],
+      "candidate": [
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181907,
+          "response_json_bytes": 6912642,
+          "transactions": 1024,
+          "writer_transactions": 512,
+          "elapsed_s": 5.180974425049499,
+          "workflows_per_s": 49.41155446787487,
+          "workflow_median_ms": 45.433413004502654,
+          "workflow_p95_ms": 868.1934870546684,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181845,
+          "response_json_bytes": 6912098,
+          "transactions": 1024,
+          "writer_transactions": 512,
+          "elapsed_s": 5.276211626944132,
+          "workflows_per_s": 48.519661094084974,
+          "workflow_median_ms": 45.548337569925934,
+          "workflow_p95_ms": 859.4308459432796,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181874,
+          "response_json_bytes": 6913760,
+          "transactions": 1024,
+          "writer_transactions": 512,
+          "elapsed_s": 4.8455187829677016,
+          "workflows_per_s": 52.83232022541237,
+          "workflow_median_ms": 36.7800309904851,
+          "workflow_p95_ms": 666.0891890060157,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ]
+    }
+  },
+  "rank_only": {
+    "python": "3.12.3",
+    "cases": [
+      {
+        "generated_candidates": 1000,
+        "policy": "wilson@1",
+        "exact_match": true,
+        "samples_ms": {
+          "full": [
+            2.0935230422765017,
+            1.5092820394784212,
+            1.4757619937881827
+          ],
+          "compact": [
+            0.7877210155129433,
+            0.7743609603494406,
+            0.7857409073039889
+          ]
+        },
+        "median_ms": {
+          "full": 1.5092820394784212,
+          "compact": 0.7857409073039889
+        },
+        "peak_extra_traced_bytes": {
+          "full": 359916,
+          "compact": 13360
+        }
+      },
+      {
+        "generated_candidates": 10000,
+        "policy": "wilson@1",
+        "exact_match": true,
+        "samples_ms": {
+          "full": [
+            21.009700023569167,
+            23.80978304427117,
+            22.101350012235343
+          ],
+          "compact": [
+            8.287021075375378,
+            7.9457510728389025,
+            8.181930985301733
+          ]
+        },
+        "median_ms": {
+          "full": 22.101350012235343,
+          "compact": 8.181930985301733
+        },
+        "peak_extra_traced_bytes": {
+          "full": 4081552,
+          "compact": 256160
+        }
+      },
+      {
+        "generated_candidates": 100000,
+        "policy": "wilson@1",
+        "exact_match": true,
+        "samples_ms": {
+          "full": [
+            416.9065949972719,
+            406.3333199592307,
+            425.96269701607525
+          ],
+          "compact": [
+            94.50968005694449,
+            85.49696707632393,
+            91.53479698579758
+          ]
+        },
+        "median_ms": {
+          "full": 416.9065949972719,
+          "compact": 91.53479698579758
+        },
+        "peak_extra_traced_bytes": {
+          "full": 41838864,
+          "compact": 3576336
+        }
+      }
+    ],
+    "limits": "One process; preconstructed evidence/signatures excluded from traced memory, not process RSS. No DB, network or raw replay execution; compare the same decision and replay flag."
+  },
+  "limits": "Generated evidence, bounded local workload, no real model, network, host-wide performance measurement or Sites deployment. Full fallback cost remains; shared admission tested functionally in separate processes."
+}

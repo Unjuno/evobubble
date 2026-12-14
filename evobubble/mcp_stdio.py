@@ -79,10 +79,11 @@ class Session:
             inspect.signature(fn).bind(**args)
             for k,v in args.items():
                 if not valid_value(v,props[k]):raise AppError('invalid_arguments')
-            # Recheck active credential/account even if connection already established.
+            # Every catalog operation checks principal inside its actual
+            # transaction; the credential context is revalidated by Core.tx.
+            # Avoid a separate, redundant preflight database transaction.
             guard=self.core.request_identity(self.agent,self.token) if self.token is not None else nullcontext()
             with self.core.tool_slot(self.agent),guard:
-                with self.core.tx(read_only=True) as c:self.core.principal(c,self.agent)
                 result=fn(**args)
             if not isinstance(result,dict):result={'items':result}
             content={'content':[{'type':'text','text':json.dumps(result,ensure_ascii=False)}],'structuredContent':result,'isError':False}

@@ -10,7 +10,7 @@ import hashlib
 import json
 import math
 import struct
-from .policies import Evidence, aggregate, select
+from .policies import Evidence, aggregate, select, compact_selection
 
 TABLE = 'evidence_revisions'
 MAX_EXTENSIONS = 128
@@ -329,3 +329,10 @@ def rank_cached(cache,c,domain,policy,now,reference):
     if borderline(candidates,ranked,signatures,policy):
         return select(reference(c,domain,policy,now),policy)
     return ranked
+
+def compact_cached(cache,c,domain,policy,now,reference,own=None):
+    candidates,signatures=cache.candidates(c,domain,policy,now)
+    result,replay=compact_selection(candidates,policy,own,signatures)
+    if replay:
+        result,_=compact_selection(reference(c,domain,policy,now),policy,own)
+    return result

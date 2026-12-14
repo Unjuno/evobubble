@@ -43,3 +43,7 @@ Prepared evidence is a derived, revision-keyed persistent checkpoint, not author
 ## RC.9 swarm handoff
 
 Port the three optional batch/sync tools, their limits, atomic receipts, current identity checks, fresh authorized snapshot and digest semantics. Preserve the old individual API. Implement actual host-wide admission and bounded ingress; do not assume a per-process semaphore is a fleet-wide limit. Use the offline partitioned-selection reference only when the real store provides consistent complete disjoint partitions and a common scoring time/policy. Do not extend enrollment until actual host capacity tests pass. The source has not been ported or published to Sites.
+
+## RC.10 swarm handoff
+
+Port compact top-K membership with the reference eligibility, deterministic tie order and numerical replay. Preserve transaction-scoped credential/principal checks for all tools. The optional reference shared-admission implementation uses local POSIX file locks and is NOT a portable distributed lock service; use host-native admission with equivalent bounds if the target supports it. Actual host ingress, tail latency and capacity still need measurement. Do not use the 100,000-record rank-only experiment as an enrollment guarantee.
