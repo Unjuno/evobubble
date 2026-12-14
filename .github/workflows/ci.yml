@@ -39,5 +39,6 @@ jobs:
         working-directory: research/selection_v09
       - run: PYTHONPATH=. python -m unittest discover -s research/pilot -v
       - run: PYTHONPATH=. python -m unittest discover -s research/membership -v
+      - run: PYTHONPATH=. python -m unittest discover -s research/swarm -v
       - run: ruff check evobubble research tests --select F,E9
       - run: ruff check evobubble --select S

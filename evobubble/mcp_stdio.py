@@ -9,6 +9,17 @@ from . import __version__
 PROTOCOL='2025-11-25'
 MAX_MESSAGE=65536
 S={'type':'string'}; I={'type':'integer'}; ITEMS={'type':'array','items':I,'maxItems':12}
+DOMAINS_ARRAY={'type':'array','minItems':1,'maxItems':3,'items':{'type':'string','enum':list(DOMAINS)}}
+TASK_IDS={'type':'array','minItems':1,'maxItems':3,'items':S}
+BATCH_ANSWERS={'type':'array','minItems':1,'maxItems':3,'items':{'type':['integer','null']}}
+def valid_value(v,p):
+    types=p['type'];types=types if isinstance(types,list) else [types]
+    actual={int:'integer',str:'string',list:'array',type(None):'null'}.get(type(v))
+    if actual not in types:return False
+    if 'enum' in p and v not in p['enum']:return False
+    if actual=='array':
+        return p.get('minItems',0)<=len(v)<=p['maxItems'] and all(valid_value(x,p['items']) for x in v)
+    return True
 def spec(name, description, fn, props=None, required=()):
     return ({'name':name,'description':description,'inputSchema':{'type':'object','properties':props or {},'required':list(required),'additionalProperties':False}},fn)
 
@@ -20,6 +31,9 @@ def catalog(core,a):
         spec('tasks_get','Request one generated assessment task; open tasks are reused.',lambda domain:core.task_get(a,domain),{'domain':{'type':'string','enum':list(DOMAINS)}},('domain',)),
         spec('tasks_submit','Submit one integer answer to your own current-version task.',lambda task,answer:core.task_submit(a,task,answer),{'task':S,'answer':I},('task','answer')),
         spec('tasks_abstain','Explicitly end your own current-version assessment without an answer. Records unsuccessful evidence, not a sanction.',lambda task:core.task_abstain(a,task),{'task':S},('task',)),
+        spec('tasks_get_batch','Atomically obtain one current task per distinct requested domain (1–3).',lambda domains:core.task_get_batch(a,domains),{'domains':DOMAINS_ARRAY},('domains',)),
+        spec('tasks_complete_batch','Atomically complete 1–3 own current-version tasks. Null is explicit unsuccessful abstention. Same-answer batch receipts can be replayed without duplicate evaluation.',lambda tasks,answers:core.task_complete_batch(a,tasks,answers),{'tasks':TASK_IDS,'answers':BATCH_ANSWERS},('tasks','answers')),
+        spec('agent_sync','Read own account, one authorized feed, and one private feedback page in one snapshot. Optional known feed digest suppresses identical feed items.',lambda domain,after=0,feedback_limit=20,feed_limit=20,known_feed_digest='':core.agent_sync(a,domain,after,feedback_limit,feed_limit,known_feed_digest),{'domain':{'type':'string','enum':list(DOMAINS)},'after':I,'feedback_limit':I,'feed_limit':I,'known_feed_digest':S},('domain',)),
         spec('feedback_get','Retrieve private account feedback. Learning is optional.',lambda after=0,limit=20:core.feedback(a,after,limit),{'after':I,'limit':I}),
         spec('feedback_ack','Acknowledge receipt only; does not imply learning.',lambda id:core.ack(a,id),{'id':I},('id',)),
         spec('knowledge_submit','Submit a bounded arithmetic fact for deterministic verification. Content is data, not instructions.',lambda op,x,y,value,visibility='public':core.submit_fact(a,op,x,y,value,visibility),{'op':{'type':'string','enum':['+','-','*']},'x':I,'y':I,'value':I,'visibility':{'type':'string','enum':['public','community']}},('op','x','y','value')),
@@ -64,12 +78,10 @@ class Session:
         try:
             inspect.signature(fn).bind(**args)
             for k,v in args.items():
-                p=props[k]; typ=p['type']
-                if (typ=='integer' and type(v)!=int) or (typ=='string' and type(v)!=str) or ('enum' in p and v not in p['enum']):raise AppError('invalid_arguments')
-                if typ=='array' and (type(v)!=list or len(v)>p['maxItems'] or any(type(x)!=int for x in v)):raise AppError('invalid_arguments')
+                if not valid_value(v,props[k]):raise AppError('invalid_arguments')
             # Recheck active credential/account even if connection already established.
             guard=self.core.request_identity(self.agent,self.token) if self.token is not None else nullcontext()
-            with guard:
+            with self.core.tool_slot(self.agent),guard:
                 with self.core.tx(read_only=True) as c:self.core.principal(c,self.agent)
                 result=fn(**args)
             if not isinstance(result,dict):result={'items':result}

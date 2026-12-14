@@ -5,6 +5,7 @@ from .policies import POLICIES,FEED_POLICIES,SHADOW_KEYS
 def main(argv=None):
     p=argparse.ArgumentParser(description='EvoBubble local research service; trusted operator CLI')
     p.add_argument('--db',default='evobubble.sqlite3')
+    p.add_argument('--tool-concurrency',type=int,default=8,help='Admitted tool operations per process (1–32)')
     sub=p.add_subparsers(dest='cmd',required=True)
     r=sub.add_parser('register');r.add_argument('name');r.add_argument('model')
     h=sub.add_parser('serve-http',help='Private authenticated MCP HTTP on loopback only');h.add_argument('--port',type=int,default=8765)
@@ -35,7 +36,7 @@ def main(argv=None):
             from .storage import backup_db,verify_db
             result=backup_db(args.db,args.destination) if args.cmd=='backup' else verify_db(args.path)
             print(json.dumps(result,ensure_ascii=False,indent=2));return
-        core=Core(args.db)
+        core=Core(args.db,tool_concurrency=args.tool_concurrency)
         if args.cmd=='serve':
             from .mcp_stdio import serve
             token=os.environ.get('EVOBUBBLE_TOKEN','');a=core.authenticate(token);serve(core,a,token);return

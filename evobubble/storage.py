@@ -53,6 +53,20 @@ def verify_db(path):
             if 'operations' in present and c.execute('SELECT COUNT(*) FROM operations WHERE singleton=1 AND paused IN (0,1) AND active_account_limit BETWEEN 1 AND 256').fetchone()[0]!=1:
                 raise AppError('operations_state_unavailable')
             _check_record_consistency(c)
+            if 'assessment_batch_receipts' in present:
+                for answer,result,correct,expected,agent in c.execute('''SELECT r.answer,r.result,o.correct,t.answer,t.agent
+                    FROM assessment_batch_receipts r JOIN outcomes o ON r.task=o.task JOIN tasks t ON o.task=t.id'''):
+                    try:
+                        got=json.loads(result)
+                        status='abstained' if answer is None else 'correct' if answer==expected else 'wrong'
+                        if ((answer is not None and (type(answer) is not int or not -10**9<=answer<=10**9))
+                            or type(got.get('correct')) is not bool
+                            or got['correct']!=bool(correct) or got['correct']!=(status=='correct')
+                            or got['assessment_status']!=status or got.get('accepted') is not True
+                            or got['policy'] not in POLICIES or got['membership']['agent']!=agent):
+                            raise ValueError('receipt')
+                    except (ValueError,TypeError,KeyError,AttributeError):
+                        raise AppError('database_record_inconsistent:batch_receipt')
             try:
                 evidence.verify_revisions(c)
                 evidence.verify_checkpoints(c)

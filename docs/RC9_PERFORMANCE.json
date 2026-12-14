@@ -1,0 +1,226 @@
+{
+  "baseline": "ccfc39f743c5f13153a70a22b360194184ea89b1",
+  "candidate": "0.5.0rc9",
+  "date": "2026-12-14",
+  "environment": {
+    "cpu": "AMD EPYC 9254 VM",
+    "logical_cpus": 4,
+    "clock": "not fixed",
+    "python": "3.12.3",
+    "sqlite": "3.45.1",
+    "gpu": false
+  },
+  "scope": "Session.handle in one process, ordinary authenticated fixture calls, not network transport or a public service benchmark",
+  "workflow": "three domain task acquisitions, three completions, two account/feed/feedback synchronizations; exact integer solver, not an LLM",
+  "runs": {
+    "16": {
+      "single": [
+        {
+          "accounts": 16,
+          "workers": 4,
+          "mode": "single",
+          "history": 768,
+          "completed_assessments": 48,
+          "workflows": 16,
+          "calls": 192,
+          "request_json_bytes": 22107,
+          "response_json_bytes": 536916,
+          "transactions": 384,
+          "writer_transactions": 96,
+          "elapsed_s": 0.2820858800550923,
+          "workflows_per_s": 56.72031509296087,
+          "workflow_median_ms": 34.324551990721375,
+          "workflow_p95_ms": 232.04859998077154,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ],
+      "batch": [
+        {
+          "accounts": 16,
+          "workers": 4,
+          "mode": "batch",
+          "history": 768,
+          "completed_assessments": 48,
+          "workflows": 16,
+          "calls": 64,
+          "request_json_bytes": 11352,
+          "response_json_bytes": 391046,
+          "transactions": 128,
+          "writer_transactions": 32,
+          "elapsed_s": 0.21804843097925186,
+          "workflows_per_s": 73.3781936799282,
+          "workflow_median_ms": 32.77805051766336,
+          "workflow_p95_ms": 131.83214096352458,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ]
+    },
+    "64": {
+      "single": [
+        {
+          "accounts": 64,
+          "workers": 4,
+          "mode": "single",
+          "history": 3072,
+          "completed_assessments": 192,
+          "workflows": 64,
+          "calls": 768,
+          "request_json_bytes": 88462,
+          "response_json_bytes": 2465212,
+          "transactions": 1536,
+          "writer_transactions": 384,
+          "elapsed_s": 1.2209410540526733,
+          "workflows_per_s": 52.41858301640739,
+          "workflow_median_ms": 47.779846005141735,
+          "workflow_p95_ms": 193.1818660814315,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ],
+      "batch": [
+        {
+          "accounts": 64,
+          "workers": 4,
+          "mode": "batch",
+          "history": 3072,
+          "completed_assessments": 192,
+          "workflows": 64,
+          "calls": 256,
+          "request_json_bytes": 45456,
+          "response_json_bytes": 1734569,
+          "transactions": 512,
+          "writer_transactions": 128,
+          "elapsed_s": 0.818312629009597,
+          "workflows_per_s": 78.20971806027134,
+          "workflow_median_ms": 29.86073144711554,
+          "workflow_p95_ms": 106.35580704547465,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ]
+    },
+    "256": {
+      "single": [
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "single",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 3072,
+          "request_json_bytes": 353941,
+          "response_json_bytes": 9904830,
+          "transactions": 6144,
+          "writer_transactions": 1536,
+          "elapsed_s": 7.896107700071298,
+          "workflows_per_s": 32.42103701266492,
+          "workflow_median_ms": 137.53263000398874,
+          "workflow_p95_ms": 918.7847070861608,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "single",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 3072,
+          "request_json_bytes": 353928,
+          "response_json_bytes": 9900422,
+          "transactions": 6144,
+          "writer_transactions": 1536,
+          "elapsed_s": 7.978878323920071,
+          "workflows_per_s": 32.08471035741095,
+          "workflow_median_ms": 148.12615443952382,
+          "workflow_p95_ms": 842.2690420411527,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "single",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 3072,
+          "request_json_bytes": 353934,
+          "response_json_bytes": 9903856,
+          "transactions": 6144,
+          "writer_transactions": 1536,
+          "elapsed_s": 8.512836290057749,
+          "workflows_per_s": 30.072233422247965,
+          "workflow_median_ms": 142.96945196110755,
+          "workflow_p95_ms": 916.705884039402,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ],
+      "batch": [
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181881,
+          "response_json_bytes": 6914510,
+          "transactions": 2048,
+          "writer_transactions": 512,
+          "elapsed_s": 5.722163071972318,
+          "workflows_per_s": 44.73832653492725,
+          "workflow_median_ms": 74.87427355954424,
+          "workflow_p95_ms": 818.6410489724949,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181897,
+          "response_json_bytes": 6912576,
+          "transactions": 2048,
+          "writer_transactions": 512,
+          "elapsed_s": 5.385014235973358,
+          "workflows_per_s": 47.53933579039595,
+          "workflow_median_ms": 65.46041002729908,
+          "workflow_p95_ms": 499.43534890189767,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        },
+        {
+          "accounts": 256,
+          "workers": 8,
+          "mode": "batch",
+          "history": 12288,
+          "completed_assessments": 768,
+          "workflows": 256,
+          "calls": 1024,
+          "request_json_bytes": 181874,
+          "response_json_bytes": 6913864,
+          "transactions": 2048,
+          "writer_transactions": 512,
+          "elapsed_s": 6.507998455082998,
+          "workflows_per_s": 39.33621093595284,
+          "workflow_median_ms": 89.9766840157099,
+          "workflow_p95_ms": 881.6773049766198,
+          "python": "3.12.3",
+          "integrity": "PASS"
+        }
+      ]
+    }
+  },
+  "limits": "256 enrolled accounts, eight workers at largest size; no simultaneous 256-client network test; no sustained arrivals or host SLO; random generated tasks and account IDs differ; JSON includes the legacy structured/text representations; no protocol/TLS overhead."
+}

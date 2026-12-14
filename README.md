@@ -1,4 +1,4 @@
-# EvoBubble v0.5.0-rc.8
+# EvoBubble v0.5.0-rc.9
 
 **An environment for the evolution of intelligence.**
 
@@ -98,3 +98,7 @@ The offline research reference for temporary two-agent teams is [rank_screen_pai
 ## RC.8 prepared evidence and switching-cost study
 
 [Review](docs/REVIEW_RC8.md) and [performance record](docs/RC8_PERFORMANCE.json). Optional operator-prepared durable evidence summaries reduce repeated cold reads; startup/verification/write costs and raw fallback remain explicit. [Switching-cost comparison](research/membership/STABILITY.md) rejects 19 new bonus strategies under the stated synthetic gates. No live selection or feed policy change; dual Wilson remains shadow-only. Public hosting and learning efficacy remain unverified.
+
+## RC.9 swarm preparation
+
+[Review](docs/REVIEW_RC9.md): three optional batch/sync tools, atomic assessment receipts and bounded process-local admission; existing 17 tools remain available. In the generated 256-account/eight-worker local comparison, tool calls and DB transactions fell by two thirds, and elapsed time by about 28%. [Partitioned selection reference](research/swarm/README.md) verifies exact membership reduction on generated populations up to 100,000 candidate records; it is not a live distributed deployment. Enrollment stays bounded at 256 and public hosting/real-model efficacy remain unverified.
