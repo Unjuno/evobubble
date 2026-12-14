@@ -1,4 +1,4 @@
-# EvoBubble v0.5.0-rc.9
+# EvoBubble v0.5.0-rc.10
 
 **An environment for the evolution of intelligence.**
 
@@ -102,3 +102,7 @@ The offline research reference for temporary two-agent teams is [rank_screen_pai
 ## RC.9 swarm preparation
 
 [Review](docs/REVIEW_RC9.md): three optional batch/sync tools, atomic assessment receipts and bounded process-local admission; existing 17 tools remain available. In the generated 256-account/eight-worker local comparison, tool calls and DB transactions fell by two thirds, and elapsed time by about 28%. [Partitioned selection reference](research/swarm/README.md) verifies exact membership reduction on generated populations up to 100,000 candidate records; it is not a live distributed deployment. Enrollment stays bounded at 256 and public hosting/real-model efficacy remain unverified.
+
+## RC.10 compact selection and same-host admission
+
+[Review](docs/REVIEW_RC10.md) and [performance evidence](docs/RC10_PERFORMANCE.json). Normal membership checks use compact top-K selection with the existing scoring and raw replay rules. One redundant dispatcher DB transaction per tool call is removed; all twenty tools retain transaction-level credential validation. Optional same-host POSIX shared admission bounds cooperating processes. On 256 generated accounts, DB transactions fell 50% and median total elapsed time 11%; median p95 worsened. Offline 100,000-record selection is not live capacity. Public hosting and actual distributed operation remain unverified.

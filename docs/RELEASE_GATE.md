@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.9 (2026-12-14)
+# Release gate — 0.5.0-rc.10 (2026-12-14)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.10 compact membership and same-host admission
+
+See [REVIEW_RC10.md](REVIEW_RC10.md). Local compact membership preserves the registered policy and guard. Optional shared admission is only for cooperating POSIX processes on one host. The 256-account workload shows fewer transactions and improved median elapsed time, not improved p95. No change to enrollment cap, no multi-host deployment, Sites or efficacy approval.
 
 ## RC.9 bounded swarm operations
 

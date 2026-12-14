@@ -1,6 +1,6 @@
 # EvoBubble research alpha — operating boundary
 
-Version 0.5.0-rc.9. 20 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
+Version 0.5.0-rc.10. 20 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
 
 ## Trusted loopback pilot
 
@@ -74,3 +74,7 @@ See REVIEW_RC8.md for the operator-only preparation command, write-pause require
 ## RC.9 bounded swarm operations
 
 Use the new tasks_get_batch, tasks_complete_batch and agent_sync tools for ordinary multi-domain cycles. Read REVIEW_RC9.md for atomic batch receipts and feed replacement semantics. A repeated identical batch completion returns the recorded submission snapshot; do not treat it as present membership. The CLI --tool-concurrency option (before the subcommand) controls local admitted calls; default eight, max 32 and max two per bound account. A busy result is a transient condition; clients should pace with bounded retries, not loop indefinitely. The gate is not global ingress control and does not increase the 256 active-account ceiling.
+
+## RC.10 compact membership and optional shared admission
+
+The normal membership path uses top-K and the same raw replay guard. The dispatcher does not perform an extra read transaction; every exposed tool must retain transaction-scoped principal and credential checks. For same-host cooperating processes only, an existing owner-only local directory can be configured with --shared-admission-dir before the command. All participants must use the same directory, canonical database path and --tool-concurrency setting. Do not replace the directory or its lock files while workers run. Shared mode uses bounded identity buckets, so unrelated accounts can conservatively contend; it is not multi-host rate limiting. See REVIEW_RC10.md for the measured tradeoffs.

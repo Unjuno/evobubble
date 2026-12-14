@@ -1,11 +1,11 @@
 """Local research core. All agent operations scoped to authenticated principal."""
 import hashlib, json, secrets, sqlite3, time, uuid, threading
 from collections import defaultdict
-from contextlib import contextmanager
+from contextlib import contextmanager, nullcontext, ExitStack
 from contextvars import ContextVar
 from .policies import (POLICIES, DEFAULT_POLICY, aggregate, FEED_POLICIES, DEFAULT_FEED_POLICY,
                        SHADOW_KEYS, DUAL_WILSON_SHADOW, DUAL_SHORT, dual_wilson_shadow)
-from . import optimization, evidence
+from . import optimization, evidence, admission
 
 DOMAINS = ('arithmetic','algebra','optimization')
 RULES = ('credential_exposure','falsification','unauthorized_content')
@@ -64,12 +64,15 @@ CREATE TABLE IF NOT EXISTS action_budget(agent TEXT REFERENCES agents(id),kind T
 '''
 
 class Core:
-    def __init__(self,path,*,tool_concurrency=8):
+    def __init__(self,path,*,tool_concurrency=8,shared_admission_dir=None):
         integer(tool_concurrency,1,32)
         self.path=path
         self._tool_slots=threading.BoundedSemaphore(tool_concurrency)
         self._admission_lock=threading.Lock()
         self._active_tools={}
+        try:
+            self._shared_admission=admission.SharedAdmission(shared_admission_dir,path,tool_concurrency) if shared_admission_dir is not None else None
+        except admission.AdmissionError as exc:raise AppError(str(exc)) from exc
         self._selection_lock=threading.RLock()
         self._evidence_cache=evidence.EvidenceCache()
         c=sqlite3.connect(self.path,timeout=10)
@@ -98,7 +101,14 @@ class Core:
             if self._active_tools.get(agent,0)>=2 or not self._tool_slots.acquire(blocking=False):
                 raise AppError('busy_retry_later')
             self._active_tools[agent]=self._active_tools.get(agent,0)+1
-        try:yield
+        try:
+            with ExitStack() as stack:
+                try:
+                    shared=self._shared_admission.slot(agent) if self._shared_admission is not None else nullcontext()
+                    stack.enter_context(shared)
+                except admission.AdmissionError as exc:raise AppError(str(exc)) from exc
+                except OSError as exc:raise AppError('shared_admission_unavailable') from exc
+                yield
         finally:
             with self._admission_lock:
                 self._active_tools[agent]-=1
@@ -288,6 +298,13 @@ class Core:
         key=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
         pol=POLICIES[key]
         return key,self.ranked_candidates(c,d,pol,time.time())
+    def membership_summary(self,c,d,own=None):
+        key=c.execute('SELECT policy FROM policies WHERE domain=?',(d,)).fetchone()[0]
+        with self._selection_lock:
+            try:
+                result=evidence.compact_cached(self._evidence_cache,c,d,POLICIES[key],time.time(),self.candidates,own)
+            except evidence.EvidenceStateError as exc:raise AppError(str(exc)) from exc
+        return key,result
     def prepare_evidence(self):
         self._operator_only()
         with self.tx() as c:
@@ -328,8 +345,8 @@ class Core:
         row['model']=c.execute('SELECT descriptor FROM versions WHERE agent=? AND v=?',(a,row['version'])).fetchone()[0]
         row['communities']=[]
         for d in DOMAINS:
-            key,entries=self.membership(c,d)
-            own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
+            key,summary=self.membership_summary(c,d,a)
+            own=summary['own'] or {'member':False,'reason':'restricted'}
             row['communities'].append({'domain':d,'policy':key,**own})
         row['learning_required']=False
         row['assessment_scope']='configured_agent_on_generated_arithmetic_elementary_algebra_and_bounded_optimization_only'
@@ -352,8 +369,8 @@ class Core:
         with self.tx(read_only=True) as c:
             self.principal(c,a); result=[]
             for d in DOMAINS:
-                key,entries=self.membership(c,d); pol=POLICIES[key]
-                result.append({'domain':d,'policy':key,'feed_policy':c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0],'capacity':pol.capacity_for(sum(r['reason'] in ('eligible','capacity') for r in entries)),'members':sum(r['member'] for r in entries),'min_evaluations':pol.min_count,'score_floor':pol.floor,'reevaluation':'all eligible accounts may request their own tasks'})
+                key,summary=self.membership_summary(c,d); pol=POLICIES[key]
+                result.append({'domain':d,'policy':key,'feed_policy':c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0],'capacity':summary['capacity'],'members':len(summary['members']),'min_evaluations':pol.min_count,'score_floor':pol.floor,'reevaluation':'all eligible accounts may request their own tasks'})
             return result
     def task_get(self,a,d):
         domain_ok(d)
@@ -437,7 +454,7 @@ class Core:
         if self._evidence_cache.checkpoints_enabled:
             evidence.refresh_checkpoint(c,a,v,t['domain'],POLICIES['wilson@1'])
         self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'assessment_status':status,'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
-        key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
+        key,summary=self.membership_summary(c,t['domain'],a); own=summary['own']
         self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'assessment_status':status,'policy':key,'selection':own})
         return {'accepted':True,'correct':bool(correct),'assessment_status':status,'policy':key,'membership':own}
     def _feedback_page(self,c,a,after,limit):
@@ -525,7 +542,7 @@ class Core:
             self.audit(c,a,'deterministic_recheck',{'knowledge_id':id,'correct':correct})
             return {'id':id,'correct':correct,'account_sanction':False,'method':'bounded_knapsack_enumeration@1' if obj['domain']=='optimization' else claim['method']}
     def is_member(self,c,a,d):
-        return any(r['agent']==a and r['member'] for r in self.membership(c,d)[1])
+        return a in self.membership_summary(c,d)[1]['members']
     def can_read_knowledge(self,c,a,id):
         row=c.execute('SELECT k.*,a.restricted,a.revoked FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.id=?',(id,)).fetchone()
         if not row: return False
