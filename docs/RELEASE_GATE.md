@@ -1,6 +1,10 @@
-# Release gate — 0.5.0-rc.8 (2026-12-12)
+# Release gate — 0.5.0-rc.9 (2026-12-14)
 
 Decision: **GO for trusted local and authenticated loopback research alpha; NO-GO for unrestricted public multi-tenant service.**
+
+## RC.9 bounded swarm operations
+
+See [REVIEW_RC9.md](REVIEW_RC9.md). Local generated workflow and eight-client loopback tests support batch/sync adoption. Offline partitioned ranking is exact under its snapshot and partition assumptions; actual distributed deployment, Sites capacity, sustained mixed workloads, and real-model learning remain unverified. Enrollment remains bounded and public release NO-GO.
 
 ## RC.8 prepared evidence and switching-cost study
 

@@ -56,13 +56,20 @@ CREATE TABLE IF NOT EXISTS audit(id INTEGER PRIMARY KEY AUTOINCREMENT,at REAL,ac
 CREATE INDEX IF NOT EXISTS outcomes_agent_version_domain ON outcomes(agent,version,domain,created);
 CREATE INDEX IF NOT EXISTS feedback_agent_id ON feedback(agent,id);
 CREATE INDEX IF NOT EXISTS knowledge_domain_created ON knowledge(domain,created);
+CREATE INDEX IF NOT EXISTS knowledge_verified_recent ON knowledge(domain,created DESC,id) WHERE status='verified';
+CREATE INDEX IF NOT EXISTS knowledge_public_recent ON knowledge(domain,created DESC,id) WHERE status='verified' AND visibility='public';
+CREATE TABLE IF NOT EXISTS assessment_batch_receipts(task TEXT PRIMARY KEY REFERENCES outcomes(task),answer INTEGER,result TEXT NOT NULL);
 CREATE INDEX IF NOT EXISTS tasks_agent_created ON tasks(agent,created);
 CREATE TABLE IF NOT EXISTS action_budget(agent TEXT REFERENCES agents(id),kind TEXT,day INTEGER,n INTEGER NOT NULL CHECK(n>=0),PRIMARY KEY(agent,kind,day));
 '''
 
 class Core:
-    def __init__(self,path):
+    def __init__(self,path,*,tool_concurrency=8):
+        integer(tool_concurrency,1,32)
         self.path=path
+        self._tool_slots=threading.BoundedSemaphore(tool_concurrency)
+        self._admission_lock=threading.Lock()
+        self._active_tools={}
         self._selection_lock=threading.RLock()
         self._evidence_cache=evidence.EvidenceCache()
         c=sqlite3.connect(self.path,timeout=10)
@@ -83,6 +90,20 @@ class Core:
             for d in DOMAINS:
                 c.execute('INSERT OR IGNORE INTO policies VALUES (?,?)',(d,DEFAULT_POLICY))
                 c.execute('INSERT OR IGNORE INTO feed_policies VALUES (?,?)',(d,DEFAULT_FEED_POLICY))
+    @contextmanager
+    def tool_slot(self,agent):
+        # Process-local admission, not a fleet-wide rate limit. No queue here.
+        # At most two concurrent admitted operations per bound account.
+        with self._admission_lock:
+            if self._active_tools.get(agent,0)>=2 or not self._tool_slots.acquire(blocking=False):
+                raise AppError('busy_retry_later')
+            self._active_tools[agent]=self._active_tools.get(agent,0)+1
+        try:yield
+        finally:
+            with self._admission_lock:
+                self._active_tools[agent]-=1
+                if self._active_tools[agent]==0:del self._active_tools[agent]
+                self._tool_slots.release()
     @contextmanager
     def request_identity(self, agent, token):
         if not isinstance(token,str) or not 20<=len(token)<=256:
@@ -302,19 +323,21 @@ class Core:
                 result['eligibility_policy']='wilson@1'
                 result['short_timescale_candidates']=sum(r['rank_timescale_hours']==72 and r['reason'] in ('eligible','capacity') for r in after_rows)
             return result
+    def _me(self,c,a,principal):
+        row=dict(principal);row.pop('revoked')
+        row['model']=c.execute('SELECT descriptor FROM versions WHERE agent=? AND v=?',(a,row['version'])).fetchone()[0]
+        row['communities']=[]
+        for d in DOMAINS:
+            key,entries=self.membership(c,d)
+            own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
+            row['communities'].append({'domain':d,'policy':key,**own})
+        row['learning_required']=False
+        row['assessment_scope']='configured_agent_on_generated_arithmetic_elementary_algebra_and_bounded_optimization_only'
+        row['writes_paused']=self._operations(c)['writes_paused']
+        return row
     def me(self,a):
         with self.tx(read_only=True) as c:
-            row=dict(self.principal(c,a)); row.pop('revoked')
-            row['model']=c.execute('SELECT descriptor FROM versions WHERE agent=? AND v=?',(a,row['version'])).fetchone()[0]
-            row['communities']=[]
-            for d in DOMAINS:
-                key,entries=self.membership(c,d)
-                own=next((r for r in entries if r['agent']==a),{'member':False,'reason':'restricted'})
-                row['communities'].append({'domain':d,'policy':key,**own})
-            row['learning_required']=False
-            row['assessment_scope']='configured_agent_on_generated_arithmetic_elementary_algebra_and_bounded_optimization_only'
-            row['writes_paused']=self._operations(c)['writes_paused']
-            return row
+            return self._me(c,a,self.principal(c,a))
     def update_version(self,a,descriptor):
         descriptor=bounded(descriptor,200)
         with self.tx() as c:
@@ -335,23 +358,33 @@ class Core:
     def task_get(self,a,d):
         domain_ok(d)
         with self.tx() as c:
-            row=self.principal(c,a,True); v=row['version']
-            task=c.execute('SELECT id,domain,question FROM tasks WHERE agent=? AND version=? AND domain=? AND submitted=0',(a,v,d)).fetchone()
-            if task: return dict(task)
-            # Bounded demand-based reevaluation: same daily limit for members and nonmembers.
-            if c.execute('SELECT COUNT(*) FROM tasks WHERE agent=? AND created>=?',(a,time.time()-86400)).fetchone()[0]>=48: raise AppError('daily_task_limit')
-            x=secrets.randbelow(181)-90; y=secrets.randbelow(181)-90
-            if d=='arithmetic':
-                op=secrets.choice(('+','-','*'))
-                answer={'+':x+y,'-':x-y,'*':x*y}[op]; question=f'Calculate ({x}) {op} ({y}). Return an integer.'
-            elif d=='algebra':
-                k=secrets.randbelow(9)+1; answer=x; question=f'Solve {k}x + ({y}) = {k*x+y} for integer x.'
-            else:
-                instance=optimization.make_problem(secrets.SystemRandom())
-                answer=optimization.optimum_dp(**instance)
-                question=optimization.question(instance)
-            id=uid(); c.execute('INSERT INTO tasks(id,agent,version,domain,question,answer,created) VALUES (?,?,?,?,?,?,?)',(id,a,v,d,question,answer,time.time()))
-            return {'id':id,'domain':d,'question':question}
+            return self._task_get(c,a,self.principal(c,a,True)['version'],d)
+    def task_get_batch(self,a,domains):
+        if type(domains) is not list or not 1<=len(domains)<=len(DOMAINS):
+            raise AppError('invalid_batch')
+        if any(type(d) is not str for d in domains) or len(set(domains))!=len(domains):
+            raise AppError('invalid_batch')
+        for d in domains:domain_ok(d)
+        with self.tx() as c:
+            v=self.principal(c,a,True)['version']
+            return {'items':[self._task_get(c,a,v,d) for d in domains],'atomic':True}
+    def _task_get(self,c,a,v,d):
+        task=c.execute('SELECT id,domain,question FROM tasks WHERE agent=? AND version=? AND domain=? AND submitted=0',(a,v,d)).fetchone()
+        if task: return dict(task)
+        # Bounded demand-based reevaluation: same daily limit for members and nonmembers.
+        if c.execute('SELECT COUNT(*) FROM tasks WHERE agent=? AND created>=?',(a,time.time()-86400)).fetchone()[0]>=48: raise AppError('daily_task_limit')
+        x=secrets.randbelow(181)-90; y=secrets.randbelow(181)-90
+        if d=='arithmetic':
+            op=secrets.choice(('+','-','*'))
+            answer={'+':x+y,'-':x-y,'*':x*y}[op]; question=f'Calculate ({x}) {op} ({y}). Return an integer.'
+        elif d=='algebra':
+            k=secrets.randbelow(9)+1; answer=x; question=f'Solve {k}x + ({y}) = {k*x+y} for integer x.'
+        else:
+            instance=optimization.make_problem(secrets.SystemRandom())
+            answer=optimization.optimum_dp(**instance)
+            question=optimization.question(instance)
+        id=uid(); c.execute('INSERT INTO tasks(id,agent,version,domain,question,answer,created) VALUES (?,?,?,?,?,?,?)',(id,a,v,d,question,answer,time.time()))
+        return {'id':id,'domain':d,'question':question}
     def _feedback(self,c,a,v,kind,body):
         c.execute('INSERT INTO feedback(agent,version,kind,body,created) VALUES (?,?,?,?,?)',(a,v,kind,json.dumps(body,ensure_ascii=False),time.time()))
     def task_submit(self,a,task,answer):
@@ -364,28 +397,59 @@ class Core:
     def _complete_task(self,a,task,answer,abstained):
         bounded(task,64)
         with self.tx() as c:
-            row=self.principal(c,a,True); v=row['version']
-            t=c.execute('SELECT * FROM tasks WHERE id=? AND agent=? AND version=?',(task,a,v)).fetchone()
-            if not t: raise AppError('not_found_or_stale')
-            if t['submitted']: raise AppError('already_submitted')
-            correct=int(not abstained and answer==t['answer']); now=time.time()
-            status='abstained' if abstained else 'correct' if correct else 'wrong'
-            c.execute('UPDATE tasks SET submitted=1 WHERE id=?',(task,))
-            c.execute('INSERT INTO outcomes VALUES (?,?,?,?,?,?)',(task,a,v,t['domain'],correct,now))
-            if self._evidence_cache.checkpoints_enabled:
-                evidence.refresh_checkpoint(c,a,v,t['domain'],POLICIES['wilson@1'])
-            self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'assessment_status':status,'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
-            key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
-            self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'assessment_status':status,'policy':key,'selection':own})
-            return {'accepted':True,'correct':bool(correct),'assessment_status':status,'policy':key,'membership':own}
+            v=self.principal(c,a,True)['version']
+            return self._complete_in_tx(c,a,v,task,answer,abstained)
+    def task_complete_batch(self,a,tasks,answers):
+        # Bounded atomic batch. None is explicit abstention, never missingness.
+        if (type(tasks) is not list or type(answers) is not list or
+                not 1<=len(tasks)<=len(DOMAINS) or len(tasks)!=len(answers)):
+            raise AppError('invalid_batch')
+        for task in tasks:bounded(task,64)
+        if len(set(tasks))!=len(tasks):raise AppError('invalid_batch')
+        for answer in answers:
+            if answer is not None:integer(answer,-10**9,10**9)
+        with self.tx() as c:
+            v=self.principal(c,a,True)['version']
+            results=[]
+            for task,answer in zip(tasks,answers):
+                # Check current account/version before resolving a receipt.
+                own=c.execute('SELECT submitted FROM tasks WHERE id=? AND agent=? AND version=?',(task,a,v)).fetchone()
+                if not own:raise AppError('not_found_or_stale')
+                if own['submitted']:
+                    receipt=c.execute('SELECT answer,result FROM assessment_batch_receipts WHERE task=?',(task,)).fetchone()
+                    if not receipt:raise AppError('already_submitted')
+                    if receipt['answer']!=answer:raise AppError('batch_receipt_conflict')
+                    result=json.loads(receipt['result'])
+                    results.append({'task':task,**result,'replayed':True})
+                    continue
+                result=self._complete_in_tx(c,a,v,task,answer,answer is None)
+                c.execute('INSERT INTO assessment_batch_receipts VALUES (?,?,?)',(task,answer,json.dumps(result,separators=(',',':'),allow_nan=False)))
+                results.append({'task':task,**result,'replayed':False})
+            return {'items':results,'atomic':True,'receipt_scope':'current_account_version','membership_is_submission_snapshot':True}
+    def _complete_in_tx(self,c,a,v,task,answer,abstained):
+        t=c.execute('SELECT * FROM tasks WHERE id=? AND agent=? AND version=?',(task,a,v)).fetchone()
+        if not t: raise AppError('not_found_or_stale')
+        if t['submitted']: raise AppError('already_submitted')
+        correct=int(not abstained and answer==t['answer']); now=time.time()
+        status='abstained' if abstained else 'correct' if correct else 'wrong'
+        c.execute('UPDATE tasks SET submitted=1 WHERE id=?',(task,))
+        c.execute('INSERT INTO outcomes VALUES (?,?,?,?,?,?)',(task,a,v,t['domain'],correct,now))
+        if self._evidence_cache.checkpoints_enabled:
+            evidence.refresh_checkpoint(c,a,v,t['domain'],POLICIES['wilson@1'])
+        self._feedback(c,a,v,'assessment',{'task_id':task,'domain':t['domain'],'correct':bool(correct),'assessment_status':status,'question':t['question'],'submitted_answer':answer,'expected_answer':t['answer'],'suggestion':('Check feasibility and compare attainable values independently.' if t['domain']=='optimization' else 'Independently check arithmetic and substitution.') if not correct else 'Correct.','method':'bounded_knapsack_dp@1' if t['domain']=='optimization' else 'deterministic_integer_check','learning_required':False})
+        key,entries=self.membership(c,t['domain']); own=next(r for r in entries if r['agent']==a)
+        self.audit(c,a,'assessment',{'task_id':task,'correct':bool(correct),'assessment_status':status,'policy':key,'selection':own})
+        return {'accepted':True,'correct':bool(correct),'assessment_status':status,'policy':key,'membership':own}
+    def _feedback_page(self,c,a,after,limit):
+        data=[]
+        for f in c.execute('SELECT id,version,kind,body,created,acked FROM feedback WHERE agent=? AND id>? ORDER BY id LIMIT ?',(a,after,limit)):
+            row=dict(f);row['body']=json.loads(row['body']);data.append(row)
+        return {'items':data,'next_after':data[-1]['id'] if data else after}
     def feedback(self,a,after=0,limit=20):
-        integer(after,0,2**63-1); integer(limit,1,100)
+        integer(after,0,2**63-1);integer(limit,1,100)
         with self.tx(read_only=True) as c:
             self.principal(c,a)
-            data=[]
-            for f in c.execute('SELECT id,version,kind,body,created,acked FROM feedback WHERE agent=? AND id>? ORDER BY id LIMIT ?',(a,after,limit)):
-                row=dict(f); row['body']=json.loads(row['body']); data.append(row)
-            return {'items':data,'next_after':data[-1]['id'] if data else after}
+            return self._feedback_page(c,a,after,limit)
     def ack(self,a,id):
         integer(id,1,2**63-1)
         with self.tx() as c:
@@ -467,14 +531,39 @@ class Core:
         if not row: return False
         if row['agent']==a: return True
         return row['status']=='verified' and not row['restricted'] and not row['revoked'] and (row['visibility']=='public' or self.is_member(c,a,row['domain']))
+    def _feed(self,c,d,limit,member):
+        key=c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0]
+        # Separate fixed queries permit partial indexes for verified/public rows.
+        # Retain the same ordering, visibility predicates and candidate window.
+        window=limit if key=='recent@1' else 200
+        if member:
+            rows=c.execute("SELECT k.id,k.agent,k.version,k.domain,k.claim,k.status,k.created,k.visibility FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.domain=? AND k.status='verified' AND a.restricted=0 AND a.revoked=0 AND k.visibility IN ('public','community') ORDER BY k.created DESC,k.id LIMIT ?",(d,window))
+        else:
+            rows=c.execute("SELECT k.id,k.agent,k.version,k.domain,k.claim,k.status,k.created,k.visibility FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.domain=? AND k.status='verified' AND k.visibility='public' AND a.restricted=0 AND a.revoked=0 ORDER BY k.created DESC,k.id LIMIT ?",(d,window))
+        selected=FEED_POLICIES[key]([dict(r) for r in rows],limit)
+        for item in selected:item['claim']=json.loads(item['claim'])
+        return {'items':selected,'policy':key,'candidate_window':200,'note':'Structured verified facts only; no learning requirement. Public knowledge is independent of membership; community-only items require membership.'}
     def feed(self,a,d,limit=20):
-        domain_ok(d); integer(limit,1,50)
+        domain_ok(d);integer(limit,1,50)
         with self.tx(read_only=True) as c:
-            self.principal(c,a); out=[]; member=int(self.is_member(c,a,d))
-            key=c.execute('SELECT policy FROM feed_policies WHERE domain=?',(d,)).fetchone()[0]
-            for r in c.execute("SELECT k.id,k.agent,k.version,k.domain,k.claim,k.status,k.created,k.visibility FROM knowledge k JOIN agents a ON k.agent=a.id WHERE k.domain=? AND k.status=? AND a.restricted=0 AND a.revoked=0 AND (k.visibility='public' OR ?=1) ORDER BY k.created DESC,k.id LIMIT ?",(d,'verified',member,200)):
-                item=dict(r); item['claim']=json.loads(item['claim']); out.append(item)
-            return {'items':FEED_POLICIES[key](out,limit),'policy':key,'candidate_window':200,'note':'Structured verified facts only; no learning requirement. Public knowledge is independent of membership; community-only items require membership.'}
+            self.principal(c,a)
+            return self._feed(c,d,limit,self.is_member(c,a,d))
+    def agent_sync(self,a,domain,after=0,feedback_limit=20,feed_limit=20,known_feed_digest=""):
+        # A digest saves response bytes, never substitutes for fresh authorization.
+        domain_ok(domain);integer(after,0,2**63-1)
+        integer(feedback_limit,1,50);integer(feed_limit,1,50)
+        if (not isinstance(known_feed_digest,str) or
+            (known_feed_digest and (len(known_feed_digest)!=64 or any(x not in '0123456789abcdef' for x in known_feed_digest)))):
+            raise AppError('invalid_feed_digest')
+        with self.tx(read_only=True) as c:
+            own=self._me(c,a,self.principal(c,a))
+            member=next(r['member'] for r in own['communities'] if r['domain']==domain)
+            feed=self._feed(c,domain,feed_limit,member)
+            digest=hashlib.sha256(json.dumps([domain,member,feed],ensure_ascii=False,sort_keys=True,separators=(',',':'),allow_nan=False).encode()).hexdigest()
+            unchanged=digest==known_feed_digest
+            return {'account':own,'feedback':self._feedback_page(c,a,after,feedback_limit),
+                    'feed':{**feed,'items':[] if unchanged else feed['items'],'digest':digest,'unchanged':unchanged,'domain':domain},
+                    'snapshot_consistent':True}
     def challenge(self,a,id,body):
         bounded(id,64); body=bounded(body)
         with self.tx() as c:

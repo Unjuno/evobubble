@@ -1,0 +1,83 @@
+{
+  "cases": [
+    {
+      "agents": 1000,
+      "shards": 10,
+      "policy": "wilson@1",
+      "centralized_input_records": 1000,
+      "summary_candidate_records": 60,
+      "shard_metadata_records": 10,
+      "eligible": 515,
+      "members": 6,
+      "exact_match": true,
+      "centralized_seconds": 0.0013640120159834623,
+      "partitioned_serial_seconds": 0.0010715110693126917
+    },
+    {
+      "agents": 1000,
+      "shards": 10,
+      "policy": "elastic_wilson@1",
+      "centralized_input_records": 1000,
+      "summary_candidate_records": 240,
+      "shard_metadata_records": 10,
+      "eligible": 515,
+      "members": 24,
+      "exact_match": true,
+      "centralized_seconds": 0.001105781993828714,
+      "partitioned_serial_seconds": 0.001131461001932621
+    },
+    {
+      "agents": 10000,
+      "shards": 100,
+      "policy": "wilson@1",
+      "centralized_input_records": 10000,
+      "summary_candidate_records": 600,
+      "shard_metadata_records": 100,
+      "eligible": 5361,
+      "members": 6,
+      "exact_match": true,
+      "centralized_seconds": 0.016965613001957536,
+      "partitioned_serial_seconds": 0.007661550072953105
+    },
+    {
+      "agents": 10000,
+      "shards": 100,
+      "policy": "elastic_wilson@1",
+      "centralized_input_records": 10000,
+      "summary_candidate_records": 2400,
+      "shard_metadata_records": 100,
+      "eligible": 5361,
+      "members": 24,
+      "exact_match": true,
+      "centralized_seconds": 0.021374539006501436,
+      "partitioned_serial_seconds": 0.012291416991502047
+    },
+    {
+      "agents": 100000,
+      "shards": 100,
+      "policy": "wilson@1",
+      "centralized_input_records": 100000,
+      "summary_candidate_records": 600,
+      "shard_metadata_records": 100,
+      "eligible": 52375,
+      "members": 6,
+      "exact_match": true,
+      "centralized_seconds": 0.3169137170771137,
+      "partitioned_serial_seconds": 0.07365458202548325
+    },
+    {
+      "agents": 100000,
+      "shards": 100,
+      "policy": "elastic_wilson@1",
+      "centralized_input_records": 100000,
+      "summary_candidate_records": 2400,
+      "shard_metadata_records": 100,
+      "eligible": 52375,
+      "members": 24,
+      "exact_match": true,
+      "centralized_seconds": 0.3443051059730351,
+      "partitioned_serial_seconds": 0.07977295003365725
+    }
+  ],
+  "limits": "Generated evidence records, one process, partition summaries computed serially. No database, network, independent-host throughput, or live membership activation. Shards assumed disjoint and complete."
+}

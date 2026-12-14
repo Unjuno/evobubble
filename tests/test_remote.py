@@ -96,7 +96,7 @@ class RemoteTests(SocketFixture):
                             tools=(await a.list_tools()).tools
                             self.assertTrue(all(t.description for t in tools))
                             names={t.name for t in tools}
-                            self.assertEqual(len(names),17)
+                            self.assertEqual(len(names),20)
                             self.assertNotIn('register',names)
                             for _ in range(8):
                                 task=await call(a,'tasks_get',{'domain':'arithmetic'})
@@ -163,4 +163,35 @@ class RemoteTests(SocketFixture):
         async def run():
             self.assertEqual(await asyncio.gather(*(visit(a) for a in accounts)),
                              [a['agent_id'] for a in accounts])
+        asyncio.run(run())
+
+    def test_sdk_swarm_batch_and_sync(self):
+        import httpx2
+        from mcp import Client
+        from mcp.client.streamable_http import streamable_http_client
+        accounts=[self.a,self.b]+[self.core.register(f'fixture{i}','v1') for i in range(6)]
+        async def visit(account):
+            async with httpx2.AsyncClient(headers={'Authorization':'Bearer '+account['token']},trust_env=False,timeout=15) as http:
+                async with Client(streamable_http_client(self.url,http_client=http),cache=None,read_timeout_seconds=15) as client:
+                    async def call(name,args):
+                        r=await client.call_tool(name,args)
+                        self.assertFalse(r.is_error,str(r))
+                        return r.structured_content
+                    issued=await call('tasks_get_batch',{'domains':['arithmetic','algebra','optimization']})
+                    tasks=issued['items']
+                    args={'tasks':[t['id'] for t in tasks],'answers':[solve(tasks[0]),solve(tasks[1]),None]}
+                    first=await call('tasks_complete_batch',args)
+                    replay=await call('tasks_complete_batch',args)
+                    self.assertEqual([r['assessment_status'] for r in first['items']],['correct','correct','abstained'])
+                    self.assertTrue(all(x['replayed'] for x in replay['items']))
+                    state=await call('agent_sync',{'domain':'arithmetic'})
+                    self.assertEqual(state['account']['id'],account['agent_id'])
+                    self.assertEqual(len(state['feedback']['items']),3)
+                    again=await call('agent_sync',{'domain':'arithmetic','after':state['feedback']['next_after'],
+                        'known_feed_digest':state['feed']['digest']})
+                    self.assertTrue(again['feed']['unchanged'])
+                    self.assertEqual(again['feedback']['items'],[])
+                    return len(state['feedback']['items'])
+        async def run():
+            self.assertEqual(sum(await asyncio.gather(*(visit(a) for a in accounts))),24)
         asyncio.run(run())

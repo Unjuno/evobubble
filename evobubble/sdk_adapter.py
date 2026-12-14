@@ -56,6 +56,13 @@ def build_sdk_server(core, token=None, *, auth=None, token_verifier=None):
     def tasks_submit(task:StrictStr,answer:StrictInt) -> dict[str, Any]: return invoke('tasks_submit',task=task,answer=answer)
     @server.tool(description=descriptions['tasks_abstain'])
     def tasks_abstain(task:StrictStr) -> dict[str, Any]: return invoke('tasks_abstain',task=task)
+    @server.tool(description=descriptions['tasks_get_batch'])
+    def tasks_get_batch(domains:list[D]) -> dict[str, Any]: return invoke('tasks_get_batch',domains=domains)
+    @server.tool(description=descriptions['tasks_complete_batch'])
+    def tasks_complete_batch(tasks:list[StrictStr],answers:list[StrictInt | None]) -> dict[str, Any]: return invoke('tasks_complete_batch',tasks=tasks,answers=answers)
+    @server.tool(description=descriptions['agent_sync'], annotations=read)
+    def agent_sync(domain:D,after:StrictInt=0,feedback_limit:StrictInt=20,feed_limit:StrictInt=20,known_feed_digest:StrictStr='') -> dict[str, Any]:
+        return invoke('agent_sync',domain=domain,after=after,feedback_limit=feedback_limit,feed_limit=feed_limit,known_feed_digest=known_feed_digest)
     @server.tool(description=descriptions['feedback_get'], annotations=read)
     def feedback_get(after:StrictInt=0,limit:StrictInt=20) -> dict[str, Any]: return invoke('feedback_get',after=after,limit=limit)
     @server.tool(description=descriptions['feedback_ack'])

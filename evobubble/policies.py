@@ -116,15 +116,18 @@ def recent_feed(rows, limit):
     return list(rows[:limit])
 
 def diverse_feed(rows, limit):
-    # Each pass takes at most one item per author, preserving recency within a pass.
-    result=[]; remaining=list(rows)
-    while remaining and len(result)<limit:
-        seen=set(); rest=[]
-        for r in remaining:
-            if len(result)>=limit: break
-            if r['agent'] in seen: rest.append(r)
-            else: seen.add(r['agent']);result.append(r)
-        remaining=rest
+    # Stable round-robin by occurrence number within author. Each row visited
+    # once, preserving exactly the order of the old repeated-pass policy.
+    counts={};rounds=[]
+    for row in rows:
+        author=row['agent'];rank=counts.get(author,0);counts[author]=rank+1
+        if rank>=limit:continue
+        if rank==len(rounds):rounds.append([])
+        rounds[rank].append(row)
+    result=[]
+    for bucket in rounds:
+        result.extend(bucket[:limit-len(result)])
+        if len(result)==limit:break
     return result
 
 FEED_POLICIES={'recent@1':recent_feed,'diverse_source@1':diverse_feed}

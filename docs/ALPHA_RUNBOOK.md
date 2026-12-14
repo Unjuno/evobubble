@@ -1,6 +1,6 @@
 # EvoBubble research alpha — operating boundary
 
-Version 0.5.0-rc.8. 17 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
+Version 0.5.0-rc.9. 20 MCP tools; no GUI or server-side model training. Three structured mathematical domains, account-private feedback, replaceable selection/feed policies, operator-reviewed sanctions. Not a general-purpose verifier or proof of LLM improvement.
 
 ## Trusted loopback pilot
 
@@ -70,3 +70,7 @@ The candidate uses the original seven-day fixed Wilson admission gate and six-se
 ## RC.8 optional prepared evidence
 
 See REVIEW_RC8.md for the operator-only preparation command, write-pause requirement, explicit verification, startup opt-in and restart procedure. Raw history remains authoritative; derived data may be discarded and rebuilt. Prepare during maintenance, not on every request. An unprepared writer may leave stale derived data, which revisions prevent from being treated as current. Keep all writers on a compatible release; never replace an open database.
+
+## RC.9 bounded swarm operations
+
+Use the new tasks_get_batch, tasks_complete_batch and agent_sync tools for ordinary multi-domain cycles. Read REVIEW_RC9.md for atomic batch receipts and feed replacement semantics. A repeated identical batch completion returns the recorded submission snapshot; do not treat it as present membership. The CLI --tool-concurrency option (before the subcommand) controls local admitted calls; default eight, max 32 and max two per bound account. A busy result is a transient condition; clients should pace with bounded retries, not loop indefinitely. The gate is not global ingress control and does not increase the 256 active-account ceiling.
