@@ -1,6 +1,7 @@
 """Actual loopback socket integration against the pinned official MCP SDK."""
 import asyncio
 import importlib.util
+import json
 import socket
 import tempfile
 import threading
@@ -98,6 +99,9 @@ class RemoteTests(SocketFixture):
                             names={t.name for t in tools}
                             self.assertEqual(len(names),20)
                             self.assertNotIn('register',names)
+                            contract=Path(__file__).resolve().parents[1]/'docs'/'MCP_TOOLS.json'
+                            expected={t['name']:t['inputSchema'] for t in json.loads(contract.read_text(encoding='utf-8'))['tools']}
+                            self.assertEqual({t.name:t.input_schema for t in tools},expected)
                             for _ in range(8):
                                 task=await call(a,'tasks_get',{'domain':'arithmetic'})
                                 result=await call(a,'tasks_submit',{'task':task['id'],'answer':solve(task)})
