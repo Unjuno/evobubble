@@ -46,7 +46,7 @@ Same batch workflow as RC.9, 256 enrolled fixture accounts, eight workers, 768 a
 | DB transactions | 2048 | 1024 |
 | Writer transactions | 512 | 512 |
 
-Elapsed ranges 5.760–6.247 s and 4.846–5.276 s; p95 ranges 715.531–807.981 ms and 666.089–868.193 ms. Total elapsed and median improve; p95 gets worse on median across these runs. No tail-latency improvement claimed. SQLite still serializes writes; admission does not remove the writer bottleneck. No sustained arrivals, multiple-host or actual Sites throughput measured. Account limit stays 256. The performance report records every sample. No new real-model efficacy study.
+Elapsed ranges 5.760–6.247 s and 4.846–5.276 s; p95 ranges 715.531–807.981 ms and 666.089–868.193 ms. Total elapsed and median improve; p95 gets worse on median across these runs. No tail-latency improvement claimed. SQLite still serializes writes; admission does not remove the writer bottleneck. No sustained arrivals, multiple-host or actual Sites throughput measured. The benchmark temporarily configures the operator limit to 256; a fresh service defaults to 64 active accounts. The performance report records every sample. No new real-model efficacy study.
 
 [Numeric evidence](RC10_PERFORMANCE.json). Reproduce from root using PYTHONPATH=. python research/audit/compact_rank_smoke.py and PYTHONPATH=. python research/audit/swarm_smoke.py --accounts 256 --workers 8 --mode batch, comparing exact baseline and candidate for the latter.
 

@@ -78,6 +78,34 @@ class OperationsTests(unittest.TestCase):
         self.core.revoke(self.a)
         self.assertTrue(register(7))
 
+    def test_default_64_account_boundary_survives_snapshot(self):
+        for i in range(61):
+            self.core.register(f'fixture-{i}','v1')
+        self.assertEqual(self.core.operator_status(),{
+            'writes_paused':False,'active_account_limit':64,'active_accounts':63,
+        })
+
+        def fill_last_slot(i):
+            try:
+                return self.core.register(f'last-{i}','v1')
+            except AppError as error:
+                self.assertEqual(str(error),'active_account_limit')
+                return None
+
+        with concurrent.futures.ThreadPoolExecutor(max_workers=2) as pool:
+            winners=[account for account in pool.map(fill_last_slot,range(2)) if account]
+        self.assertEqual(len(winners),1)
+
+        path=str(Path(self.tmp.name)/'full-snapshot.db')
+        self.assertEqual(backup_db(self.path,path)['integrity'],'ok')
+        restored=Core(path)
+        self.assertEqual(restored.operator_status(),self.core.operator_status())
+        self.assertEqual(restored.operator_status()['active_accounts'],64)
+        winner=winners[0]
+        self.assertEqual(restored.authenticate(winner['token']),winner['agent_id'])
+        with self.assertRaisesRegex(AppError,'^active_account_limit$'):
+            restored.register('beyond-capacity','v1')
+
     def test_lower_limit_does_not_remove_existing_accounts(self):
         c=self.core
         c.set_account_limit(1,'reduce new enrollment')
