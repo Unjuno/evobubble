@@ -8,7 +8,7 @@ MVP_REQUIRE_CANDIDATE=1. MVP_CANDIDATE optionally selects a local candidate.
 from concurrent.futures import ThreadPoolExecutor
 from contextlib import contextmanager, closing
 from hashlib import sha256
-import http.client
+import http.client as http_client
 from itertools import count
 import json
 import os
@@ -133,13 +133,16 @@ def server(folder, path, candidate, entry, flags):
             proc.wait(8)
             raise
         assert proc.returncode == 0, "local fixture did not shut down"
-        summary = json.loads(proc.stdout.readline())
+        try:
+            summary = json.loads(proc.stdout.readline())
+        finally:
+            proc.stdout.close()
         assert summary["protectedSqlStatements"] == 0, "MVP touched an old EvoBubble table"
         assert summary["enrollWithAuthorization"] == 0
 
 
 def post_http(port, path, data, ticket=None, method="POST", fixture_owner=False):
-    http = http.client.HTTPConnection("127.0.0.1", port, timeout=8)
+    http = http_client.HTTPConnection("127.0.0.1", port, timeout=8)
     headers = {"Content-Type":"application/json","Accept":"application/json, text/event-stream"}
     if fixture_owner:
         headers["oai-authenticated-user-id"] = "synthetic-owner"
