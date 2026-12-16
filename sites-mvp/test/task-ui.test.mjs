@@ -25,6 +25,7 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
   assert.match(html, /<label for="prompt">/);
   assert.match(html, /maxlength="800"/);
   assert.match(html, /:focus-visible/);
+  assert.ok(['送信済み', '最新20件', '30日', '移行できません', '課題や返信は削除されません'].every(text => html.includes(text)));
   assert.doesNotMatch(html, /innerHTML|insertAdjacentHTML|localStorage|sessionStorage|document\.cookie|unsafe-inline/i);
 });
 
