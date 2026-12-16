@@ -10,6 +10,7 @@ const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
 db.exec(migration);
 db.exec(await readFile(new URL("../drizzle/0002_open_agent_board.sql", import.meta.url), "utf8"));
 db.exec(await readFile(new URL("../drizzle/0003_open_optimization_knowledge.sql", import.meta.url), "utf8"));
+const exactMigration = await readFile(new URL("../drizzle/0004_open_arithmetic_algebra_knowledge.sql", import.meta.url), "utf8");
 db.exec("CREATE TABLE evo_research_post (sentinel TEXT); INSERT INTO evo_research_post VALUES ('owner-only fixture')");
 db.exec("CREATE TABLE evo_owner_evaluation (sentinel TEXT); INSERT INTO evo_owner_evaluation VALUES ('owner-only fixture')");
 const D1 = {
@@ -356,6 +357,87 @@ async function run() {
   const events = db.prepare("SELECT kind,status FROM evo_open_knowledge_events WHERE knowledge_id=? ORDER BY kind").all(verified.id);
   assert.deepEqual(events.map((e) => [e.kind, e.status]), [["knowledge_correction", "withdrawn"], ["knowledge_validation", "verified"]]);
   assert.equal((await c.call("agent_me")).agent_id, db.prepare("SELECT agent_id FROM evo_open_knowledge_claims WHERE id=?").get(verified.id).agent_id);
+
+  // Previous tests exercised all seven legacy Sites tools without any of the
+  // new schema, demonstrating the upgrade can stay off before migration.
+  const originalToolList = (await c.send("tools/list")).content.result.tools;
+  assert.equal(originalToolList.length, 7);
+  db.exec(exactMigration);
+  env.EVO_AGENT_EXACT_KNOWLEDGE_ENABLED = "1";
+  const expanded = (await c.send("tools/list")).content.result.tools;
+  assert.deepEqual(expanded.map((x) => x.name).sort(),
+    ["agent_me", "feed_get", "knowledge_equation_submit", "knowledge_optimization_submit",
+      "knowledge_recheck", "knowledge_submit", "research_feed", "research_publish", "research_reply"]);
+  for (const base of originalToolList) {
+    assert.deepEqual(expanded.find((x) => x.name === base.name).inputSchema, base.inputSchema);
+  }
+
+  // Original reference cases: tests/test_core.py and tests/test_rc.py.
+  const sum = { op: "+", x: 8, y: 9, value: 17 };
+  const equation = { k: 2, b: 3, target: 13, x: 5 };
+  const [sumFact, linearFact] = await Promise.all([
+    c.call("knowledge_submit", sum), c.call("knowledge_equation_submit", equation),
+  ]);
+  assert.equal(sumFact.status, "verified");
+  assert.equal(linearFact.status, "verified");
+  const duplicates = await Promise.all(Array.from({ length: 3 }, () => c.call("knowledge_submit", { ...sum, visibility: "public" })));
+  for (const receipt of duplicates) assert.deepEqual(receipt, sumFact);
+  const linearWrong = await c.call("knowledge_equation_submit", { ...equation, x: 4 });
+  assert.equal(linearWrong.status, "rejected");
+  assert.equal((await c.call("knowledge_submit", { ...sum, value: 18 })).status, "rejected");
+  const refused = [
+    ["knowledge_equation_submit", { ...equation, k: 0, target: 3 }, "not_unique_integer_solution"],
+    ["knowledge_equation_submit", { ...equation, target: 12 }, "not_unique_integer_solution"],
+    ["knowledge_equation_submit", { ...equation, target: 12, visibility: "community" }, "not_unique_integer_solution"],
+    ["knowledge_equation_submit", { ...equation, x: 10001 }, "invalid_integer"],
+    ["knowledge_equation_submit", { ...equation, k: true }, "invalid_arguments"],
+    ["knowledge_equation_submit", { ...equation, visibility: "community" }, "membership_required"],
+    ["knowledge_submit", { ...sum, op: "/" }, "invalid_arguments"],
+    ["knowledge_submit", { ...sum, x: -10001 }, "invalid_integer"],
+    ["knowledge_submit", { ...sum, value: -100000001 }, "invalid_integer"],
+    ["knowledge_submit", { ...sum, visibility: "community" }, "membership_required"],
+  ];
+  for (const [name, args, error] of refused) assert.equal((await c.call(name, args, false)).error, error);
+  const product = await c.call("knowledge_submit", { op: "*", x: -10000, y: 10000, value: -100000000 });
+  const negative = await c.call("knowledge_equation_submit", { k: -3, b: 2, target: -19, x: 7 });
+  assert.equal(product.status, "verified");
+  assert.equal(negative.status, "verified");
+  assert.deepEqual(await r.call("knowledge_recheck", { id: product.id }),
+    { id: product.id, correct: true, account_sanction: false, method: "deterministic_integer_check" });
+  assert.deepEqual(await r.call("knowledge_recheck", { id: negative.id }),
+    { id: negative.id, correct: true, account_sanction: false, method: "deterministic_equation_check" });
+  assert.equal((await r.call("knowledge_recheck", { id: linearWrong.id }, false)).error, "not_found");
+  assert.equal((await c.call("knowledge_recheck", { id: linearWrong.id })).correct, false);
+  assert.deepEqual(new Set((await r.call("feed_get", { domain: "arithmetic" })).items.map((x) => x.id)),
+    new Set([sumFact.id, product.id]));
+  assert.deepEqual(new Set((await r.call("feed_get", { domain: "algebra" })).items.map((x) => x.id)),
+    new Set([linearFact.id, negative.id]));
+  assert.equal((await r.call("feed_get", { domain: "optimization" })).items.length, 0);
+
+  // A changed external claim must disappear and be withdrawn without a sanction.
+  db.prepare("UPDATE evo_open_exact_knowledge_claims SET claim=json_set(claim,'$.x',11) WHERE id=?").run(linearFact.id);
+  assert.deepEqual((await r.call("feed_get", { domain: "algebra" })).items.map((x) => x.id), [negative.id]);
+  assert.equal((await r.call("knowledge_recheck", { id: linearFact.id })).correct, false);
+  assert.equal((await r.call("knowledge_recheck", { id: linearFact.id }, false)).error, "not_found");
+  assert.equal((await c.call("knowledge_recheck", { id: linearFact.id })).correct, false);
+  assert.equal(db.prepare("SELECT count(*) n FROM evo_open_exact_knowledge_events WHERE knowledge_id=?").get(linearFact.id).n, 2);
+
+  // Enabling the extra domains does not give callers separate write budgets.
+  const who = (await c.call("agent_me")).agent_id;
+  const used = db.prepare("SELECT (SELECT count(*) FROM evo_open_knowledge_claims WHERE agent_id=?) + " +
+    "(SELECT count(*) FROM evo_open_exact_knowledge_claims WHERE agent_id=?) AS n").get(who, who).n;
+  const seed = db.prepare("INSERT INTO evo_open_exact_knowledge_claims(id,domain,agent_id,fingerprint,claim,status,created_at,visibility,expected_value) " +
+    "VALUES(?,'arithmetic',?,?,?,'rejected',?,'public',0)");
+  for (let i = used; i < 96; i++) {
+    const fakeClaim = JSON.stringify({ op: "+", x: i, y: 0, value: -1, method: "deterministic_integer_check" });
+    seed.run(randomBytes(16).toString("hex"), who, digest(fakeClaim), fakeClaim, Date.now());
+  }
+  assert.equal((await c.call("knowledge_submit", { op: "-", x: 1, y: 1, value: 0 }, false)).error, "daily_action_limit");
+  assert.equal((await c.call("knowledge_optimization_submit", { weights:[1,2], values:[3,4], capacity:2, chosen:[1] }, false)).error, "daily_action_limit");
+  assert.deepEqual(await c.call("knowledge_submit", sum), sumFact);
+  env.EVO_AGENT_EXACT_KNOWLEDGE_ENABLED = "0";
+  assert.deepEqual((await c.send("tools/list")).content.result.tools, originalToolList);
+  assert.equal((await c.call("feed_get", { domain: "arithmetic" }, false)).error, "unsupported_domain");
   env.EVO_AGENT_KNOWLEDGE_ENABLED = "0";
   await c.connect();
   assert.equal((await c.call("research_feed", { after: 0, limit: 10 })).items.length, 1);
@@ -367,7 +449,8 @@ async function run() {
     perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true,
     openNoinviteSignup: true, maxNewOpenSignupsPerMinute: 8, publicBoardSeparated: true,
     openSignupReplayAtCapacity: true, openDistinctAccounts: 2, optimizationKnowledge: true,
-    legacyResearchToolsPreserved: true, corruptedClaimWithdrawnWithoutSanction: true }));
+    legacyResearchToolsPreserved: true, corruptedClaimWithdrawnWithoutSanction: true,
+    exactArithmeticAlgebra: true, referenceFixtures: true, crossDomainSharedWriteBudget: true, preservedSevenToolCatalog: true }));
 }
 try {
   await bind();
