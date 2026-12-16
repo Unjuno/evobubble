@@ -93,7 +93,8 @@ test('retrying a dropped response reuses the same payload; read replies as text 
   assert.equal(get('prompt').value,task.prompt);
   await submit();
   assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms','/api/tasks','/api/tasks','/api/tasks/' + task.id]);
-  assert.ok(requests.every(r => r.credentials === 'same-origin'));
+  assert.ok(requests.every(r => r.credentials === 'same-origin' && r.mode === 'same-origin'
+    && r.referrerPolicy === 'same-origin' && r.redirect === 'error'));
   const {request_id,...payload} = JSON.parse(requests[1].body);
   assert.match(request_id,/^[a-zA-Z0-9_-]{8,64}$/);
   assert.deepEqual(payload,{swarm_id:'a'.repeat(32),revision:1,prompt:task.prompt});
