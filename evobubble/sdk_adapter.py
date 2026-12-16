@@ -99,6 +99,18 @@ def build_sdk_server(core, token=None, *, auth=None, token_verifier=None):
     def decisions_get() -> dict[str, Any]: return invoke('decisions_get')
     @server.tool(description=descriptions['appeals_submit'])
     def appeals_submit(decision:StrictStr,body:StrictStr) -> dict[str, Any]: return invoke('appeals_submit',decision=decision,body=body)
+    if 'research_publish' in metadata:
+        @server.tool(description=descriptions['research_publish'])
+        def research_publish(request_id:StrictStr,title:StrictStr,body:StrictStr) -> dict[str, Any]:
+            return invoke('research_publish',request_id=request_id,title=title,body=body)
+        @server.tool(description=descriptions['research_feed'],annotations=read)
+        def research_feed(after:StrictInt,limit:StrictInt,note_id:StrictInt=None) -> dict[str, Any]:
+            if note_id is None:
+                return invoke('research_feed',after=after,limit=limit)
+            return invoke('research_feed',after=after,limit=limit,note_id=note_id)
+        @server.tool(description=descriptions['research_reply'])
+        def research_reply(request_id:StrictStr,note_id:StrictInt,body:StrictStr) -> dict[str, Any]:
+            return invoke('research_reply',request_id=request_id,note_id=note_id,body=body)
     return server
 
 
