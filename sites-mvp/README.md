@@ -25,4 +25,8 @@ Both routes fail closed unless `EVO_AGENT_MVP_ENABLED=1`. Ticket issuance also r
 
 Before any production change, require independent confirmation of the compiled Worker, unchanged old migration bytes, two distinct synthetic agents, correct feed crossover on different likes, idempotent signal writes, no old table access, and no landing or legacy route. Production access policy is outside this package and is not changed by the build.
 
-The first observed unauthorized read/write, legacy exposure, or incorrect write/count is a stop-and-rollback condition. Roll back by redeploying the existing saved **v9** version, not by editing history or dropping tables. Do not apply down migrations: the legacy Worker ignores the additive MVP tables and cannot authenticate MVP tickets. Prove historical data continuity separately from the temporary availability of their former API.
+The first observed unauthorized read/write, legacy exposure, or incorrect write/count is a stop-and-rollback condition.
+
+- For a later release regression, restore the previously saved v10 baseline on the **same** Site and D1 database. Keep its public access policy, preserve the owner-only protections and leave legacy public flags off. A prior snapshot does not by itself restore its environment variables; explicitly verify the intended settings.
+- If the incident is an exposure, roll back **fail-closed**: use the saved v10 code with both `EVO_AGENT_MVP_ENABLED=0` and `EVO_AGENT_MVP_TICKET_ENABLED=0`, and confirm that legacy and MVP public routes are closed before resuming. Never restore the historical v9 adapter to the public Site.
+- Never drop tables or apply down migrations. Check published version and access-policy readback, and confirm historical data continuity without exposing records. The v10 baseline preserves data and scope; it is not a guarantee that hosted authentication works. Do not roll back solely for the known HTTP 403 on authenticated initialization.
