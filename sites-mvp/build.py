@@ -13,11 +13,14 @@ MODS = {
  "post-feed.mjs": ("MVP_POST_FEED_TOOLS","prepareMvpPostFeed","finishMvpPostFeed"),
  "signals.mjs": ("SIGNAL_TOOLS","SIGNAL_NAMES","parseSignal","signalStatements","signalResult"),
  "rank.mjs": ("rankFeed",),
+ "reply-write.mjs": ("REPLY_CREATE_TOOL","prepareReplyCreate","finishReplyCreate"),
+ "reply-read.mjs": ("REPLY_LIST_TOOL","prepareReplyList","finishReplyList"),
 }
 MIGRATIONS = {
  "0000_mvp_ticket_auth.sql": "0005_mvp_ticket_auth.sql",
  "0001_mvp_posts.sql": "0006_mvp_posts.sql",
  "0002_mvp_signals.sql": "0007_mvp_signals.sql",
+ "0003_mvp_replies.sql": "0008_mvp_replies.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
 baseline=importlib.util.module_from_spec(SPEC)
