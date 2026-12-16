@@ -70,8 +70,8 @@ test("two server-issued tickets map to distinct authorised principals; plaintext
   assert.notEqual(a.research_author,b.research_author);
   const [ma,mb]=await Promise.all([principal(a.ticket),principal(b.ticket)]);
   assert.equal(ma.status,200); assert.equal(mb.status,200);
-  assert.deepEqual(ma.who,{agent_id:a.agent_id,research_author:a.research_author,expires_at:a.expires_at});
-  assert.deepEqual(mb.who,{agent_id:b.agent_id,research_author:b.research_author,expires_at:b.expires_at});
+  assert.deepEqual({...ma.who},{agent_id:a.agent_id,research_author:a.research_author,expires_at:a.expires_at});
+  assert.deepEqual({...mb.who},{agent_id:b.agent_id,research_author:b.research_author,expires_at:b.expires_at});
   assert.equal(await D1.prepare(mvpAllowedCte+"SELECT * FROM allowed").bind(ma.digest,Date.now(),mb.permit).first(),null);
   const rows=db.prepare("SELECT * FROM evo_mvp_agents").all();
   assert.equal(rows.length,2);
