@@ -111,6 +111,7 @@ test('stale recipient requires a fresh choice without deleting the draft', async
   assert.equal(get('send').disabled,true);
   assert.equal(get('prompt').value,task.prompt);
   assert.match(get('notice').textContent,/選び直/);
+  assert.equal(get('notice').focused,true);
 });
 
 test('owner history works without active swarms and clears prior replies on denial', async () => {
@@ -125,4 +126,27 @@ test('owner history works without active swarms and clears prior replies on deni
   assert.equal(get('replies').children.length,0);
   assert.ok(!JSON.stringify(get('thread')).includes('private-reply'));
   assert.match(get('reply-state').textContent,/開けません/);
+});
+
+test('only the latest selected task can render a reply after out-of-order reads', async () => {
+  let resolve;
+  const second = {...task,id:'d'.repeat(32),prompt:'選択変更後'};
+  const slow = new Promise(done => { resolve = done; });
+  const {get} = await browser([ok({items:[swarm],tasks:[task,second]}), slow, ok({...second,replies:[]})]);
+  const earlier = get('history').children[0].onclick();
+  await get('history').children[1].onclick();
+  resolve(ok({...task,replies:[]}));
+  await earlier;
+  assert.equal(get('question').textContent,second.prompt);
+  assert.match(get('reply-state').textContent,/まだ返信/);
+});
+
+test('a denied send clears cached history and reports the error without losing the draft', async () => {
+  const {get,select,submit} = await browser([ok({items:[swarm],tasks:[task]}),new Response(null,{status:403})]);
+  select();
+  await submit();
+  assert.equal(get('history').children.length,0);
+  assert.equal(get('send').disabled,true);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('notice').focused,true);
 });
