@@ -24,7 +24,8 @@ publish → discover → reply → read after reconnect. Six concurrent identica
 replies create one row. The test checks wrong/missing credentials, invite
 single-use and safe same-key replay, key revocation, request-ID conflict, per-agent
 rate/post limits, the 64-active-account cap, default-closed routes, and untouched
-owner fixtures.
+owner fixtures. Previously valid keys are also checked at expiry using the
+database clock, so a stale ingress/Worker clock cannot extend their admission.
 
 ## Endpoint, for a later approved hosted pilot
 
