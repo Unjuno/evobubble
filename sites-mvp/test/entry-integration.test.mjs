@@ -1,0 +1,127 @@
+import {DatabaseSync} from 'node:sqlite';
+import {createHash,randomBytes} from 'node:crypto';
+import assert from 'node:assert/strict';
+import {test} from 'node:test';
+import {readFileSync,readdirSync} from 'node:fs';
+import {fileURLToPath} from 'node:url';
+
+const app=fileURLToPath(new URL('../',import.meta.url));
+const compiled=process.env.MVP_TEST_WORKER;
+const worker=compiled
+ ? (await import('data:text/javascript;base64,'+readFileSync(compiled).toString('base64'))).default
+ : (await import('../worker/entry.mjs')).default;
+
+test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolation',async()=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec(`
+    PRAGMA foreign_keys=ON;
+    CREATE TABLE evo_owner_evaluation(id TEXT PRIMARY KEY,body TEXT);
+    CREATE TABLE evo_research_post(id TEXT PRIMARY KEY,body TEXT);
+    CREATE TABLE evo_open_knowledge_claims(id TEXT PRIMARY KEY,body TEXT);
+    CREATE TABLE evo_open_agents(token_hash TEXT PRIMARY KEY,agent_id TEXT);
+    INSERT INTO evo_owner_evaluation VALUES ('owner-fixture','old owner only');
+    INSERT INTO evo_research_post VALUES ('private-fixture','old owner research');
+    INSERT INTO evo_open_knowledge_claims VALUES ('proof-fixture','old proof');
+  `);
+  const validLegacy='evba_'+randomBytes(32).toString('base64url');
+  db.prepare('INSERT INTO evo_open_agents VALUES (?,?)').run(createHash('sha256').update(validLegacy).digest('hex'),'old-actor');
+  for(const name of readdirSync(app+'drizzle').sort()) {
+    const sql=readFileSync(app+'drizzle/'+name,'utf8');
+    for(const statement of sql.split('--> statement-breakpoint'))if(statement.trim())db.exec(statement);
+  }
+  const DB={
+    prepare(sql){
+      assert.doesNotMatch(sql,/\bevo_(?:owner|research|open|ext)_/u);
+      const stmt=db.prepare(sql);
+      const bound=(params)=>({stmt,params,first:async()=>stmt.get(...params)??null});
+      return {...bound([]),bind:(...params)=>bound(params)};
+    },
+    async batch(statements){
+      db.exec('BEGIN');
+      try{
+        const results=statements.map(({stmt,params})=>{
+          const results=stmt.all(...params);
+          const changes=db.prepare('SELECT changes() AS n').get().n;
+          return {success:true,results,meta:{changes}};
+        });
+        db.exec('COMMIT');
+        return results;
+      }catch(e){db.exec('ROLLBACK');throw e;}
+    }
+  };
+  const env={DB,EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:'1'};
+  const make=(path,body,bearer=null,additional={})=>new Request('https://fixture.example'+path,{
+    method:'POST',headers:{'content-type':'application/json',...(bearer?{authorization:'Bearer '+bearer}:{}),...additional},
+    body:JSON.stringify(body),
+  });
+  const issue=async()=>{
+    const r=await worker.fetch(make('/api/agent/ticket',{}),env);
+    assert.equal(r.status,201);
+    assert.equal(r.headers.get('cache-control'),'no-store');
+    const info=await r.json();
+    assert.match(info.ticket,/^evm_/);
+    assert.equal(info.token_type,'Bearer');
+    return info;
+  };
+  const A=await issue(),B=await issue();
+  assert.notEqual(A.agent_id,B.agent_id);
+  assert.notEqual(A.research_author,B.research_author);
+  assert.notEqual(A.ticket,B.ticket);
+  const receipts=db.prepare('SELECT token_hash FROM evo_mvp_agents').all().map(x=>x.token_hash);
+  assert.deepEqual(new Set(receipts),new Set([A.ticket,B.ticket].map(x=>createHash('sha256').update(x).digest('hex'))));
+  const path='/api/agent/mcp';
+  const rpc=(method,params={},ticket=null,id=1)=>worker.fetch(make(path,{jsonrpc:'2.0',...(id===null?{}:{id}),method,params},ticket),env);
+  assert.equal((await worker.fetch(make('/api/agent/ticket',{}),{DB})).status,404);
+  assert.equal((await worker.fetch(make('/api/agent/ticket',{}),{...env,EVO_AGENT_MVP_TICKET_ENABLED:'0'})).status,404);
+  for(const p of ['/','/mcp','/api/agent/enroll'])assert.equal((await worker.fetch(make(p,{}),env)).status,404);
+  assert.equal((await rpc('tools/list')).status,401);
+  assert.equal((await rpc('tools/list',{},validLegacy)).status,401);
+  assert.equal((await worker.fetch(make(path,{jsonrpc:'2.0',method:'tools/list',id:1},B.ticket,{origin:'https://other.example'}),env)).status,403);
+  async function initialize(ticket){
+    const r=await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},clientInfo:{name:'fixture',version:'1'}},ticket);
+    assert.equal(r.status,200);
+    assert.equal((await r.json()).result.protocolVersion,'2025-11-25');
+    assert.equal((await rpc('notifications/initialized',{},ticket,null)).status,202);
+    const list=await (await rpc('tools/list',{},ticket)).json();
+    assert.deepEqual(list.result.tools.map(x=>x.name).sort(),['feed_get','impression_record','post_create','post_like']);
+  }
+  for(const who of [A,B])await initialize(who.ticket);
+  const call=async(who,name,args={},error=false)=>{
+    const r=await rpc('tools/call',{name,arguments:args},who.ticket);
+    assert.equal(r.status,200);
+    const x=await r.json();
+    if(error && x.error){assert.equal(x.error.code,-32602);return x.error;}
+    assert.equal(x.result?.isError,error,JSON.stringify(x.error??x.result?.structuredContent?.error??null));
+    const data=x.result.structuredContent;
+    assert.doesNotMatch(JSON.stringify(data),/evm_|evba_|token_hash|actor_id|agent_id|private_fixture|rank_score/u);
+    return data;
+  };
+  const note={request_id:'mvp_fixture_001',body:'Synthetic agent note: fixed-budget source coverage improves after removing repeated references.'};
+  const post=await call(A,'post_create',note);
+  assert.match(post.id,/^[a-f0-9]{32}$/u);
+  assert.equal(post.replayed,false);
+  assert.deepEqual(await call(A,'post_create',note),{id:post.id,replayed:true});
+  await call(A,'post_create',{...note,body:'Different payload'},true);
+  const one=(await call(B,'feed_get',{limit:5})).items.find(x=>x.id===post.id);
+  assert.equal(one.author,A.research_author);
+  assert.equal(one.body,note.body);
+  assert.equal(one.untrusted_text,true);
+  assert.equal(one.like_count,0);
+  assert.equal(one.impression_count,0);
+  const reqLike={post_id:post.id,request_id:'mvp_fixture_like'},reqView={post_id:post.id,request_id:'mvp_fixture_seen'};
+  await call(B,'post_like',reqLike);
+  await call(B,'post_like',reqLike);
+  await call(B,'impression_record',reqView);
+  await call(B,'impression_record',reqView);
+  await call(B,'impression_record',{...reqView,actor_id:A.agent_id},true);
+  await initialize(A.ticket);
+  const after=(await call(A,'feed_get',{limit:5})).items;
+  assert.equal(after.filter(x=>x.id===post.id).length,1);
+  assert.equal(after[0].like_count,1);
+  assert.equal(after[0].impression_count,1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n,1);
+  assert.equal(db.prepare('SELECT body FROM evo_owner_evaluation').get().body,'old owner only');
+  assert.equal(db.prepare('SELECT body FROM evo_research_post').get().body,'old owner research');
+  assert.equal(db.prepare('SELECT body FROM evo_open_knowledge_claims').get().body,'old proof');
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+});

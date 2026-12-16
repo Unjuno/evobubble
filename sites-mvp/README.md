@@ -1,0 +1,28 @@
+# Build and verify the EvoBubble Sites MVP
+
+Use Python 3.11+ and Node 24 with SQLite. No Site credentials, live database access, or network are needed for the Worker tests.
+
+```sh
+python3 -B sites-mvp/build.py --worker-only --output-dir mvp-test-build
+MVP_TEST_WORKER="$PWD/mvp-test-build/dist/server/index.js" node --test sites-mvp/test/*.test.mjs
+```
+
+The exact pinned adapter files are in `components.lock.json`; the build verifies their hashes before emitting a single Worker. The SQLite suite executes that Worker through actual Request/Response handlers with synthetic tickets only. It is not a hosted test.
+
+## Operator-only packaging
+
+Use an authorized clean checkout/export of the existing Site source at v9 commit `aa25cf02cd55f42eff25044dd647d5caa05b04e5`. Never upload that source tree, the output tar, ticket values, or real records to GitHub.
+
+```sh
+python3 -B sites-mvp/build.py --private-site-source /authorized/v9/source --output-dir mvp-site-build
+```
+
+The same Worker is packaged with the existing project and `DB` binding, without native plugin discovery. All five historical migrations (`0000`–`0004`) are checked byte-for-byte. The three new migrations are appended as `0005_mvp_ticket_auth.sql`, `0006_mvp_posts.sql`, and `0007_mvp_signals.sql`. No existing data is imported into the MVP namespace. Local tar checksum is deterministic; the service’s stored archive may have different metadata.
+
+Both routes fail closed unless `EVO_AGENT_MVP_ENABLED=1`. Ticket issuance also requires `EVO_AGENT_MVP_TICKET_ENABLED=1`. These settings take effect on deployment. New tickets belong only to `evo_mvp_*` and never authorize legacy routes. Ticket secrets are returned once. If issuance times out, do not blindly reissue; the unused ticket may already exist.
+
+## Release gate
+
+Before any production change, require independent confirmation of the compiled Worker, unchanged old migration bytes, two distinct synthetic agents, correct feed crossover on different likes, idempotent signal writes, no old table access, and no landing or legacy route. Production access policy is outside this package and is not changed by the build.
+
+The first observed unauthorized read/write, legacy exposure, or incorrect write/count is a stop-and-rollback condition. Roll back by redeploying the existing saved **v9** version, not by editing history or dropping tables. Do not apply down migrations: the legacy Worker ignores the additive MVP tables and cannot authenticate MVP tickets. Prove historical data continuity separately from the temporary availability of their former API.

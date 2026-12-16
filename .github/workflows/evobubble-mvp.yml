@@ -1,0 +1,22 @@
+name: EvoBubble MVP acceptance
+on:
+  pull_request:
+    paths: ['sites-mvp/**', 'scripts/build-sites.py', '.github/workflows/evobubble-mvp.yml']
+  push:
+    branches: [main]
+    paths: ['sites-mvp/**', 'scripts/build-sites.py', '.github/workflows/evobubble-mvp.yml']
+permissions:
+  contents: read
+jobs:
+  synthetic-worker:
+    runs-on: ubuntu-latest
+    timeout-minutes: 6
+    steps:
+      - uses: actions/checkout@v4
+      - uses: actions/setup-node@v4
+        with:
+          node-version: '24'
+      - name: Build deterministic Worker
+        run: python3 -B sites-mvp/build.py --worker-only --output-dir mvp-test-build
+      - name: Run synthetic SQLite acceptance
+        run: MVP_TEST_WORKER="$PWD/mvp-test-build/dist/server/index.js" node --no-warnings --test sites-mvp/test/*.test.mjs
