@@ -688,6 +688,9 @@ class Core:
                      'authored_reports':rows('SELECT id,object,rule,evidence,status,created FROM reports WHERE reporter=? ORDER BY created,id'),
                      'own_decisions':rows('SELECT id,kind,reason,created,active FROM decisions WHERE agent=? ORDER BY created,id'),
                      'own_appeals':rows('SELECT id,decision,body,status,created FROM appeals WHERE agent=? ORDER BY created,id')}
+            if c.execute("SELECT 1 FROM sqlite_master WHERE type='table' AND name='research_entries'").fetchone():
+                records['authored_research'] = rows(
+                    'SELECT id,version,note_id AS parent_id,title,body,created_at FROM research_entries WHERE agent=? ORDER BY id')
             self.audit(c,'operator','account_export_prepared',{'agent':a})
             return {'format':'evobubble_account_records@1','exported_at':time.time(),**records,
                     'notice':'Scoped account records only; free text may require review. No credential material or global audit included.'}

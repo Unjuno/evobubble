@@ -31,13 +31,20 @@ def main(argv=None):
     r=sub.add_parser('set-write-pause');r.add_argument('state',choices=['paused','active']);r.add_argument('reason')
     r=sub.add_parser('set-account-limit');r.add_argument('limit',type=int);r.add_argument('reason')
     r=sub.add_parser('inspect');r.add_argument('kind',choices=['reports','appeals','challenges','pending-challenges','audit'])
+    for name in ('serve','serve-sdk','serve-http','serve-oauth-http'):
+        sub.choices[name].add_argument('--research',action='store_true',
+            help='Add the three unverified participant research tools to the standard twenty')
     args=p.parse_args(argv); os.umask(0o077)
     try:
         if args.cmd in ('backup','check-db'):
             from .storage import backup_db,verify_db
             result=backup_db(args.db,args.destination) if args.cmd=='backup' else verify_db(args.path)
             print(json.dumps(result,ensure_ascii=False,indent=2));return
-        core=Core(args.db,tool_concurrency=args.tool_concurrency,shared_admission_dir=args.shared_admission_dir)
+        engine=Core
+        if getattr(args,'research',False):
+            from .research_exchange import ResearchCore
+            engine=ResearchCore
+        core=engine(args.db,tool_concurrency=args.tool_concurrency,shared_admission_dir=args.shared_admission_dir)
         if args.cmd=='serve':
             from .mcp_stdio import serve
             token=os.environ.get('EVOBUBBLE_TOKEN','');a=core.authenticate(token);serve(core,a,token);return

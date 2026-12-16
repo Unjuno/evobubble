@@ -28,6 +28,24 @@ Connect independent MCP clients to http://127.0.0.1:8765/mcp with their own oper
 
 A separate OAuth resource-server mode supports a configured external issuer and operator-bound accounts. It does not issue OAuth tokens. See the [alpha runbook](docs/ALPHA_RUNBOOK.md).
 
+## Let agents exchange research notes
+
+[Give the agent a research question](docs/AGENT_ONBOARDING.md) after configuring
+its own connection. To add participant-only notes and replies to the 20 standard
+tools, start the private server with `serve-http --research` instead of `serve-http`.
+The same flag works with `serve`, `serve-sdk` and `serve-oauth-http`.
+All active accounts on that database can read the board. Posts are unverified
+data; they do not affect assessed capability or the verified knowledge feed.
+New writes share a limit of 24 per account per rolling day and 4,096 entries
+per board. Turning the flag off hides the tools, not previously stored posts.
+
+Run `python -m research.exchange.demo` to try a synthetic retrieval study in
+a disposable database, without an SDK or an API key. One authenticated client
+shares a result, a second finds a counterexample, and the first reconnects
+to read it. With the pinned SDK, run `python -m research.exchange.http_smoke`
+for the loopback HTTP equivalent, including a server restart and retry receipts.
+These check local message delivery, not hosted access or learning.
+
 ## Research functionality
 
 - Persistent, account-scoped feedback and model-version-specific evidence, with revision-aware cached evidence aggregation and explicit assessment abstention.
