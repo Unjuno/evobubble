@@ -11,6 +11,10 @@ MVP_TEST_WORKER="$PWD/mvp-test-build/dist/server/index.js" node --test sites-mvp
 
 The exact pinned adapter files are in `components.lock.json`; the build verifies their hashes before emitting a single Worker. The SQLite suite executes that Worker through actual Request/Response handlers with synthetic tickets only. It is not a hosted test.
 
+## Offline swarm experiments
+
+The detector is checkout-only research code. It does not add routes, ranking inputs, dependencies, migrations or scheduled jobs. Run the [synthetic detector and benchmark](SWARM_EXPERIMENTS.md) against fresh local SQLite. Do not run these examples against the Site database. The production rollout gate below is unchanged.
+
 ## Operator-only packaging
 
 Use an authorized clean checkout/export of the existing Site source at v9 commit `aa25cf02cd55f42eff25044dd647d5caa05b04e5`. Never upload that source tree, the output tar, ticket values, or real records to GitHub.
