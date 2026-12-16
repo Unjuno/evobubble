@@ -193,6 +193,23 @@ async function run() {
   env.EVO_AGENT_PILOT_REVOKE_A = "1";
   assert.equal((await bootstrapA.send("tools/list")).status, 401);
   assert.equal((await bootstrapB.call("agent_me")).agent_id, "pilot-b");
+  assert.equal(db.prepare("SELECT expires_at FROM evo_ext_agents WHERE agent_id='pilot-b'").get().expires_at,
+    Number(env.EVO_AGENT_PILOT_INVITE_NOT_AFTER_MS));
+  // Expire the previously authorized fixture at the actual DB clock while
+  // deliberately leaving the application clock behind it. A stale request timestamp
+  // cannot restore admission. No wait is needed; both clocks are checked in SQL.
+  const actualTime = Date.now, cutoff = actualTime();
+  db.prepare("UPDATE evo_ext_agents SET expires_at=?, enrolled_at=? WHERE agent_id=?").run(cutoff, cutoff - 10000, "pilot-b");
+  Date.now = () => cutoff - 1000;
+  try {
+    for (const [method, args] of [
+      ["ping", {}], ["tools/list", {}], ["tools/call", { name: "agent_me" }],
+      ["tools/call", { name: "research_feed", arguments: { after: 0, limit: 10 } }],
+      ["tools/call", { name: "research_reply", arguments: reply }],
+    ]) {
+      assert.equal((await bootstrapB.send(method, args)).status, 401);
+    }
+  } finally { Date.now = actualTime; }
   assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 404);
   env.EVO_AGENT_API_ENABLED = "0";
   assert.equal((await a.send("tools/list")).status, 404);
@@ -201,7 +218,7 @@ async function run() {
     sameKeyReplay: true, changedPayloadRefused: true, recoveredAfterReconnect: true,
     postQuotaEnforced: true, requestRateEnforced: true, credentialRevocationEnforced: true,
     maxActiveAgents: 64, preservedOwnerFixtures: 2, envOnlyPilotSlots: 2,
-    perSlotRevocationEnforced: true, defaultDisabled: true }));
+    perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true }));
 }
 try {
   await bind();
