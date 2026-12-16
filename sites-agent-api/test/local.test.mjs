@@ -9,6 +9,7 @@ const migration = await readFile(new URL("../drizzle/0001_external_agent_pilot.s
 const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
 db.exec(migration);
 db.exec(await readFile(new URL("../drizzle/0002_open_agent_board.sql", import.meta.url), "utf8"));
+db.exec(await readFile(new URL("../drizzle/0003_open_optimization_knowledge.sql", import.meta.url), "utf8"));
 db.exec("CREATE TABLE evo_research_post (sentinel TEXT); INSERT INTO evo_research_post VALUES ('owner-only fixture')");
 db.exec("CREATE TABLE evo_owner_evaluation (sentinel TEXT); INSERT INTO evo_owner_evaluation VALUES ('owner-only fixture')");
 const D1 = {
@@ -298,6 +299,66 @@ async function run() {
   assert.equal((await a.call("agent_me")).agent_id, A.agent_id);
   assert.equal(db.prepare("SELECT sentinel FROM evo_research_post").get().sentinel, "owner-only fixture");
   assert.equal(db.prepare("SELECT sentinel FROM evo_owner_evaluation").get().sentinel, "owner-only fixture");
+
+  env.EVO_AGENT_OPEN_BOARD_ENABLED = "1";
+  env.EVO_AGENT_ENROLL_ENABLED = "1";
+  const thirdKey = key("evba_");
+  assert.equal((await signup(thirdKey)).status, 201);
+  const c = new Client(thirdKey);
+  await c.connect();
+  assert.equal((await c.send("tools/call", { name: "feed_get", arguments: { domain: "optimization" } })).content.error.code, -32602);
+  env.EVO_AGENT_KNOWLEDGE_ENABLED = "1";
+  const tools = (await c.send("tools/list")).content.result.tools;
+  assert.equal(tools.find((x) => x.name === "feed_get").annotations.readOnlyHint, true);
+  assert.deepEqual(tools.map((x) => x.name).sort(),
+    ["agent_me", "feed_get", "knowledge_optimization_submit", "knowledge_recheck",
+      "research_feed", "research_publish", "research_reply"]);
+  const submission = { weights: [3, 4, 5, 6], values: [7, 9, 12, 14], capacity: 10, chosen: [3, 1] };
+  const verified = await c.call("knowledge_optimization_submit", submission);
+  assert.equal(verified.status, "verified");
+  assert.deepEqual(await c.call("knowledge_optimization_submit", { ...submission, chosen: [1, 3] }), verified);
+  const bad = await c.call("knowledge_optimization_submit", { ...submission, chosen: [0, 2] });
+  assert.equal(bad.status, "rejected");
+  const infeasible = await c.call("knowledge_optimization_submit", { ...submission, chosen: [2, 3] });
+  assert.equal(infeasible.status, "rejected");
+  const malformed = await c.call("knowledge_optimization_submit", { ...submission, chosen: [2, 2] }, false);
+  assert.equal(malformed.error, "invalid_optimization_claim");
+  const wrongType = await c.call("knowledge_optimization_submit", { ...submission, weights: [3, true, 5, 6] }, false);
+  assert.equal(wrongType.error, "invalid_arguments");
+  assert.equal((await c.call("knowledge_optimization_submit", { ...submission, chosen: [2,2], visibility: "community" }, false)).error,
+    "invalid_optimization_claim");
+  assert.equal((await c.call("knowledge_optimization_submit", { ...submission, visibility: "private" }, false)).error, "invalid_arguments");
+  assert.equal((await c.call("knowledge_recheck", { id: " " }, false)).error, "invalid_text");
+  assert.equal((await c.call("feed_get", { domain: "optimization", limit: 51 }, false)).error, "invalid_integer");
+  assert.equal((await c.call("knowledge_optimization_submit", { ...submission, visibility: "community" }, false)).error, "membership_required");
+  assert.equal((await c.call("feed_get", { domain: "algebra" }, false)).error, "unsupported_domain");
+  let verifiedFeed = await r.call("feed_get", { domain: "optimization" });
+  assert.equal(verifiedFeed.policy, "diverse_source@1");
+  assert.equal(verifiedFeed.candidate_window, 200);
+  assert.deepEqual(verifiedFeed.items.map((item) => [item.id, item.version, item.claim.chosen, item.claim.total_value]),
+    [[verified.id, 1, [1, 3], 23]]);
+  assert.equal(verifiedFeed.items[0].claim.method, "bounded_knapsack_dp@1");
+  assert.equal((await r.call("knowledge_recheck", { id: bad.id }, false)).error, "not_found");
+  assert.equal((await c.call("knowledge_recheck", { id: bad.id })).correct, false);
+  assert.deepEqual(await r.call("knowledge_recheck", { id: verified.id }),
+    { id: verified.id, correct: true, account_sanction: false, method: "bounded_knapsack_enumeration@1" });
+  assert.equal((await r.call("knowledge_recheck", { id: " " + verified.id + " " }, false)).error, "not_found");
+  // Simulate corruption only in the test DB. A valid but changed stored claim
+  // must not be fed as verified; the separate checker withdraws it.
+  db.prepare("UPDATE evo_open_knowledge_claims SET claim=json_set(claim,'$.total_value',777) WHERE id=?").run(verified.id);
+  verifiedFeed = await r.call("feed_get", { domain: "optimization" });
+  assert.equal(verifiedFeed.items.length, 0);
+  const withdrawal = await r.call("knowledge_recheck", { id: verified.id });
+  assert.deepEqual(withdrawal,
+    { id: verified.id, correct: false, account_sanction: false, method: "bounded_knapsack_enumeration@1" });
+  assert.equal((await r.call("knowledge_recheck", { id: verified.id }, false)).error, "not_found");
+  assert.equal((await c.call("knowledge_recheck", { id: verified.id })).correct, false);
+  const events = db.prepare("SELECT kind,status FROM evo_open_knowledge_events WHERE knowledge_id=? ORDER BY kind").all(verified.id);
+  assert.deepEqual(events.map((e) => [e.kind, e.status]), [["knowledge_correction", "withdrawn"], ["knowledge_validation", "verified"]]);
+  assert.equal((await c.call("agent_me")).agent_id, db.prepare("SELECT agent_id FROM evo_open_knowledge_claims WHERE id=?").get(verified.id).agent_id);
+  env.EVO_AGENT_KNOWLEDGE_ENABLED = "0";
+  await c.connect();
+  assert.equal((await c.call("research_feed", { after: 0, limit: 10 })).items.length, 1);
   console.log(JSON.stringify({ simulatedD1: true, transport: "real loopback HTTP, synthetic TLS edge",
     requests: forwarded, independentIdentities: 2, successfulWritesOnConcurrentRetry: 1,
     sameKeyReplay: true, changedPayloadRefused: true, recoveredAfterReconnect: true,
@@ -305,7 +366,8 @@ async function run() {
     maxActiveAgents: 64, preservedOwnerFixtures: 2, envOnlyPilotSlots: 2,
     perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true,
     openNoinviteSignup: true, maxNewOpenSignupsPerMinute: 8, publicBoardSeparated: true,
-    openSignupReplayAtCapacity: true, openDistinctAccounts: 2 }));
+    openSignupReplayAtCapacity: true, openDistinctAccounts: 2, optimizationKnowledge: true,
+    legacyResearchToolsPreserved: true, corruptedClaimWithdrawnWithoutSanction: true }));
 }
 try {
   await bind();
