@@ -92,7 +92,11 @@ function credential(request, pattern) {
   return m && pattern.test(m[1]) ? m[1] : null;
 }
 
-const live = "a.token_hash = ? AND a.revoked_at IS NULL AND a.expires_at > ? AND a.agent_id NOT IN (?, ?)";
+// SQLite's UTC clock closes the gap between receipt of the HTTP request and
+// authorization of the operation, including delayed upload/body or DB queue.
+const dbNow = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+const fresh = "max(?, " + dbNow + ")";
+const live = "a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>" + fresh + " AND a.agent_id NOT IN (?, ?)";
 const revokedSlots = (env) => [env.EVO_AGENT_PILOT_REVOKE_A === "1" ? "pilot-a" : "",
   env.EVO_AGENT_PILOT_REVOKE_B === "1" ? "pilot-b" : ""];
 const getAgent = (db, creds) => db.prepare(
@@ -113,7 +117,7 @@ function pilotSlot(env, inviteHash, now) {
   return id && !revokedSlots(env).includes(id) ? { id, expiry } : null;
 }
 
-async function enroll(request, env, invite, now) {
+async function enroll(request, env, invite) {
   if (env.EVO_AGENT_ENROLL_ENABLED !== "1") return deny(404, "not_found");
   if (!["two_synthetic_slots", "operator_preseeded"].includes(env.EVO_AGENT_ENROLL_MODE)) {
     return deny(404, "not_found");
@@ -123,6 +127,7 @@ async function enroll(request, env, invite, now) {
     return deny(400, "invalid_agent_key");
   }
   const [inviteHash, tokenHash] = await Promise.all([hash(invite), hash(args.agent_key)]);
+  const now = Date.now();
   const bootstrap = env.EVO_AGENT_ENROLL_MODE === "two_synthetic_slots";
   const slot = bootstrap ? pilotSlot(env, inviteHash, now) : null;
   if (bootstrap && !slot) return unauthorized();
@@ -131,15 +136,15 @@ async function enroll(request, env, invite, now) {
   const add = env.DB.prepare(
     "INSERT INTO evo_ext_agents(agent_id, research_author, invite_hash, token_hash, enrolled_at, expires_at) " +
     "SELECT i.agent_id, ?, i.invite_hash, ?, ?, ? FROM evo_ext_invites i " +
-    "WHERE i.invite_hash = ? AND i.revoked_at IS NULL AND i.expires_at > ? AND i.agent_id NOT IN (?, ?) " +
-    "AND (SELECT count(*) FROM evo_ext_agents WHERE revoked_at IS NULL AND expires_at > ?) < ? " +
+    ("WHERE i.invite_hash=? AND i.revoked_at IS NULL AND i.expires_at>" + fresh + " AND i.agent_id NOT IN (?, ?) ") +
+    ("AND (SELECT count(*) FROM evo_ext_agents WHERE revoked_at IS NULL AND expires_at>" + fresh + ") < ? ") +
     "ON CONFLICT DO NOTHING RETURNING agent_id, research_author, expires_at"
   ).bind(author, tokenHash, now, expires, inviteHash, now, ...revoked, now, ACCOUNT_LIMIT);
   let added;
   if (slot) {
     const results = await env.DB.batch([
-      env.DB.prepare("INSERT INTO evo_ext_invites(invite_hash, agent_id, expires_at) VALUES(?, ?, ?) " +
-        "ON CONFLICT DO NOTHING").bind(inviteHash, slot.id, slot.expiry), add,
+      env.DB.prepare("INSERT INTO evo_ext_invites(invite_hash, agent_id, expires_at) " +
+        "SELECT ?, ?, ? WHERE ?>"+dbNow+" ON CONFLICT DO NOTHING").bind(inviteHash, slot.id, slot.expiry, slot.expiry), add,
     ]);
     if (!results.every((r) => r.success)) return deny(503, "temporarily_unavailable");
     added = results[1].results[0];
@@ -151,7 +156,7 @@ async function enroll(request, env, invite, now) {
   const prior = await env.DB.prepare(
     "SELECT a.agent_id, a.research_author, a.expires_at FROM evo_ext_agents a " +
     "JOIN evo_ext_invites i ON i.invite_hash = a.invite_hash WHERE " + live +
-    " AND i.invite_hash = ? AND i.revoked_at IS NULL AND i.expires_at > ?"
+    " AND i.invite_hash=? AND i.revoked_at IS NULL AND i.expires_at>" + fresh
   ).bind(tokenHash, now, ...revoked, inviteHash, now).first();
   return prior ? http(200, prior) : unauthorized();
 }
@@ -248,9 +253,10 @@ function respondOperation(id, op, results) {
     replayed: results.at(-2).meta.changes === 0 });
 }
 
-async function mcp(request, env, token, now) {
-  const db = env.DB, creds = [await hash(token), now, ...revokedSlots(env)];
-  const msg = await readJson(request);
+async function mcp(request, env, token) {
+  const db = env.DB;
+  const [tokenHash, msg] = await Promise.all([hash(token), readJson(request)]);
+  const now = Date.now(), creds = [tokenHash, now, ...revokedSlots(env)];
   const permit = crypto.randomUUID();
   const validMsg = keys(msg, ["jsonrpc", "method"], ["id", "params"]) &&
     msg.jsonrpc === "2.0" && typeof msg.method === "string" &&
@@ -260,13 +266,15 @@ async function mcp(request, env, token, now) {
   const op = validMsg && own(msg, "id") && msg.method === "tools/call" && !badVersion
     ? await parseTool(msg, now) : null;
   const args = [...creds, permit];
-  const results = await db.batch([charge(db, creds, now, permit), ...(op ? statements(db, args, op) : [])]);
+  const results = await db.batch([charge(db, creds, now, permit), ...(op ? statements(db, args, op) : []),
+    db.prepare(allowed + "SELECT 1 AS admitted FROM allowed").bind(...args)]);
   if (!results.every((r) => r.success)) return deny(503, "temporarily_unavailable");
   if (!results[0].results.length) {
     return (await getAgent(db, creds))
       ? deny(429, "rate_limit", { "retry-after": String(60 - Math.floor(now / 1000) % 60) })
       : unauthorized();
   }
+  if (!results.pop().results.length) return unauthorized();
   if (!validMsg) return rpcError(null, -32600, "Invalid request", 400);
   if (badVersion) return rpcError(msg.id ?? null, -32600, "Unsupported MCP version", 400);
   if (!own(msg, "id")) {
@@ -305,9 +313,8 @@ export default {
     const token = credential(request, url.pathname === ENROLL ? INVITE : KEY);
     if (!token) return unauthorized();
     if (!env.DB) return deny(503, "temporarily_unavailable");
-    const now = Date.now();
     try {
-      return url.pathname === ENROLL ? await enroll(request, env, token, now) : await mcp(request, env, token, now);
+      return url.pathname === ENROLL ? await enroll(request, env, token) : await mcp(request, env, token);
     } catch (e) {
       // Do not reflect exception text, credentials, inputs, or internal schema.
       return e instanceof RequestFailure ? deny(e.status, e.message) : deny(503, "temporarily_unavailable");
