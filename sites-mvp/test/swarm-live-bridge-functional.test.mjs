@@ -132,6 +132,8 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     assert.equal(directory.data.items.length,1);
     const group=directory.data.items[0];
     assert.equal(group.member_count,2);
+    const automatic=swarmId=>db.prepare('SELECT automatic AS n FROM evo_mvp_swarms WHERE swarm_id=?').get(swarmId).n;
+    assert.equal(automatic(group.swarm_id),1);
     assert.deepEqual({...state()},observed);
     const payload={swarm_id:group.swarm_id,revision:group.revision,prompt:'isolated functional test',request_id:'functional_task'};
     const saved=await request('/api/tasks',{headers:{origin,cookie},body:payload});
@@ -139,7 +141,10 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     const replied=await success(a,'task_reply',{task_id:saved.data.id,body:'private functional test',request_id:'functional_task_reply'});
     assert.ok(replied.id);
     assert.deepEqual({...state()},observed);
-    db.prepare('UPDATE evo_mvp_swarms SET updated_at=?').run(now-8*W);
+    env.EVO_AGENT_MVP_SWARMS_ENABLED='0';
+    const stillFresh=await request('/api/tasks/swarms',{headers:{cookie}});
+    assert.equal(stillFresh.data.items[0].swarm_id,group.swarm_id);
+    db.prepare('UPDATE evo_mvp_swarms SET updated_at=? WHERE swarm_id=?').run(now-8*W,group.swarm_id);
     const idle=await request('/api/tasks/swarms',{headers:{cookie}});
     assert.equal(idle.status,200);
     assert.equal(idle.data.items.length,0);
@@ -149,6 +154,22 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     assert.equal(stale.data.error,'stale_swarm');
     const retained=await request('/api/tasks/'+saved.data.id,{headers:{cookie}});
     assert.equal(retained.data.replies[0].body,'private functional test');
+    await issue(); // distinct manual roster overlaps the observed dyad by two members
+    const manual='a'.repeat(32);
+    db.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active) VALUES (?,1,?,?,1)')
+      .run(manual,'Synthetic manual registry',now-9*W);
+    db.prepare('INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id) SELECT ?,1,agent_id FROM evo_mvp_agents')
+      .run(manual);
+    assert.equal(automatic(manual),0);
+    const manualList=await request('/api/tasks/swarms',{headers:{cookie}});
+    assert.deepEqual(manualList.data.items.map(s=>s.swarm_id),[manual]);
+    const manualTask=await request('/api/tasks',{headers:{origin,cookie},body:{...payload,swarm_id:manual,request_id:'functional_manual'}});
+    assert.equal(manualTask.status,201);
+    env.EVO_AGENT_MVP_SWARMS_ENABLED='1';
+    const enabledManual=await request('/api/tasks/swarms',{headers:{cookie}});
+    assert.deepEqual(enabledManual.data.items.map(s=>s.swarm_id),[manual]);
+    const roster=swarmId=>({...db.prepare('SELECT * FROM evo_mvp_swarms WHERE swarm_id=?').get(swarmId)});
+    const manualBefore=roster(manual);
     assert.deepEqual({...state()},observed);
     failObserver=true;
     const r5=await success(b,'reply_create',{parent_post_id:pa.id,request_id:'functional_reply_5',body:'still published when observer fails'});
@@ -175,9 +196,11 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     await work;
     assert.equal(state().consumed_seq,6);
     const refreshed=await request('/api/tasks/swarms',{headers:{cookie}});
-    assert.equal(refreshed.data.items.length,1);
-    assert.equal(refreshed.data.items[0].swarm_id,group.swarm_id);
-    assert.equal(refreshed.data.items[0].revision,group.revision);
+    assert.equal(refreshed.data.items.length,2);
+    const stable=refreshed.data.items.find(s=>s.swarm_id===group.swarm_id);
+    assert.equal(stable.revision,group.revision);
+    assert.deepEqual(roster(manual),manualBefore);
+    assert.equal(automatic(group.swarm_id),1);
     // Both no-context and synchronously rejected waitUntil have bounded fallback.
     for(const [i,ctx] of [[7,undefined],[8,{waitUntil(){throw new Error('synthetic host denied background');}}],
       [9,{get waitUntil(){throw new Error('synthetic accessor failure');}}],[10,{waitUntil:false}]]) {
@@ -198,6 +221,22 @@ test('ordinary reply creates detected group; private/task/search traffic never t
       while(state().consumed_seq<i && Date.now()<deadline) await new Promise(r=>setTimeout(r,10));
       assert.equal(state().consumed_seq,i);
     }
+    const exactManual='b'.repeat(32);
+    db.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active) VALUES (?,1,?,?,1)')
+      .run(exactManual,'Synthetic manual duplicate',now-9*W);
+    db.prepare(`INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id)
+      SELECT ?,1,agent_id FROM evo_mvp_swarm_members WHERE swarm_id=? AND revision=?`)
+      .run(exactManual,group.swarm_id,group.revision);
+    const exactBefore=roster(exactManual);
+    db.prepare('UPDATE evo_mvp_swarms SET active=0 WHERE swarm_id=?').run(group.swarm_id);
+    db.prepare('UPDATE evo_mvp_swarm_ticks SET attempted_at=0').run();
+    await success(b,'reply_create',{parent_post_id:pa.id,request_id:'functional_reply_11',body:'no duplicate for curated members'});
+    assert.equal(state().consumed_seq,11);
+    assert.equal(scalar('SELECT count(*) AS n FROM evo_mvp_swarms WHERE active=1 AND automatic=1'),0);
+    assert.deepEqual(roster(exactManual),exactBefore);
+    assert.deepEqual(roster(manual),manualBefore);
+    const curated=await request('/api/tasks/swarms',{headers:{cookie}});
+    assert.deepEqual(curated.data.items.map(x=>x.swarm_id).sort(),[manual,exactManual].sort());
     assert.equal(scalar('SELECT count(*) AS n FROM evo_mvp_task_replies'),1);
     assert.equal(scalar('SELECT count(*) AS n FROM evo_mvp_posts'),2);
   } finally {db.close();}
