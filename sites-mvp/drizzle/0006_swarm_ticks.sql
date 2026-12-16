@@ -1,4 +1,4 @@
--- A bounded ordinary-reply observation index and private writer fence. No app data is seeded.
+-- Schema only: an index and private writer fence; the Worker initializes the row.
 CREATE INDEX evo_mvp_replies_detection_time ON evo_mvp_replies(created_at,seq);
 --> statement-breakpoint
 CREATE TABLE evo_mvp_swarm_ticks (
@@ -9,5 +9,3 @@ CREATE TABLE evo_mvp_swarm_ticks (
  observed_at INTEGER NOT NULL DEFAULT 0,
  consumed_seq INTEGER NOT NULL DEFAULT 0
 );
---> statement-breakpoint
-INSERT INTO evo_mvp_swarm_ticks(singleton) VALUES (1);

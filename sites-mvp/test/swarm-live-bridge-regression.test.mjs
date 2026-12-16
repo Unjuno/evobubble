@@ -62,11 +62,11 @@ async function setup(t, enabled = true) {
     },
   });
   const source=readFileSync(workerPath,'utf8');
-  async function load(hooks={}) {
+  async function load(hooks={}, handlerEnabled=enabled) {
     const uri='data:text/javascript;base64,'+Buffer.from(source+'\n// isolate '+(++isolate)).toString('base64');
     const worker=(await import(uri)).default;
     const env={DB:fake(hooks),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:'1',
-      EVO_AGENT_MVP_SWARMS_ENABLED:enabled?'1':'0'};
+      EVO_AGENT_MVP_SWARMS_ENABLED:handlerEnabled?'1':'0'};
     return async(path,data,headers={})=>{
       const h=new Headers(headers);
       if (data!==undefined) h.set('content-type','application/json');
@@ -246,18 +246,23 @@ test('an ordinary reply arriving after capture remains pending for the next comp
   }});
   const consumed=()=>b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks WHERE singleton=1').get().consumed_seq;
   const high=()=>b.sql.prepare('SELECT max(seq) AS hi FROM evo_mvp_replies').get().hi;
+  const checkpoints=()=>b.sql.prepare('SELECT count(*) AS n FROM evo_mvp_swarm_ticks').get().n;
+  assert.equal(checkpoints(),0,'initial capture begins with an empty checkpoint table');
   const resultA=b.emit('capture_before_extra',isolateA);
   try {
     const began=await Promise.race([paused.promise.then(()=>true),resultA.then(()=>false)]);
     assert.equal(began,true);
     assert.equal(consumed(),0);
     assert.equal(high(),4);
-    assert.equal((await b.emit('reply_while_leased')).replayed,false);
+    const late=await b.emit('reply_while_leased');
+    assert.equal(late.replayed,false);
+    assert.equal(checkpoints(),1);
     assert.equal(high(),5);
     assert.equal(consumed(),0,'second isolate must not acquire a live lease');
     proceed.resolve();
     assert.equal((await resultA).replayed,false);
     assert.equal(consumed(),4,'committing a snapshot must not consume a later reply');
+    assert.equal(checkpoints(),1);
     assert.equal(high(),5);
     const [original]=b.groups();
     assert.equal(original.active,1);
@@ -319,4 +324,103 @@ test('revoking a would-be roster member after capture rejects the whole pending 
     assert.deepEqual(b.groups(),[]);
     assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
   } finally {proceed.resolve();await inFlight;}
+});
+
+test('schema-only upgrade preserves prior application rows and leaves no checkpoint',()=>{
+  const sql = new DatabaseSync(':memory:', {enableForeignKeyConstraints:true});
+  try {
+    for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&p<'0006_swarm_ticks.sql').sort()) {
+      sql.exec(readFileSync(new URL(name,root),'utf8'));
+    }
+    const actor='agent-'+crypto.randomUUID(),other='agent-'+crypto.randomUUID();
+    const add=sql.prepare('INSERT INTO evo_mvp_agents VALUES(?,?,?,1,999999,NULL)');
+    add.run(actor,'participant-1111111111111111','1'.repeat(64));
+    add.run(other,'participant-2222222222222222','2'.repeat(64));
+    sql.prepare('INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?)')
+      .run('a'.repeat(32),actor,'fixture_old_post','Existing synthetic post',2);
+    sql.prepare('INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?,?)')
+      .run('b'.repeat(32),'a'.repeat(32),other,'fixture_old_reply','Existing synthetic reply',3);
+    const before = () => ({
+      changes:sql.prepare('SELECT total_changes() AS n').get().n,
+      data:sql.prepare('SELECT id,parent_post_id,agent_id,created_at FROM evo_mvp_replies').all(),
+    });
+    const prior=before();
+    sql.exec(readFileSync(new URL('0006_swarm_ticks.sql',root),'utf8'));
+    assert.deepEqual(sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all(),[]);
+    assert.deepEqual(before(),prior,'migration must change schema only, not application data');
+    assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+  } finally { sql.close(); }
+});
+
+test('blank checkpoint remains blank for reads, disabled writes, rejected auth and ordinary replay',needsBuild,async t=>{
+  const b=await setup(t);
+  const state=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all();
+  assert.deepEqual(state(),[],'fresh schema and unrelated setup posts must not seed a checkpoint');
+  const off=await b.load({},false);
+  const original=await b.emit('valid_while_flag_off',off);
+  assert.equal(original.replayed,false);
+  assert.equal(b.count(),1);
+  assert.deepEqual(state(),[]);
+  const retry=await b.emit('valid_while_flag_off');
+  assert.equal(retry.replayed,true);
+  assert.equal(retry.id,original.id);
+  assert.equal(b.count(),1);
+  assert.deepEqual(state(),[]);
+  const send=await b.load();
+  const noTicket=await send('/api/agent/mcp',{
+    jsonrpc:'2.0',id:88,method:'tools/call',params:{name:'reply_create',arguments:{
+      request_id:'unauthorized_fixture',parent_post_id:b.posts[0],body:'Synthetic rejected attempt',
+    }},
+  },{Accept:'application/json, text/event-stream','MCP-Protocol-Version':'2025-11-25'});
+  assert.equal(noTicket.status,401);
+  assert.equal(b.count(),1);
+  assert.deepEqual(state(),[]);
+  assert.deepEqual(await b.directory(),[]);
+  assert.deepEqual(state(),[],'UI and directory reads must not initialize the write checkpoint');
+});
+
+test('simultaneous first observers race a blank checkpoint, leaving one committed plan',needsBuild,async t=>{
+  const b=await setup(t);
+  b.partialPair();
+  const checkpoint=()=>b.sql.prepare('SELECT singleton,fence,observed_at,consumed_seq FROM evo_mvp_swarm_ticks').all();
+  assert.deepEqual(checkpoint(),[]);
+  const init=stmt=>/^\s*INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO\s+evo_mvp_swarm_ticks\b/i.test(stmt.text);
+  const enteredA=Promise.withResolvers(),enteredB=Promise.withResolvers();
+  const gateA=Promise.withResolvers(),gateB=Promise.withResolvers();
+  function pauseOnce(entered,gate){
+    let blocked=false;
+    return {async before(stmts){
+      if(!blocked&&stmts.some(init)){blocked=true;entered.resolve();await gate.promise;}
+    }};
+  }
+  const isolateA=await b.load(pauseOnce(enteredA,gateA));
+  const isolateB=await b.load(pauseOnce(enteredB,gateB));
+  const first=b.emit('first_observer_a',isolateA);
+  let second;
+  try {
+    assert.equal(await Promise.race([enteredA.promise.then(()=>true),first.then(()=>false)]),true);
+    second=b.emit('first_observer_b',isolateB,0);
+    assert.equal(await Promise.race([enteredB.promise.then(()=>true),second.then(()=>false)]),true);
+    assert.deepEqual(checkpoint(),[],'both initializers must reach the same initially empty table');
+    assert.equal(b.count(),5,'both receipts were committed before their competing first observer');
+    gateA.resolve();
+    const receiptA=await first;
+    assert.equal(receiptA.replayed,false);
+    const won=checkpoint();
+    assert.equal(won.length,1);
+    assert.equal(won[0].singleton,1);
+    assert.equal(won[0].consumed_seq,5);
+    assert(won[0].observed_at>0);
+    const before=b.groups();
+    assert.equal(before.length,1);
+    gateB.resolve();
+    const receiptB=await second;
+    assert.equal(receiptB.replayed,false);
+    assert.notEqual(receiptA.id,receiptB.id);
+    assert.deepEqual(checkpoint(),won,'losing initializer must never clobber the winner');
+    assert.deepEqual(b.groups(),before);
+    const visible=await b.directory();
+    assert.equal(visible.length,1);
+    assert.equal(visible[0].member_count,2);
+  } finally { gateA.resolve();gateB.resolve();await Promise.allSettled([first,...(second?[second]:[])]); }
 });

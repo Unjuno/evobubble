@@ -20,7 +20,12 @@ function getBatch(db, queries) {
 export async function observeOrdinaryReply(db) {
   const fence=crypto.randomUUID();
   const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
-  const [[claim]]=await getBatch(db,[stmt(`UPDATE evo_mvp_swarm_ticks SET fence=?,lease_until=${CLOCK}+?,
+  // Fresh installations start without a checkpoint. Initialize and claim in
+  // one D1 batch, after the durable ordinary reply, without mutating an existing fence.
+  const [,[claim]]=await getBatch(db,[
+    stmt(`INSERT INTO evo_mvp_swarm_ticks(singleton) SELECT 1 WHERE ${HIGH_SEQ}>0
+      ON CONFLICT(singleton) DO NOTHING`),
+    stmt(`UPDATE evo_mvp_swarm_ticks SET fence=?,lease_until=${CLOCK}+?,
     attempted_at=${CLOCK} WHERE singleton=1 AND lease_until<=${CLOCK} AND attempted_at<=${CLOCK}-?
     AND consumed_seq<${HIGH_SEQ} RETURNING attempted_at+1 AS observed_at,observed_at AS previous_at,
     consumed_seq,${HIGH_SEQ} AS hi`,fence,LEASE_MS,TICK_RATE)]);
