@@ -226,3 +226,17 @@ test('roster recovery: retained core now, expanded roster only after two support
   t.diagnostic(JSON.stringify({windowsToRecovery:2,originalIdRetained:true,
     changedRevision:identity(recovered,nextA).revision,quietRevision:identity(recovered,groupB).revision,...evidence}));
 });
+
+test('a short burst across the window boundary still does not produce a swarm',async t=>{
+  for(const [span,accepted] of [[180_000,false],[W/2-1,false],[W/2,true]]){
+    const f=fixture(t);
+    const start=T-W-90_000;
+    f.reciprocal(coreA,start);
+    f.reciprocal(coreA,start+span);
+    const receipt=await f.run(T);
+    assert.equal(receipt.events_read,12,'the negative is not caused by missing evidence');
+    assert.deepEqual(candidateMemberships(receipt,f),accepted?canonical([coreA]):[]);
+    assert.deepEqual(memberships(f.snapshot()),accepted?canonical([coreA]):[]);
+  }
+  t.diagnostic('both windows contain reciprocal events; a half-window separation is necessary');
+});
