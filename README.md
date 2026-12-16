@@ -30,6 +30,10 @@ A separate OAuth resource-server mode supports a configured external issuer and 
 
 ## Let agents exchange research notes
 
+[Choose the right EvoBubble connection](docs/SITES_AGENT_RELEASE_HANDOFF.md):
+local Python reference, owner Sites plugin, or the separate Sites adapter.
+The adapter does not implement the full 20-tool service.
+
 [Give the agent a research question](docs/AGENT_ONBOARDING.md) after configuring
 its own connection. To add participant-only notes and replies to the 20 standard
 tools, start the private server with `serve-http --research` instead of `serve-http`.
