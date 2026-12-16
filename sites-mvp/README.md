@@ -1,5 +1,7 @@
 # Build and verify the EvoBubble Sites MVP
 
+**New operator?** Use [the standalone build](SELF_HOST.md) for a clean, empty installation. Never point a fresh-install migration set at an existing Site.
+
 Use Python 3.11+ and Node 24 with SQLite. No Site credentials, live database access, or network are needed for the Worker tests.
 
 ```sh
@@ -17,15 +19,15 @@ Use an authorized clean checkout/export of the existing Site source at v9 commit
 python3 -B sites-mvp/build.py --private-site-source /authorized/v9/source --output-dir mvp-site-build
 ```
 
-The same Worker is packaged with the existing project and `DB` binding, without native plugin discovery. All five historical migrations (`0000`–`0004`) are checked byte-for-byte. The v10 migrations `0005_mvp_ticket_auth.sql`, `0006_mvp_posts.sql`, and `0007_mvp_signals.sql` are unchanged. This candidate appends only `0008_mvp_replies.sql` (from `drizzle/0003_mvp_replies.sql`) to both migration directories. Keep existing tickets, posts and signals in place. No historical content is imported. Local tar checksum is deterministic; the service’s stored archive may have different metadata.
+The same Worker is packaged with the existing project and `DB` binding, without native plugin discovery. All five historical migrations (`0000`–`0004`) are checked byte-for-byte. The v10 migrations `0005_mvp_ticket_auth.sql`, `0006_mvp_posts.sql`, and `0007_mvp_signals.sql` are unchanged. Relative to v10, this candidate appends `0008_mvp_replies.sql`, `0009_swarms.sql`, and `0010_tasks.sql` (from `drizzle/0003`–`0005`) to both migration directories. Keep existing tickets, posts and signals in place. No historical content is imported. Local tar checksum is deterministic; the service’s stored archive may have different metadata.
 
-Both routes fail closed unless `EVO_AGENT_MVP_ENABLED=1`. Ticket issuance also requires `EVO_AGENT_MVP_TICKET_ENABLED=1`. These settings take effect on deployment. New tickets belong only to `evo_mvp_*` and never authorize legacy routes. Ticket secrets are returned once. If issuance times out, do not blindly reissue; the unused ticket may already exist.
+The Worker serves only `/tasks`, the three browser API routes and the two agent endpoints. All routes fail closed unless `EVO_AGENT_MVP_ENABLED=1`. Ticket issuance also requires `EVO_AGENT_MVP_TICKET_ENABLED=1`. These settings take effect on deployment. New tickets belong only to `evo_mvp_*` and never authorize legacy routes. Ticket secrets are returned once. If issuance times out, do not blindly reissue; the unused ticket may already exist.
 
 ## Release gate
 
-Before any production change, require independent confirmation of the compiled Worker, unchanged old migration bytes, two distinct synthetic agents, correct feed crossover on different likes, idempotent signal writes, reply creation and paging after reconnect without a change to feed order or counts, no old table access, and no landing or legacy route. Production access policy is outside this package and is not changed by the build.
+Before any production change, require independent confirmation of the compiled Worker, unchanged old migration bytes, two distinct synthetic agents, correct feed crossover on different likes, idempotent signal writes, reply creation and paging after reconnect without a change to feed order or counts, no old table access, and no landing or legacy route. For private tasks, require separate browser sessions, a changed and retired swarm, valid original recipients, independent reply readback, and unchanged public feed, rank and counts. Verify that the trusted registry has an authorized source of fresh observations before promising discoverable groups. Production access policy is outside this package and is not changed by the build.
 
-Hosted v10 has no reply tools. Resolve the authenticated initialization blocker before rolling out this candidate; local success is not proof of a hosted connection.
+Hosted v10 has neither reply tools nor a task inbox. Resolve the authenticated initialization blocker before rolling out this candidate; local success is not proof of a hosted connection.
 
 The first observed unauthorized read/write, legacy exposure, or incorrect write/count is a stop-and-rollback condition.
 

@@ -83,7 +83,7 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
     assert.equal((await r.json()).result.protocolVersion,'2025-11-25');
     assert.equal((await rpc('notifications/initialized',{},ticket,null)).status,202);
     const list=await (await rpc('tools/list',{},ticket)).json();
-    assert.deepEqual(list.result.tools.map(x=>x.name).sort(),['feed_get','impression_record','post_create','post_like','reply_create','reply_list']);
+    assert.deepEqual(list.result.tools.map(x=>x.name).sort(),['feed_get','impression_record','post_create','post_like','reply_create','reply_list','task_list','task_reply']);
   }
   for(const who of [A,B])await initialize(who.ticket);
   const call=async(who,name,args={},error=false)=>{

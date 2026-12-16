@@ -1,0 +1,154 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import vm from 'node:vm';
+import { serveTaskUi } from '../worker/task-ui.mjs';
+
+const page = () => serveTaskUi(new Request('https://local.invalid/tasks'));
+const swarm = {swarm_id:'a'.repeat(32), revision:1, label:'分散処理', member_count:4};
+const task = {id:'b'.repeat(32),prompt:'負荷を見積もって',created_at:1700000000000,swarm_id:'a'.repeat(32),revision:1};
+const ok = data => Response.json(data);
+
+test('private Japanese form: unique nonce, no storage or injection sinks', async () => {
+  const a = await page(), b = await page();
+  assert.equal(a.status, 200);
+  assert.match(a.headers.get('content-type'), /text\/html/i);
+  assert.match(a.headers.get('cache-control'), /no-store/);
+  assert.equal(a.headers.get('referrer-policy'), 'no-referrer');
+  const csp = a.headers.get('content-security-policy');
+  assert.notEqual(csp, b.headers.get('content-security-policy'));
+  const html = await a.text();
+  const nonce = csp.match(/script-src 'nonce-([a-zA-Z0-9_-]+)'/)[1];
+  assert.ok(html.includes('<script nonce="' + nonce + '">'));
+  assert.ok(html.includes('<style nonce="' + nonce + '">'));
+  assert.match(html, /<html lang="ja"/);
+  assert.match(html, /name="viewport"/);
+  assert.match(html, /<label for="prompt">/);
+  assert.match(html, /maxlength="800"/);
+  assert.match(html, /:focus-visible/);
+  assert.ok(['送信済み', '最新20件', '30日', '移行できません', '課題や返信は削除されません'].every(text => html.includes(text)));
+  assert.doesNotMatch(html, /innerHTML|insertAdjacentHTML|localStorage|sessionStorage|document\.cookie|unsafe-inline/i);
+});
+
+// Exercise the page's real inline client with a minimal element/event adapter, not a network server.
+async function browser(responses) {
+  const html = await (await page()).text();
+  const fields = new Map(), requests = [];
+  function element(tag) {
+    return {tag, children:[], value:'', textContent:'', hidden:false,
+      setAttribute(key,value) { this[key] = value; },
+      append(...nodes) { this.children.push(...nodes); },
+      replaceChildren(...nodes) { this.children = nodes; this.textContent = ''; },
+      addEventListener(event, callback) { this['on' + event] = callback; },
+      focus() { this.focused = true; }
+    };
+  }
+  for (const [,tag,id] of html.matchAll(/<(\w+)[^>]* id="([\w-]+)"/g)) fields.set(id,element(tag));
+  const get = id => { assert.ok(fields.has(id), id); return fields.get(id); };
+  const document = {getElementById:get,createElement:element};
+  async function fetch(url, opts) {
+    requests.push({url, ...opts});
+    const r = responses.shift();
+    assert.ok(r, 'unexpected fetch: ' + url);
+    if (r instanceof Error) throw r;
+    return r;
+  }
+  vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
+    document, fetch, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout
+  });
+  await new Promise(resolve => setImmediate(resolve));
+  const submit = async () => {
+    await get('compose').onsubmit({preventDefault(){}});
+    await new Promise(resolve => setImmediate(resolve));
+  };
+  const select = () => {
+    const radio = get('swarms').children[0].children[0];
+    radio.checked = true;
+    radio.onchange();
+    get('prompt').value = task.prompt;
+    get('prompt').oninput();
+  };
+  return {get,requests,submit,select};
+}
+
+test('empty or denied list never invents a destination or enables sending', async () => {
+  for (const reply of [ok({items:[],tasks:[]}), new Response(null,{status:403})]) {
+    const {get,requests} = await browser([reply]);
+    assert.equal(get('swarms').children.length,0);
+    assert.equal(get('send').disabled,true);
+    assert.ok(get('notice').textContent.length);
+    assert.equal(requests.length,1);
+  }
+});
+
+test('retrying a dropped response reuses the same payload; read replies as text only', async () => {
+  const body = '<b>reply</b>';
+  const {get,requests,submit,select} = await browser([
+    ok({items:[swarm],tasks:[]}), new Error('connection interrupted'), ok({id:task.id,replayed:true}),
+    ok({...task,replies:[{id:'r',author:'agent',created_at:task.created_at,body}]})
+  ]);
+  assert.equal(get('send').disabled,true);
+  select();
+  assert.equal(get('send').disabled,false);
+  await submit();
+  assert.equal(get('prompt').value,task.prompt);
+  await submit();
+  assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms','/api/tasks','/api/tasks','/api/tasks/' + task.id]);
+  assert.ok(requests.every(r => r.credentials === 'same-origin' && r.mode === 'same-origin'
+    && r.referrerPolicy === 'same-origin' && r.redirect === 'error'));
+  const {request_id,...payload} = JSON.parse(requests[1].body);
+  assert.match(request_id,/^[a-zA-Z0-9_-]{8,64}$/);
+  assert.deepEqual(payload,{swarm_id:'a'.repeat(32),revision:1,prompt:task.prompt});
+  assert.equal(requests[1].body,requests[2].body);
+  assert.ok(JSON.stringify(get('replies')).includes(body));
+  assert.equal(get('thread').hidden,false);
+});
+
+test('stale recipient requires a fresh choice without deleting the draft', async () => {
+  const {get,requests,submit,select} = await browser([
+    ok({items:[swarm],tasks:[]}), Response.json({error:'stale_swarm'}, {status:409}),
+    ok({items:[{...swarm,revision:2}],tasks:[]})
+  ]);
+  select(); await submit();
+  assert.equal(requests.length,3);
+  assert.equal(get('send').disabled,true);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.match(get('notice').textContent,/選び直/);
+  assert.equal(get('notice').focused,true);
+});
+
+test('owner history works without active swarms and clears prior replies on denial', async () => {
+  const {get} = await browser([
+    ok({items:[],tasks:[task]}),
+    ok({...task,replies:[{id:'r',author:'agent',created_at:task.created_at,body:'private-reply'}]}),
+    new Response(null,{status:404})
+  ]);
+  await get('history').children[0].onclick();
+  assert.ok(JSON.stringify(get('replies')).includes('private-reply'));
+  await get('reload').onclick();
+  assert.equal(get('replies').children.length,0);
+  assert.ok(!JSON.stringify(get('thread')).includes('private-reply'));
+  assert.match(get('reply-state').textContent,/開けません/);
+});
+
+test('only the latest selected task can render a reply after out-of-order reads', async () => {
+  let resolve;
+  const second = {...task,id:'d'.repeat(32),prompt:'選択変更後'};
+  const slow = new Promise(done => { resolve = done; });
+  const {get} = await browser([ok({items:[swarm],tasks:[task,second]}), slow, ok({...second,replies:[]})]);
+  const earlier = get('history').children[0].onclick();
+  await get('history').children[1].onclick();
+  resolve(ok({...task,replies:[]}));
+  await earlier;
+  assert.equal(get('question').textContent,second.prompt);
+  assert.match(get('reply-state').textContent,/まだ返信/);
+});
+
+test('a denied send clears cached history and reports the error without losing the draft', async () => {
+  const {get,select,submit} = await browser([ok({items:[swarm],tasks:[task]}),new Response(null,{status:403})]);
+  select();
+  await submit();
+  assert.equal(get('history').children.length,0);
+  assert.equal(get('send').disabled,true);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('notice').focused,true);
+});

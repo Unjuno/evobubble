@@ -12,7 +12,7 @@ import {fileURLToPath} from 'node:url';
 const base = fileURLToPath(new URL('../', import.meta.url));
 const protocol = '2025-11-25';
 const mcp = '/api/agent/mcp';
-const tools = ['feed_get', 'impression_record', 'post_create', 'post_like', 'reply_create', 'reply_list'];
+const tools = ['feed_get', 'impression_record', 'post_create', 'post_like', 'reply_create', 'reply_list', 'task_list', 'task_reply'];
 
 // Execute real statements atomically against the local migrations, without
 // assuming the Worker's ordering of queries or which ones use RETURNING.
