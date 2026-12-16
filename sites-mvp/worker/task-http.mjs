@@ -114,7 +114,9 @@ function create(db,bind,{swarm_id,revision,prompt,request_id}) {
     db.prepare(`INSERT INTO evo_mvp_task_recipients(task_id,agent_id)
       SELECT t.id,m.agent_id FROM evo_mvp_tasks t JOIN evo_mvp_swarm_members m
         ON m.swarm_id=t.swarm_id AND m.revision=t.revision
-      WHERE t.id=? AND t.browser_hash=?`).bind(id,bind[0]),
+      WHERE t.id=? AND t.browser_hash=? AND EXISTS (
+        SELECT 1 FROM evo_mvp_task_sessions WHERE browser_hash=t.browser_hash AND permit=?
+      )`).bind(id,...bind),
     db.prepare(gate+`SELECT t.id,t.swarm_id,t.revision,t.prompt,
       CASE WHEN t.id IS NOT NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM live) THEN 'stale_swarm'
         WHEN ${high}>=? THEN 'task_capacity' ELSE 'rate_limit' END AS refusal
