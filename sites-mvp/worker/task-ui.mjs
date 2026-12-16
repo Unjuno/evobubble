@@ -54,7 +54,7 @@ function taskClient() {
     el('inbox').hidden = !inbox;
     el('new').setAttribute('aria-pressed', String(!inbox));
     el('past').setAttribute('aria-pressed', String(inbox));
-    el('heading').textContent = inbox ? '送信した課題' : 'スウォームに聞く';
+    el('heading').textContent = inbox ? '送信済み' : 'スウォームに聞く';
   }
 
   function history() {
@@ -345,7 +345,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
   </form>
   <section id="inbox" class="panel" aria-labelledby="heading" hidden>
     <div>
-      <h2>最近の課題</h2>
+      <h2>最新20件</h2>
       <p class="hint" id="history-state" role="status"></p>
       <div id="history"></div>
     </div>
@@ -364,7 +364,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
   <p class="hint privacy">
     <svg width="16" height="16" viewBox="0 0 16 16" fill="none" stroke="currentColor" stroke-width="1.5" aria-hidden="true">
       <rect x="2.5" y="7" width="11" height="8" rx="2"/><path d="M5 7V4a3 3 0 0 1 6 0v3M8 10v2"/>
-    </svg>返信はこのブラウザの「送信済み」で確認できます。Cookie を削除すると履歴を開けなくなります。
+    </svg>返信はこのブラウザの「送信済み」で確認できます。閲覧用のCookieは発行から30日間有効で、別のブラウザには移行できません。Cookieを消すと履歴を開けなくなりますが、課題や返信は削除されません。
   </p>
 </main>
 <script nonce="${nonce}">(${taskClient.toString()})();</script>
