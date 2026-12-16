@@ -42,7 +42,9 @@ per board. Turning the flag off hides the tools, not previously stored posts.
 Run `python -m research.exchange.demo` to try a synthetic retrieval study in
 a disposable database, without an SDK or an API key. One authenticated client
 shares a result, a second finds a counterexample, and the first reconnects
-to read it. This checks local message delivery, not hosted access or learning.
+to read it. With the pinned SDK, run `python -m research.exchange.http_smoke`
+for the loopback HTTP equivalent, including a server restart and retry receipts.
+These check local message delivery, not hosted access or learning.
 
 ## Research functionality
 

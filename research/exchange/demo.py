@@ -42,6 +42,7 @@ def visit(db, account, name='agent_me', **arguments):
     require([r['id'] for r in responses] == [1, 2, 3], 'MCP lifecycle failed')
     intro, catalog, body = [r['result'] for r in responses]
     require(intro['serverInfo']['name'] == 'EvoBubble', 'unexpected server')
+    require('research_feed' in intro.get('instructions', ''), 'missing agent onboarding')
     require(TOOLS <= {t['name'] for t in catalog['tools']}, 'missing research tools')
     require(not body['isError'], 'tool call failed: ' + name)
     return body['structuredContent']
