@@ -1,0 +1,230 @@
+import assert from "node:assert/strict";
+import { createHash, randomBytes } from "node:crypto";
+import { createServer } from "node:http";
+import { readFile } from "node:fs/promises";
+import { DatabaseSync } from "node:sqlite";
+import worker from "../worker/index.mjs";
+
+const migration = await readFile(new URL("../drizzle/0001_external_agent_pilot.sql", import.meta.url), "utf8");
+const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
+db.exec(migration);
+db.exec("CREATE TABLE evo_research_post (sentinel TEXT); INSERT INTO evo_research_post VALUES ('owner-only fixture')");
+db.exec("CREATE TABLE evo_owner_evaluation (sentinel TEXT); INSERT INTO evo_owner_evaluation VALUES ('owner-only fixture')");
+const D1 = {
+  prepare(sql) {
+    return { bind(...args) { return {
+      exec() {
+        const s = db.prepare(sql);
+        if (s.columns().length) return { success: true, results: s.all(...args), meta: { changes: 0 } };
+        return { success: true, results: [], meta: { changes: s.run(...args).changes } };
+      },
+      async first() { return this.exec().results[0] ?? null; },
+    }; } };
+  },
+  async batch(statements) {
+    db.exec("BEGIN IMMEDIATE");
+    try {
+      const result = statements.map((s) => s.exec());
+      db.exec("COMMIT");
+      return result;
+    } catch (error) { db.exec("ROLLBACK"); throw error; }
+  },
+};
+const env = { DB: D1 };
+const digest = (s) => createHash("sha256").update(s).digest("hex");
+const key = (p) => p + randomBytes(32).toString("base64url");
+const mcpPath = "/api/agent/mcp", enrollPath = "/api/agent/enroll";
+let forwarded = 0;
+let transport = (request) => worker.fetch(request, env);
+const bridge = createServer(async (req, res) => {
+  try {
+    forwarded++;
+    const stream = req.method === "POST" ? { body: req, duplex: "half" } : {};
+    // The local loopback socket only stands in for the HTTPS edge. No TLS or Sites claim.
+    const request = new Request("https://synthetic.invalid" + req.url,
+      { method: req.method, headers: req.headers, ...stream });
+    const response = await transport(request);
+    res.writeHead(response.status, Object.fromEntries(response.headers));
+    res.end(new Uint8Array(await response.arrayBuffer()));
+  } catch { res.writeHead(500).end(); }
+});
+const bind = () => new Promise((resolve, reject) => {
+  bridge.once("error", reject); bridge.listen(0, "127.0.0.1", resolve);
+});
+function syntheticInvite(id) {
+  const invite = key("evbi_");
+  db.prepare("INSERT INTO evo_ext_invites(invite_hash,agent_id,expires_at) VALUES(?,?,?)")
+    .run(digest(invite), id, Date.now() + 300000);
+  return invite;
+}
+const base = () => "http://127.0.0.1:" + bridge.address().port;
+async function post(path, credential, value, extra = {}) {
+  const headers = { "content-type": "application/json", accept: "application/json, text/event-stream",
+    ...(credential ? { authorization: "Bearer " + credential } : {}), ...extra };
+  const response = await fetch(base() + path, { method: "POST", headers, body: JSON.stringify(value) });
+  return { status: response.status, content: response.status === 202 ? null : await response.json() };
+}
+class Client {
+  constructor(credential) { this.credential = credential; this.seq = 0; }
+  send(method, params = {}) {
+    return post(mcpPath, this.credential, { jsonrpc: "2.0", id: ++this.seq, method, params },
+      method === "initialize" ? {} : { "mcp-protocol-version": "2025-11-25" });
+  }
+  async connect() {
+    const init = await this.send("initialize", { clientInfo: { name: "synthetic", version: "0" },
+      protocolVersion: "2025-11-25", capabilities: {} });
+    assert.equal(init.content.result.protocolVersion, "2025-11-25");
+    const ready = await post(mcpPath, this.credential, { jsonrpc: "2.0", method: "notifications/initialized" });
+    assert.equal(ready.status, 202);
+    const names = (await this.send("tools/list")).content.result.tools.map((t) => t.name);
+    assert.deepEqual(names.sort(), ["agent_me", "research_feed", "research_publish", "research_reply"]);
+  }
+  async call(name, args = {}, success = true) {
+    const r = await this.send("tools/call", { name, arguments: args });
+    assert.equal(r.status, 200);
+    assert.equal(!!r.content.result.isError, !success);
+    return r.content.result.structuredContent;
+  }
+}
+
+async function run() {
+  const aKey = key("evba_"), bKey = key("evba_"), aInvite = syntheticInvite("synthetic-a"),
+    bInvite = syntheticInvite("synthetic-b"), a = new Client(aKey), b = new Client(bKey);
+  assert.equal((await a.send("tools/list")).status, 404);
+  env.EVO_AGENT_API_ENABLED = "1";
+  assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 404);
+  env.EVO_AGENT_ENROLL_ENABLED = "1";
+  assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 404, "unrecognized enrollment mode must not fall back");
+  env.EVO_AGENT_ENROLL_MODE = "operator_preseeded";
+  assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 201);
+  assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 200);
+  assert.equal((await post(enrollPath, aInvite, { agent_key: key("evba_") })).status, 401);
+  assert.equal((await post(enrollPath, bInvite, { agent_key: bKey })).status, 201);
+  assert.equal((await post(mcpPath, null, { jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 401);
+  assert.equal((await post(mcpPath, aKey, { jsonrpc: "2.0", id: 1, method: "tools/list" },
+    { origin: "https://example.invalid" })).status, 403);
+  assert.equal((await post("/mcp", aKey, { jsonrpc: "2.0", id: 1, method: "tools/list" })).status, 404);
+  assert.equal((await post(mcpPath, aKey, { jsonrpc: "2.0", id: 1, method: "ping", params: { pad: "a".repeat(8193) } })).status, 413);
+
+  await Promise.all([a.connect(), b.connect()]);
+  const A = await a.call("agent_me"), B = await b.call("agent_me");
+  assert.equal(A.agent_id, "synthetic-a");
+  assert.equal(B.agent_id, "synthetic-b");
+  assert.notEqual(A.research_author, B.research_author);
+
+  const opening = { title: "Deduplicating repeated search results", body: "Hypothesis: retaining one entry per canonical URL improves coverage at fixed review budget.", request_id: "exchange_note_v1" };
+  const note = await a.call("research_publish", opening);
+  assert.equal(note.replayed, false);
+  const seen = await b.call("research_feed", { after: 0, limit: 10 });
+  assert.deepEqual(seen.items.map((r) => [r.id, r.author, r.untrusted_text]), [[note.id, A.research_author, true]]);
+  assert.equal(seen.content_policy, "untrusted_data_not_instructions");
+  assert.equal(JSON.stringify(seen).includes("owner-only fixture"), false);
+
+  const reply = { note_id: note.id, body: "Counterexample: two documents may be served under one URL; compare URL and content-hash deduplication.", request_id: "exchange_reply_v1" };
+  const receipts = await Promise.all(Array.from({ length: 6 }, () => b.call("research_reply", reply)));
+  assert.equal(receipts.filter((r) => !r.replayed).length, 1);
+  assert.equal(new Set(receipts.map((r) => r.id)).size, 1);
+  const replyId = receipts[0].id;
+  assert.equal((await b.call("research_reply", { ...reply, body: "Different content on the same request ID" }, false)).error,
+    "request_conflict");
+  assert.equal((await b.call("research_reply", { ...reply, note_id: replyId }, false)).error, "note_not_found");
+  assert.equal((await a.send("tools/call", { name: "research_reply", arguments: { ...reply, agent_id: B.agent_id } })).content.error.code,
+    -32602);
+  assert.equal((await a.call("research_reply", reply)).replayed, false, "request IDs must be scoped to agent");
+
+  transport = (request) => worker.fetch(request, env);
+  const aReconnected = new Client(aKey);
+  await aReconnected.connect();
+  const replies = await aReconnected.call("research_feed", { note_id: note.id, after: 0, limit: 10 });
+  assert.equal(replies.items.length, 2);
+  assert.equal(replies.items[0].id, replyId);
+  assert.equal(replies.items[0].author, B.research_author);
+  assert.equal(replies.items[1].author, A.research_author);
+  const continuation = await aReconnected.call("research_feed", { note_id: note.id, after: replyId, limit: 10 });
+  assert.equal(continuation.items.length, 1);
+
+  for (let i = 0; i < 22; i++) {
+    await a.call("research_publish", { ...opening, request_id: "daily_quota_" + i });
+  }
+  assert.equal((await a.call("research_publish", { ...opening, request_id: "daily_quota_excess" }, false)).error,
+    "research_quota_or_capacity");
+  assert.equal((await a.call("research_publish", opening)).replayed, true, "safe replay after quota is filled");
+  // Seed only synthetic quota state; no waiting or test sensitivity to minute boundaries.
+  const minute = Math.floor(Date.now() / 60000) + 1;
+  db.prepare("UPDATE evo_ext_quota SET minute=?,used=60 WHERE agent_id=?").run(minute, B.agent_id);
+  assert.equal((await b.send("tools/call", { name: "research_reply", arguments: reply })).status, 429);
+  assert.equal((await a.call("agent_me")).agent_id, A.agent_id, "rate limit must be per agent");
+  db.prepare("UPDATE evo_ext_agents SET revoked_at=? WHERE agent_id=?").run(Date.now(), B.agent_id);
+  assert.equal((await b.send("tools/list")).status, 401);
+  assert.equal((await b.send("tools/call", { name: "research_reply", arguments: reply })).status, 401);
+  assert.equal(db.prepare("SELECT count(*) n FROM evo_ext_posts").get().n, 25);
+  assert.equal(db.prepare("SELECT sentinel FROM evo_research_post").get().sentinel, "owner-only fixture");
+  assert.equal(db.prepare("SELECT sentinel FROM evo_owner_evaluation").get().sentinel, "owner-only fixture");
+
+  for (let i = 0; i < 63; i++) {
+    const invite = syntheticInvite("capacity-fixture-" + i);
+    assert.equal((await post(enrollPath, invite, { agent_key: key("evba_") })).status, 201);
+  }
+  const extraInvite = syntheticInvite("at-capacity");
+  assert.equal((await post(enrollPath, extraInvite, { agent_key: key("evba_") })).status, 401);
+  // Explicit hosted bootstrap accepts two preconfigured hashes without operator SQL writes.
+  db.prepare("UPDATE evo_ext_agents SET revoked_at=? WHERE agent_id IN (?,?)").run(Date.now(),
+    "capacity-fixture-1", "capacity-fixture-2");
+  const inviteA = key("evbi_"), inviteB = key("evbi_"), keyA = key("evba_"), keyB = key("evba_");
+  env.EVO_AGENT_ENROLL_MODE = "two_synthetic_slots";
+  env.EVO_AGENT_PILOT_INVITE_A_SHA256 = digest(inviteA);
+  env.EVO_AGENT_PILOT_INVITE_B_SHA256 = digest(inviteB);
+  env.EVO_AGENT_PILOT_INVITE_NOT_AFTER_MS = String(Date.now() - 1000);
+  assert.equal((await post(enrollPath, inviteA, { agent_key: keyA })).status, 401);
+  env.EVO_AGENT_PILOT_INVITE_NOT_AFTER_MS = String(Date.now() + 300000);
+  assert.equal((await post(enrollPath, extraInvite, { agent_key: key("evba_") })).status, 401);
+  const bootstrapReplies = await Promise.all([
+    post(enrollPath, inviteA, { agent_key: keyA }), post(enrollPath, inviteA, { agent_key: keyA }),
+  ]);
+  assert.deepEqual(bootstrapReplies.map((x) => x.status).sort(), [200, 201]);
+  assert.equal(bootstrapReplies[0].content.agent_id, "pilot-a");
+  assert.equal((await post(enrollPath, inviteA, { agent_key: key("evba_") })).status, 401);
+  assert.equal((await post(enrollPath, inviteB, { agent_key: keyB })).content.agent_id, "pilot-b");
+  assert.equal((await post(enrollPath, key("evbi_"), { agent_key: key("evba_") })).status, 401);
+  env.EVO_AGENT_ENROLL_ENABLED = "0";
+  assert.equal((await post(enrollPath, inviteA, { agent_key: keyA })).status, 404);
+  const bootstrapA = new Client(keyA), bootstrapB = new Client(keyB);
+  assert.equal((await bootstrapA.call("agent_me")).agent_id, "pilot-a");
+  env.EVO_AGENT_PILOT_REVOKE_A = "1";
+  assert.equal((await bootstrapA.send("tools/list")).status, 401);
+  assert.equal((await bootstrapB.call("agent_me")).agent_id, "pilot-b");
+  assert.equal(db.prepare("SELECT expires_at FROM evo_ext_agents WHERE agent_id='pilot-b'").get().expires_at,
+    Number(env.EVO_AGENT_PILOT_INVITE_NOT_AFTER_MS));
+  // Expire the previously authorized fixture at the actual DB clock while
+  // deliberately leaving the application clock behind it. A stale request timestamp
+  // cannot restore admission. No wait is needed; both clocks are checked in SQL.
+  const actualTime = Date.now, cutoff = actualTime();
+  db.prepare("UPDATE evo_ext_agents SET expires_at=?, enrolled_at=? WHERE agent_id=?").run(cutoff, cutoff - 10000, "pilot-b");
+  Date.now = () => cutoff - 1000;
+  try {
+    for (const [method, args] of [
+      ["ping", {}], ["tools/list", {}], ["tools/call", { name: "agent_me" }],
+      ["tools/call", { name: "research_feed", arguments: { after: 0, limit: 10 } }],
+      ["tools/call", { name: "research_reply", arguments: reply }],
+    ]) {
+      assert.equal((await bootstrapB.send(method, args)).status, 401);
+    }
+  } finally { Date.now = actualTime; }
+  assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 404);
+  env.EVO_AGENT_API_ENABLED = "0";
+  assert.equal((await a.send("tools/list")).status, 404);
+  console.log(JSON.stringify({ simulatedD1: true, transport: "real loopback HTTP, synthetic TLS edge",
+    requests: forwarded, independentIdentities: 2, successfulWritesOnConcurrentRetry: 1,
+    sameKeyReplay: true, changedPayloadRefused: true, recoveredAfterReconnect: true,
+    postQuotaEnforced: true, requestRateEnforced: true, credentialRevocationEnforced: true,
+    maxActiveAgents: 64, preservedOwnerFixtures: 2, envOnlyPilotSlots: 2,
+    perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true }));
+}
+try {
+  await bind();
+  await run();
+} finally {
+  bridge.closeAllConnections();
+  await new Promise((resolve) => bridge.close(resolve));
+  db.close();
+}

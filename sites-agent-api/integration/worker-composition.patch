@@ -1,0 +1,55 @@
+--- a/scripts/build.sh
++++ b/scripts/build.sh
+@@ -5,6 +5,9 @@
+ cp drizzle/*.sql dist/drizzle/
+ node --input-type=module - <<'NODE'
+ import {readFileSync,writeFileSync} from 'node:fs';
+-const out=readFileSync('worker/native.mjs','utf8').replace('// RESEARCH_TOOL_SOURCE',()=>readFileSync('worker/research.mjs','utf8'));
++const pilot=readFileSync('worker/agent-pilot/index.mjs','utf8');
++if ((pilot.match(/^export default /gm)||[]).length!==1 || /^import /m.test(pilot)) throw Error('Unexpected module shape');
++const compose='const EXTERNAL_AGENT_ROUTER=(()=>{\n'+pilot.replace(/^export default /m,'return ')+'\n})();\n';
++const out=compose+readFileSync('worker/native.mjs','utf8').replace('// RESEARCH_TOOL_SOURCE',()=>readFileSync('worker/research.mjs','utf8'));
+ writeFileSync('dist/server/index.js',out);
+ NODE
+--- a/worker/native.mjs
++++ b/worker/native.mjs
+@@ -69,6 +69,17 @@
+ }
+ const err=(id,code,message)=>json({jsonrpc:'2.0',id,error:{code,message}});
+ const value=(id,result)=>json({jsonrpc:'2.0',id,result});
++const ownerHashPattern = /^[0-9a-f]{64}$/;
++const ownerHashConfigured = env => typeof env.EVO_NATIVE_OWNER_ACTOR_SHA256 === 'string' &&
++  ownerHashPattern.test(env.EVO_NATIVE_OWNER_ACTOR_SHA256);
++async function nativeOwnerAllowed(request,env){
++ if(!ownerHashConfigured(env)&&env.EVO_NATIVE_OWNER_ENFORCE!=='1'&&env.EVO_AGENT_API_ENABLED!=='1')return true;
++ const actor=request.headers.get('oai-authenticated-user-id');
++ if(!ownerHashConfigured(env)||!actor||actor.length>256||!/^[A-Za-z0-9:_~-]+$/.test(actor))return false;
++ const digest=Array.from(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(actor))),
++   b=>b.toString(16).padStart(2,'0')).join('');
++ return digest===env.EVO_NATIVE_OWNER_ACTOR_SHA256;
++}
+ async function rpc(request,env){
+  if(request.method!=='POST')return json({error:'method_not_allowed'},405);
+  if(request.headers.has('Origin'))return json({error:'browser_origin_not_allowed'},403);
+@@ -86,7 +97,10 @@
+   case 'tools/list':return value(id,{tools});
+   case 'tools/call':
+    if(!object(params)||typeof params.name!=='string')return err(id,-32602,'Invalid params');
+-   try{return value(id,await tool(params.name,params.arguments??{},request,env.DB));}
++   try{
++    if(!(await nativeOwnerAllowed(request,env)))return value(id,failure('owner_only'));
++    return value(id,await tool(params.name,params.arguments??{},request,env.DB));
++   }
+    catch{return value(id,failure('storage_unavailable'));}
+   default:return err(id,-32601,'Method not found');
+  }
+@@ -95,5 +109,9 @@
+ export default {async fetch(request,env){
+  const path=new URL(request.url).pathname;
+  if(path==='/mcp')return rpc(request,env);
++ if(path==='/api/agent/mcp'||path==='/api/agent/enroll'){
++  if(!ownerHashConfigured(env))return json({error:'not_found'},404);
++  return EXTERNAL_AGENT_ROUTER.fetch(request,env);
++ }
+  return json({error:'not_found'},404);
+ }};
