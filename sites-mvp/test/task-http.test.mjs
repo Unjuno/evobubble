@@ -15,7 +15,7 @@ function fixture(t) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   sql.exec('PRAGMA foreign_keys=ON');
-  for (const f of ['0000_mvp_ticket_auth', '0001_mvp_posts', '0004_swarms', '0005_tasks']) {
+  for (const f of ['0000_mvp_ticket_auth', '0001_mvp_posts', '0004_swarms', '0005_tasks', '0007_swarm_provenance']) {
     sql.exec(readFileSync(new URL('../drizzle/' + f + '.sql', import.meta.url), 'utf8'));
   }
   // Execute the actual SQLite statements in a transaction, as D1 batch does.

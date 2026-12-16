@@ -169,7 +169,7 @@ for (const raw of [4096,4097]) {
   test('raw observation size '+raw+' either commits a complete empty tick or preserves the old registry',needsBuild,async t=>{
     const b=await setup(t);
     const old='f'.repeat(32);
-    b.sql.prepare('INSERT INTO evo_mvp_swarms VALUES(?,1,?,?,1)').run(old,'Synthetic prior group',b.now()-8*day);
+    b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,1)').run(old,'Synthetic prior group',b.now()-8*day);
     for(const a of b.agents)b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)').run(old,a.id);
     b.sql.exec('BEGIN');
     for(let i=1;i<raw;i++)b.seed(0,0,b.now()-10);
@@ -423,4 +423,115 @@ test('simultaneous first observers race a blank checkpoint, leaving one committe
     assert.equal(visible.length,1);
     assert.equal(visible[0].member_count,2);
   } finally { gateA.resolve();gateB.resolve();await Promise.allSettled([first,...(second?[second]:[])]); }
+});
+
+test('automatic provenance migration preserves legacy defaults and does not seed or rewrite rows',()=>{
+  const sql=new DatabaseSync(':memory:',{enableForeignKeyConstraints:true});
+  try{
+    const files=readdirSync(root).filter(p=>p.endsWith('.sql')).sort();
+    const provenance=files.filter(p=>p.startsWith('0007_'));
+    assert.equal(provenance.length,1,'add provenance as a separate immutable upgrade');
+    for(const name of files.filter(p=>p<provenance[0])){
+      sql.exec(readFileSync(new URL(name,root),'utf8'));
+    }
+    const id='e'.repeat(32);
+    sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active) VALUES(?,1,?,?,1)')
+      .run(id,'Existing unmarked group',100);
+    const before=sql.prepare('SELECT total_changes() AS n').get().n;
+    sql.exec(readFileSync(new URL(provenance[0],root),'utf8'));
+    assert.equal(sql.prepare('SELECT total_changes() AS n').get().n,before);
+    const row=sql.prepare('SELECT revision,automatic,updated_at,active FROM evo_mvp_swarms WHERE swarm_id=?').get(id);
+    assert.deepEqual({...row},{revision:1,automatic:0,updated_at:100,active:1});
+    assert.throws(()=>sql.prepare('UPDATE evo_mvp_swarms SET automatic=2 WHERE swarm_id=?').run(id),/constraint/i);
+    assert.deepEqual(sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all(),[]);
+  } finally{sql.close();}
+});
+
+test('stale automatic swarms cannot be selected when detector is off; older tasks and manual groups remain',needsBuild,async t=>{
+  const b=await setup(t,false);
+  const stale='a'.repeat(32),recent='b'.repeat(32),manual='c'.repeat(32);
+  const insert=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,?)');
+  insert.run(stale,'Expired automatic',b.now()-7*day,1);
+  insert.run(recent,'Still fresh',b.now()-7*day+1,1);
+  insert.run(manual,'Older legacy',b.now()-12*day,0);
+  const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id) VALUES(?,1,?)');
+  for(const id of [stale,recent,manual])for(const a of b.agents)member.run(id,a.id);
+  const send=await b.load();
+  const open=await send('/api/tasks/swarms');
+  assert.equal(open.status,200);
+  assert.deepEqual((await open.json()).items.map(x=>x.swarm_id).sort(),[recent,manual].sort());
+  const cookie=open.headers.get('set-cookie').split(';')[0];
+  const headers={Cookie:cookie,Origin:origin};
+  const dispatch=(swarm_id,request_id)=>send('/api/tasks',{
+    swarm_id,revision:1,request_id,prompt:'Synthetic task for TTL regression',
+  },headers);
+  assert.equal((await dispatch(stale,'expired_test_task')).status,409);
+  const accepted=await dispatch(recent,'valid_test_task');
+  assert.equal(accepted.status,201);
+  const {id}=await accepted.json();
+  b.advance(1);
+  assert.deepEqual((await b.directory()).map(x=>x.swarm_id),[manual]);
+  assert.equal((await dispatch(recent,'different_new_task')).status,409);
+  const original=await send('/api/tasks/'+id,undefined,headers);
+  assert.equal(original.status,200);
+  assert.equal((await original.json()).prompt,'Synthetic task for TTL regression');
+  assert.equal(b.sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_recipients WHERE task_id=?').get(id).n,2);
+  assert.equal(b.sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,1);
+  assert.deepEqual(b.sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all(),[],
+    'non-detection traffic does not allocate a tick');
+});
+
+test('the automatic observer refreshes an unchanged automatic cohort without a revision bump',needsBuild,async t=>{
+  const b=await setup(t);
+  b.partialPair();
+  assert.equal((await b.emit('mark_auto_provenance')).replayed,false);
+  const stored=()=>b.sql.prepare('SELECT swarm_id,revision,updated_at,automatic FROM evo_mvp_swarms').all();
+  const [initial]=stored();
+  assert(initial,'observer must register a real candidate');
+  assert.equal(initial.automatic,1);
+  const recipients=()=>b.sql.prepare('SELECT swarm_id,revision,agent_id FROM evo_mvp_swarm_members ORDER BY agent_id').all();
+  const original=recipients();
+  b.advance(60*60*1000);
+  assert.equal((await b.emit('same_roster_refresh')).replayed,false);
+  assert.equal(stored().length,1);
+  const [refreshed]=stored();
+  assert.equal(refreshed.swarm_id,initial.swarm_id);
+  assert.equal(refreshed.revision,initial.revision,'an unchanged observed roster is not a new revision');
+  assert(refreshed.updated_at>initial.updated_at);
+  assert.equal(refreshed.automatic,1);
+  assert.deepEqual(recipients(),original,'past roster snapshots are not modified');
+});
+
+test('manual rosters survive automatic ticks and suppress only an exact organic duplicate',needsBuild,async t=>{
+  const legacy=await setup(t);
+  const id='a'.repeat(32);
+  legacy.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active) VALUES(?,1,?,?,1)')
+    .run(id,'Manual roster before the detector',legacy.now()-9*day);
+  const member=legacy.sql.prepare('INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id) VALUES(?,1,?)');
+  for(const a of legacy.agents) member.run(id,a.id);
+  const state=()=>({
+    rows:legacy.sql.prepare('SELECT * FROM evo_mvp_swarms ORDER BY swarm_id').all(),
+    members:legacy.sql.prepare('SELECT * FROM evo_mvp_swarm_members ORDER BY swarm_id,revision,agent_id').all(),
+  });
+  const original=state();
+  for(const fixture of [legacy,await setup(t)]){
+    const first=await fixture.emit('manual_compare_first');
+    assert.equal(first.replayed,false);
+    assert.equal(fixture.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,1,
+      'empty observation must have successfully completed');
+    if(fixture===legacy) assert.deepEqual(state(),original,'automatic expiration must not retire manual rosters');
+    fixture.advance(60*60*1000);
+    fixture.partialPair();
+    const last=await fixture.emit('manual_compare_last');
+    assert.equal(last.replayed,false);
+    assert.equal(fixture.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,5,
+      'second complete observation must consume the exact captured frontier');
+    if(fixture===legacy){
+      assert.deepEqual(state(),original,'exact manual recipient set must suppress the organic candidate without changing its bytes');
+      assert.deepEqual((await fixture.directory()).map(s=>s.swarm_id),[id]);
+    }else{
+      const issued=fixture.sql.prepare('SELECT automatic FROM evo_mvp_swarms').all();
+      assert.deepEqual(issued.map(r=>r.automatic),[1],'positive control proves the matched organic exchange really qualifies');
+    }
+  }
 });

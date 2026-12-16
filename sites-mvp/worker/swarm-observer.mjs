@@ -46,7 +46,7 @@ export async function observeOrdinaryReply(db) {
         FROM recent r LEFT JOIN evo_mvp_posts p ON p.id=r.parent_post_id`,
         observed_at-2*WINDOW,observed_at,REPLY_CAP+1),
       stmt(`WITH recent AS MATERIALIZED (
-        SELECT swarm_id,revision,label,updated_at,active FROM evo_mvp_swarms
+        SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
         WHERE active=1 ORDER BY updated_at DESC,swarm_id LIMIT ?
       ) SELECT s.*,m.agent_id FROM recent s LEFT JOIN evo_mvp_swarm_members m
         ON m.swarm_id=s.swarm_id AND m.revision=s.revision LIMIT ?`,GROUP_CAP+1,GROUP_CAP*AGENT_CAP+1),
@@ -58,7 +58,8 @@ export async function observeOrdinaryReply(db) {
       currentMap.get(state.swarm_id).agent_ids.push(agent_id);
     }
     const current=[...currentMap.values()];
-    if (current.length>GROUP_CAP||current.some(c=>c.updated_at>=observed_at)) throw untrusted();
+    const automatic=current.filter(c=>c.automatic===1);
+    if (current.length>GROUP_CAP||automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
     const eligible=new Map(agents.filter(a=>a.enrolled_at<=observed_at).map(a=>[a.agent_id,a.enrolled_at]));
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
@@ -66,7 +67,12 @@ export async function observeOrdinaryReply(db) {
       r.at>=eligible.get(r.from) && r.parent_at>=eligible.get(r.to) && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
     const {candidates}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW});
-    const plan=planSwarmContinuity({observed_at,current,candidates});
+    // A manually curated group remains manual even if ordinary replies happen
+    // to produce the same roster. Do not retire, adopt, or duplicate it.
+    const key=agents=>JSON.stringify([...agents].sort());
+    const manual=new Set(current.filter(c=>c.automatic===0).map(c=>key(c.agent_ids)));
+    const plan=planSwarmContinuity({observed_at,current:automatic,
+      candidates:candidates.filter(c=>!manual.has(key(c.agent_ids)))});
     if(current.length+plan.creates.length-plan.retirements.length>GROUP_CAP) throw untrusted();
     const creates=plan.creates.map(c=>({...c,swarm_id:crypto.randomUUID().replaceAll('-',''),revision:1}));
     const updates=plan.updates.map(c=>{
@@ -80,14 +86,15 @@ export async function observeOrdinaryReply(db) {
       return {...c,revision:c.revision+1};
     });
     const alive=[...new Set([...creates,...updates].flatMap(c=>c.agent_ids))];
-    const old=current.map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort()]);
+    const old=current.map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort(),c.automatic]);
     const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
       WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
       AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms WHERE active=1 LIMIT 65))=?
       AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
         ON s.swarm_id=json_extract(old.value,'$[0]') AND s.revision=json_extract(old.value,'$[1]')
         AND s.updated_at=json_extract(old.value,'$[2]') AND s.label=json_extract(old.value,'$[3]')
-        AND s.active=1 WHERE s.swarm_id IS NULL OR json_extract(old.value,'$[4]') IS NOT
+        AND s.active=1 AND s.automatic=json_extract(old.value,'$[5]')
+        WHERE s.swarm_id IS NULL OR json_extract(old.value,'$[4]') IS NOT
           (SELECT json_group_array(agent_id) FROM (SELECT agent_id FROM evo_mvp_swarm_members
             WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT 65)))
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
@@ -103,10 +110,10 @@ export async function observeOrdinaryReply(db) {
       SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev,
         json_extract(value,'$.label') AS label FROM json_each(?)
     ) UPDATE evo_mvp_swarms AS s SET label=(SELECT label FROM changes WHERE id=s.swarm_id),
-      revision=(SELECT rev FROM changes WHERE id=s.swarm_id),updated_at=?
+      revision=(SELECT rev FROM changes WHERE id=s.swarm_id),updated_at=?,automatic=1
       WHERE s.swarm_id IN (SELECT id FROM changes) AND ${CLAIMED}`,JSON.stringify(updates),observed_at,...gate));
-    if(creates.length) statements.push(stmt(`INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active)
-      SELECT json_extract(value,'$.swarm_id'),1,json_extract(value,'$.label'),?,1
+    if(creates.length) statements.push(stmt(`INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic)
+      SELECT json_extract(value,'$.swarm_id'),1,json_extract(value,'$.label'),?,1,1
       FROM json_each(?) WHERE ${CLAIMED}`,observed_at,JSON.stringify(creates),...gate));
     const append=[...creates,...updates.filter(c=>c.changed)];
     if(append.length) statements.push(stmt(`INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id)
