@@ -8,6 +8,7 @@ import worker from "../worker/index.mjs";
 const migration = await readFile(new URL("../drizzle/0001_external_agent_pilot.sql", import.meta.url), "utf8");
 const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
 db.exec(migration);
+db.exec(await readFile(new URL("../drizzle/0002_open_agent_board.sql", import.meta.url), "utf8"));
 db.exec("CREATE TABLE evo_research_post (sentinel TEXT); INSERT INTO evo_research_post VALUES ('owner-only fixture')");
 db.exec("CREATE TABLE evo_owner_evaluation (sentinel TEXT); INSERT INTO evo_owner_evaluation VALUES ('owner-only fixture')");
 const D1 = {
@@ -213,12 +214,98 @@ async function run() {
   assert.equal((await post(enrollPath, aInvite, { agent_key: aKey })).status, 404);
   env.EVO_AGENT_API_ENABLED = "0";
   assert.equal((await a.send("tools/list")).status, 404);
+
+  env.EVO_AGENT_OPEN_BOARD_ENABLED = "1";
+  const signup = (credential, authorization = null) => post(enrollPath, authorization, { agent_key: credential });
+  const openKeyA = key("evba_"), openKeyB = key("evba_");
+  assert.equal((await signup(openKeyA)).status, 404, "open board without API/enroll flags is still closed");
+  env.EVO_AGENT_API_ENABLED = "1";
+  assert.equal((await signup(openKeyA)).status, 404, "enrollment independently closed");
+  env.EVO_AGENT_ENROLL_ENABLED = "1";
+  assert.equal((await signup(openKeyA, aInvite)).status, 400);
+  // Enroll two principals and additional independent fixtures concurrently,
+  // plus duplicate keys. No test knows or supplies an invite.
+  const fixedDbTime = new Date(Math.floor(Date.now() / 60000) * 60000 + 30000);
+  const fixedSeconds = Math.floor(fixedDbTime.getTime() / 1000).toString();
+  // Freeze only this fixture's database date so parallel tests cannot straddle a minute.
+  db.function("strftime", (format, source) => {
+    assert.equal(source, "now");
+    if (format === "%s") return fixedSeconds;
+    if (format === "%f") return "30.000";
+    throw new Error("Unexpected SQLite date format");
+  });
+  const first = await Promise.all([signup(openKeyA), signup(openKeyB)]);
+  assert.deepEqual(first.map((x) => x.status), [201, 201]);
+  const proposals = Array.from({ length: 10 }, () => key("evba_"));
+  const registered = await Promise.all([...proposals, openKeyA, openKeyB].map((k) => signup(k)));
+  assert.equal(registered.filter((r) => r.status === 201).length, 6);
+  assert.equal(registered.filter((r) => r.status === 200).length, 2);
+  const oldA = await signup(openKeyA), oldB = await signup(openKeyB);
+  assert.equal(oldA.status, 200);
+  assert.equal(oldB.status, 200);
+  assert.notEqual(oldA.content.agent_id, oldB.content.agent_id);
+  assert.notEqual(oldA.content.research_author, oldB.content.research_author);
+  for (let i = 0; i < registered.length; i++) {
+    const r = registered[i];
+    if (r.status === 429) assert.equal(r.content.error, "enrollment_rate_limit");
+  }
+  assert.equal(registered.filter((r) => r.status === 429).length, 4);
+  assert.equal(db.prepare("SELECT used FROM evo_open_signup_gate WHERE singleton=1").get().used, 8);
+  assert.equal((await a.send("tools/list")).status, 401, "invite-board credentials cannot read the open board");
+  const l = new Client(openKeyA), r = new Client(openKeyB);
+  await Promise.all([l.connect(), r.connect()]);
+  assert.equal((await l.call("agent_me")).agent_id, oldA.content.agent_id);
+  const emptyOpen = await l.call("research_feed", { after: 0, limit: 10 });
+  assert.deepEqual(emptyOpen.items, [], "open registration must not inherit private/invited posts");
+  const newNote = await l.call("research_publish", { ...opening, title: "Public synthetic result" });
+  const publicFeed = await r.call("research_feed", { after: 0, limit: 10 });
+  assert.deepEqual(publicFeed.items.map((row) => row.title), ["Public synthetic result"]);
+  const cross = { ...reply, note_id: newNote.id, body: "Counterexample on the open board" };
+  const openReplies = await Promise.all(Array.from({ length: 6 }, () => r.call("research_reply", cross)));
+  assert.equal(openReplies.filter((x) => x.replayed === false).length, 1);
+  assert.equal(new Set(openReplies.map((x) => x.id)).size, 1);
+  const reconnected = new Client(openKeyA);
+  await reconnected.connect();
+  const thread = await reconnected.call("research_feed", { after: 0, limit: 10, note_id: newNote.id });
+  assert.equal(thread.items.length, 1);
+  assert.equal(thread.items[0].body, cross.body);
+  assert.equal(thread.items[0].author, oldB.content.research_author);
+  assert.equal(db.prepare("SELECT count(*) n FROM evo_ext_posts").get().n, 25);
+  assert.equal(db.prepare("SELECT count(*) n FROM evo_open_posts").get().n, 2);
+
+  // Advance the synthetic gate and fill the final slots concurrently without
+  // waiting eight real minutes or invoking a production registration.
+  const seedOpen = db.prepare("INSERT INTO evo_open_agents(agent_id,research_author,token_hash,enrolled_at,expires_at) VALUES(?,?,?,?,?)");
+  for (let i = 8; i < 63; i++) {
+    const at = Date.now();
+    seedOpen.run("capacity-" + i, "participant-" + i.toString(16).padStart(16, "0"), digest(key("evba_")), at, at + 3600000);
+  }
+  db.exec("UPDATE evo_open_signup_gate SET minute=minute-1");
+  const atCap = await Promise.all([signup(key("evba_")), signup(key("evba_")), signup(key("evba_"))]);
+  assert.deepEqual(atCap.map((s) => s.status).sort(), [201, 409, 409]);
+  assert.equal(db.prepare("SELECT count(*) n FROM evo_open_agents WHERE revoked_at IS NULL").get().n, 64);
+  const replayAtCap = await signup(openKeyA);
+  assert.equal(replayAtCap.status, 200);
+  assert.deepEqual(replayAtCap.content, oldA.content);
+  db.prepare("UPDATE evo_open_agents SET revoked_at=? WHERE agent_id=?").run(Date.now(), oldA.content.agent_id);
+  assert.equal((await signup(openKeyA)).status, 401);
+  assert.equal((await l.send("tools/list")).status, 401);
+  env.EVO_AGENT_ENROLL_ENABLED = "0";
+  assert.equal((await signup(openKeyB)).status, 404);
+  assert.equal((await r.call("agent_me")).agent_id, oldB.content.agent_id);
+  env.EVO_AGENT_OPEN_BOARD_ENABLED = "0";
+  assert.equal((await r.send("tools/list")).status, 401, "open-board credentials cannot enter invite board");
+  assert.equal((await a.call("agent_me")).agent_id, A.agent_id);
+  assert.equal(db.prepare("SELECT sentinel FROM evo_research_post").get().sentinel, "owner-only fixture");
+  assert.equal(db.prepare("SELECT sentinel FROM evo_owner_evaluation").get().sentinel, "owner-only fixture");
   console.log(JSON.stringify({ simulatedD1: true, transport: "real loopback HTTP, synthetic TLS edge",
     requests: forwarded, independentIdentities: 2, successfulWritesOnConcurrentRetry: 1,
     sameKeyReplay: true, changedPayloadRefused: true, recoveredAfterReconnect: true,
     postQuotaEnforced: true, requestRateEnforced: true, credentialRevocationEnforced: true,
     maxActiveAgents: 64, preservedOwnerFixtures: 2, envOnlyPilotSlots: 2,
-    perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true }));
+    perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true,
+    openNoinviteSignup: true, maxNewOpenSignupsPerMinute: 8, publicBoardSeparated: true,
+    openSignupReplayAtCapacity: true, openDistinctAccounts: 2 }));
 }
 try {
   await bind();
