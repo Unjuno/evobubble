@@ -1,0 +1,119 @@
+import { detectSwarmCandidates } from './swarm-detector.mjs';
+import { planSwarmContinuity } from './swarm-continuity.mjs';
+
+// An optional Worker-internal operation. The committed ordinary reply sequence
+// is the durable work signal; never make the reply depend on this migration.
+const REPLY_CAP=4096, AGENT_CAP=64, GROUP_CAP=64, WINDOW=86400000;
+const TICK_RATE=900000, LEASE_MS=60000;
+const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+const HIGH_SEQ="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
+const CLAIMED="EXISTS (SELECT 1 FROM evo_mvp_swarm_ticks WHERE singleton=1 AND fence=? AND observed_at=? AND lease_until=0)";
+const untrusted=()=>new Error('swarm_snapshot_unavailable');
+
+function getBatch(db, queries) {
+  return db.batch(queries).then(results=>{
+    if (results.length!==queries.length||results.some(x=>!x?.success||!Array.isArray(x.results))) throw untrusted();
+    return results.map(x=>x.results);
+  });
+}
+
+export async function observeOrdinaryReply(db) {
+  const fence=crypto.randomUUID();
+  const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
+  const [[claim]]=await getBatch(db,[stmt(`UPDATE evo_mvp_swarm_ticks SET fence=?,lease_until=${CLOCK}+?,
+    attempted_at=${CLOCK} WHERE singleton=1 AND lease_until<=${CLOCK} AND attempted_at<=${CLOCK}-?
+    AND consumed_seq<${HIGH_SEQ} RETURNING attempted_at+1 AS observed_at,observed_at AS previous_at,
+    consumed_seq,${HIGH_SEQ} AS hi`,fence,LEASE_MS,TICK_RATE)]);
+  if (!claim) return false;
+  const {observed_at,previous_at,consumed_seq,hi}=claim;
+  let published=false;
+  try {
+    if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
+        observed_at<=Math.max(previous_at,2*WINDOW)||hi<=consumed_seq) throw untrusted();
+    const [agents,raw,currentRows]=await getBatch(db,[
+      stmt(`SELECT agent_id,enrolled_at FROM evo_mvp_agents INDEXED BY evo_mvp_agents_live
+        WHERE revoked_at IS NULL AND expires_at>${CLOCK} ORDER BY expires_at LIMIT ?`,AGENT_CAP+1),
+      // Apply the bound before joining or filtering to physically cap sorted index work.
+      stmt(`WITH recent AS MATERIALIZED (
+        SELECT seq,parent_post_id,agent_id,created_at FROM evo_mvp_replies INDEXED BY evo_mvp_replies_detection_time
+        WHERE created_at>=? AND created_at<? ORDER BY created_at,seq LIMIT ?
+      ) SELECT r.seq,r.agent_id AS "from",r.created_at AS "at",p.agent_id AS "to",p.created_at AS parent_at
+        FROM recent r LEFT JOIN evo_mvp_posts p ON p.id=r.parent_post_id`,
+        observed_at-2*WINDOW,observed_at,REPLY_CAP+1),
+      stmt(`WITH recent AS MATERIALIZED (
+        SELECT swarm_id,revision,label,updated_at,active FROM evo_mvp_swarms
+        WHERE active=1 ORDER BY updated_at DESC,swarm_id LIMIT ?
+      ) SELECT s.*,m.agent_id FROM recent s LEFT JOIN evo_mvp_swarm_members m
+        ON m.swarm_id=s.swarm_id AND m.revision=s.revision LIMIT ?`,GROUP_CAP+1,GROUP_CAP*AGENT_CAP+1),
+    ]);
+    if (agents.length>AGENT_CAP||raw.length>REPLY_CAP||currentRows.length>GROUP_CAP*AGENT_CAP) throw untrusted();
+    const currentMap=new Map();
+    for (const {agent_id,...state} of currentRows) {
+      if (!currentMap.has(state.swarm_id)) currentMap.set(state.swarm_id,{...state,agent_ids:[]});
+      currentMap.get(state.swarm_id).agent_ids.push(agent_id);
+    }
+    const current=[...currentMap.values()];
+    if (current.length>GROUP_CAP||current.some(c=>c.updated_at>=observed_at)) throw untrusted();
+    const eligible=new Map(agents.filter(a=>a.enrolled_at<=observed_at).map(a=>[a.agent_id,a.enrolled_at]));
+    // Concurrent writes after the claim have a higher seq. They remain dirty;
+    // private task records, content, likes and impressions are never read here.
+    const events=raw.filter(r=>r.seq<=hi && eligible.has(r.from) && eligible.has(r.to) &&
+      r.at>=eligible.get(r.from) && r.parent_at>=eligible.get(r.to) && r.parent_at<=r.at)
+      .map(({from,to,at})=>({from,to,at}));
+    const {candidates}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW});
+    const plan=planSwarmContinuity({observed_at,current,candidates});
+    if(current.length+plan.creates.length-plan.retirements.length>GROUP_CAP) throw untrusted();
+    const creates=plan.creates.map(c=>({...c,swarm_id:crypto.randomUUID().replaceAll('-',''),revision:1}));
+    const updates=plan.updates.map(c=>{
+      const old=currentMap.get(c.swarm_id);
+      const changed=c.label!==old.label || JSON.stringify(c.agent_ids)!==JSON.stringify([...old.agent_ids].sort());
+      if(changed && !Number.isSafeInteger(c.revision+1)) throw untrusted();
+      return {...c,revision:c.revision+Number(changed),changed};
+    });
+    const retires=plan.retirements.map(c=>{
+      if(!Number.isSafeInteger(c.revision+1)) throw untrusted();
+      return {...c,revision:c.revision+1};
+    });
+    const alive=[...new Set([...creates,...updates].flatMap(c=>c.agent_ids))];
+    const old=current.map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort()]);
+    const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
+      WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
+      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms WHERE active=1 LIMIT 65))=?
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
+        ON s.swarm_id=json_extract(old.value,'$[0]') AND s.revision=json_extract(old.value,'$[1]')
+        AND s.updated_at=json_extract(old.value,'$[2]') AND s.label=json_extract(old.value,'$[3]')
+        AND s.active=1 WHERE s.swarm_id IS NULL OR json_extract(old.value,'$[4]') IS NOT
+          (SELECT json_group_array(agent_id) FROM (SELECT agent_id FROM evo_mvp_swarm_members
+            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT 65)))
+      AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
+        ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
+        WHERE a.agent_id IS NULL)
+      RETURNING observed_at`,observed_at,hi,fence,previous_at,consumed_seq,old.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
+    const gate=[fence,observed_at];
+    if(retires.length) statements.push(stmt(`WITH changes AS (
+      SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev FROM json_each(?)
+    ) UPDATE evo_mvp_swarms AS s SET active=0,revision=(SELECT rev FROM changes WHERE id=s.swarm_id),updated_at=?
+      WHERE s.swarm_id IN (SELECT id FROM changes) AND ${CLAIMED}`,JSON.stringify(retires),observed_at,...gate));
+    if(updates.length) statements.push(stmt(`WITH changes AS (
+      SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev,
+        json_extract(value,'$.label') AS label FROM json_each(?)
+    ) UPDATE evo_mvp_swarms AS s SET label=(SELECT label FROM changes WHERE id=s.swarm_id),
+      revision=(SELECT rev FROM changes WHERE id=s.swarm_id),updated_at=?
+      WHERE s.swarm_id IN (SELECT id FROM changes) AND ${CLAIMED}`,JSON.stringify(updates),observed_at,...gate));
+    if(creates.length) statements.push(stmt(`INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active)
+      SELECT json_extract(value,'$.swarm_id'),1,json_extract(value,'$.label'),?,1
+      FROM json_each(?) WHERE ${CLAIMED}`,observed_at,JSON.stringify(creates),...gate));
+    const append=[...creates,...updates.filter(c=>c.changed)];
+    if(append.length) statements.push(stmt(`INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id)
+      SELECT json_extract(c.value,'$.swarm_id'),json_extract(c.value,'$.revision'),m.value
+      FROM json_each(?) c CROSS JOIN json_each(c.value,'$.agent_ids') m WHERE ${CLAIMED}`,JSON.stringify(append),...gate));
+    const [[receipt]]=await getBatch(db,statements);
+    published=receipt?.observed_at===observed_at;
+    return published;
+  } finally {
+    // A lost or expired claim cannot clear anyone else's lease.
+    if(!published) {
+      try { await getBatch(db,[stmt('UPDATE evo_mvp_swarm_ticks SET lease_until=0 WHERE singleton=1 AND fence=? AND lease_until<>0',fence)]); } catch {}
+    }
+  }
+}
