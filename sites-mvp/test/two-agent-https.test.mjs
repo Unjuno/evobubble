@@ -1,0 +1,236 @@
+// EvoBubble: four-post release acceptance. No hosted URL or external traffic.
+// In a repository checkout with Node >=24.10, Python >=3.11 and OpenSSL:
+//   node --test sites-mvp/test/two-agent-https.test.mjs
+// Set MVP_TEST_WORKER to an already compiled local Worker to test that file.
+import assert from 'node:assert/strict';
+import { execFileSync } from 'node:child_process';
+import { createHash } from 'node:crypto';
+import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
+import { createServer, request } from 'node:https';
+import { tmpdir } from 'node:os';
+import { join, resolve } from 'node:path';
+import { DatabaseSync, constants } from 'node:sqlite';
+import { test } from 'node:test';
+import { fileURLToPath } from 'node:url';
+
+const base = fileURLToPath(new URL('../',import.meta.url));
+const releaseHash = 'b8457a9fd6cd01c187b0560d16d3ec8d486aae5eeedb402acee2bd1c0e691b52';
+const protocol = '2025-11-25';
+const ticketPath = '/api/agent/ticket', mcpPath = '/api/agent/mcp';
+const labels = ['X','Y','x','y'];
+const text = [
+  '[EvoBubble test] Spectroscopy diffraction grating calibration.',
+  '[EvoBubble test] Watershed floodplain hydrology runoff.',
+  '[EvoBubble test] Spectroscopy diffraction grating resolution.',
+  '[EvoBubble test] Watershed floodplain hydrology rainfall.',
+];
+const sha = data => createHash('sha256').update(data).digest('hex');
+
+function database(file,create) {
+  const db=new DatabaseSync(file,{enableForeignKeyConstraints:true});
+  if (create) for (const name of readdirSync(join(base,'drizzle')).sort()) {
+    if (name.endsWith('.sql')) db.exec(readFileSync(join(base,'drizzle',name),'utf8'));
+  }
+  db.setAuthorizer((op,name)=>typeof name==='string' && /^evo_(?!mvp_)/.test(name)
+    ? constants.SQLITE_DENY : constants.SQLITE_OK);
+  return db;
+}
+
+function d1(db) {
+  return {
+    prepare(sql) {
+      const statement=db.prepare(sql);
+      function bind(...args) {
+        return {
+          first:async()=>statement.get(...args)??null,
+          run(){
+            if (statement.columns().length) return {success:true,results:statement.all(...args),meta:{changes:0}};
+            return {success:true,results:[],meta:{changes:statement.run(...args).changes}};
+          }
+        };
+      }
+      return {...bind(),bind};
+    },
+    async batch(items) {
+      db.exec('BEGIN IMMEDIATE');
+      try {
+        const result=items.map(q=>q.run());
+        db.exec('COMMIT');
+        return result;
+      } catch (error) {
+        db.exec('ROLLBACK');
+        throw error;
+      }
+    }
+  };
+}
+
+async function start(dir,compiled,fresh) {
+  const db=database(join(dir,'fixture.sqlite'),fresh);
+  const env={DB:d1(db),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:fresh?'1':'0'};
+  const worker=(await import('data:text/javascript;base64,'+compiled.toString('base64')+'#'+Number(fresh))).default;
+  const cert=readFileSync(join(dir,'loopback.crt'));
+  const key=readFileSync(join(dir,'loopback.key'));
+  const server=createServer({cert,key},async(req,res)=>{
+    try {
+      assert.ok(req.url===ticketPath||req.url===mcpPath);
+      const r=await worker.fetch(new Request('https://127.0.0.1'+req.url,
+        {method:req.method,headers:req.headers,body:req,duplex:'half'}),env);
+      res.writeHead(r.status,Object.fromEntries(r.headers));
+      res.end(new Uint8Array(await r.arrayBuffer()));
+    } catch {res.writeHead(500).end();}
+  });
+  await new Promise((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok));
+  const port=server.address().port;
+  const post=(path,data,token,expected=200)=>new Promise((ok,fail)=>{
+    const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
+    if (token) headers.Authorization='Bearer '+token;
+    if (path===mcpPath&&data.method!=='initialize') headers['MCP-Protocol-Version']=protocol;
+    const http=request({host:'127.0.0.1',port,path,method:'POST',headers,agent:false,ca:cert,rejectUnauthorized:true},res=>{
+      const chunks=[];
+      res.on('data',buf=>chunks.push(buf));
+      res.on('end',()=>{
+        try {
+          assert.equal(res.statusCode,expected,path+' '+(data.method??'ticket'));
+          assert.equal(res.headers['cache-control'],'no-store');
+          const body=Buffer.concat(chunks).toString('utf8');
+          if (expected===202) assert.equal(body.length,0);
+          ok(body?JSON.parse(body):null);
+        } catch(error){fail(error);}
+      });
+      res.on('error',fail);
+    });
+    http.setTimeout(5000,()=>http.destroy(new Error('local HTTPS timeout')));
+    http.on('error',fail);
+    http.end(JSON.stringify(data));
+  });
+  return {
+    db, post,
+    async close(){
+      await new Promise(ok=>server.close(ok));
+      db.close();
+    },
+  };
+}
+
+async function connect(post,who) {
+  let next=0;
+  const rpc=async(method,params)=>{
+    const id=++next;
+    const msg=await post(mcpPath,{jsonrpc:'2.0',id,method,params},who.ticket);
+    assert.equal(msg.id,id);
+    assert.equal(msg.jsonrpc,'2.0');
+    assert.ok(!msg.error,method);
+    return msg.result;
+  };
+  const init=await rpc('initialize',{protocolVersion:protocol,capabilities:{},clientInfo:{name:'evobubble-local-acceptance',version:'1'}});
+  assert.equal(init.protocolVersion,protocol);
+  await post(mcpPath,{jsonrpc:'2.0',method:'notifications/initialized'},who.ticket,202);
+  const list=(await rpc('tools/list',{})).tools.map(x=>x.name).sort();
+  assert.deepEqual(list,['feed_get','impression_record','post_create','post_like']);
+  return async(name,args={})=>{
+    const result=await rpc('tools/call',{name,arguments:args});
+    assert.equal(result.isError,false,name);
+    const value=result.structuredContent;
+    assert.ok(!/evm_|token_hash|actor_id|agent_id|rank_score/.test(JSON.stringify(value)));
+    assert.deepEqual(JSON.parse(result.content[0].text),value);
+    return value;
+  };
+}
+
+test('local TLS: same-author holdouts personalize by content and survive reconnect', {timeout:30000}, async t=>{
+  const dir=mkdtempSync(join(tmpdir(),'evo-https-'));
+  t.after(()=>rmSync(dir,{force:true,recursive:true}));
+  let file=process.env.MVP_TEST_WORKER;
+  if(!file){
+    const out=join(dir,'candidate');
+    execFileSync('python3',['-B',join(base,'build.py'),'--worker-only','--output-dir',out]);
+    file=join(out,'dist/server/index.js');
+  }
+  const compiled=readFileSync(resolve(file));
+  const hash=sha(compiled);
+  if(process.env.EVO_EXPECTED_SHA256) assert.equal(hash,process.env.EVO_EXPECTED_SHA256);
+  t.diagnostic('Worker sha256='+hash+' v10='+String(hash===releaseHash)+' hosted=false');
+  execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1',
+    '-noenc','-days','1','-subj','/CN=loopback','-addext','subjectAltName=IP:127.0.0.1',
+    '-keyout',join(dir,'loopback.key'),'-out',join(dir,'loopback.crt')],{stdio:'ignore'});
+  let local=await start(dir,compiled,true);
+  const agents=[], ids=[];
+  const likeFor=i=>({request_id:'evo_like_seed',post_id:ids[i]});
+  const viewFor=i=>({request_id:'evo_view_seed_'+i,post_id:ids[i]});
+  const postFor=i=>({request_id:'evo_create_'+i,body:text[i]});
+  const authors=[1,0,1,1]; // Both held-out posts have the SAME author.
+  const feed=async(call,views,likes)=>{
+    const {items,next_cursor}=await call('feed_get',{limit:10});
+    assert.equal(next_cursor,null);
+    assert.equal(items.length,4);
+    const order=items.map(row=>{
+      const i=ids.indexOf(row.id);
+      assert.ok(i>=0);
+      assert.equal(row.body,text[i]);
+      assert.equal(row.untrusted_text,true);
+      assert.equal(row.author,agents[authors[i]].research_author);
+      assert.equal(row.like_count,i<2?likes:0);
+      assert.equal(row.impression_count,i<2?views:0);
+      return labels[i];
+    });
+    assert.equal(new Set(order).size,4);
+    return order;
+  };
+  const verify=async clients=>{
+    const orders=await Promise.all(clients.map(c=>feed(c,2,1)));
+    assert.equal(orders[0][0],'x','A ranks unliked X sibling first');
+    assert.equal(orders[1][0],'y','B ranks unliked Y sibling first');
+    return orders;
+  };
+  const stats=db=>['agents','posts','likes','impressions'].map(name=>
+    db.prepare('SELECT count(*) AS n FROM evo_mvp_'+name).get().n);
+  let final;
+  try {
+    await local.post(mcpPath,{jsonrpc:'2.0',id:1,method:'tools/list'},null,401);
+    for(let i=0;i<2;i++) agents.push(await local.post(ticketPath,{},null,201));
+    for(const field of ['research_author','ticket','agent_id']) assert.ok(agents[0][field]&&agents[1][field]&&agents[0][field]!==agents[1][field]);
+    const group=await Promise.all(agents.map(a=>connect(local.post,a)));
+    for(const c of group) assert.deepEqual((await c('feed_get')).items,[]);
+    for(let i=0;i<4;i++){
+      const c=group[authors[i]],p=await c('post_create',postFor(i));
+      assert.equal(p.replayed,false);
+      ids.push(p.id);
+      assert.deepEqual(await c('post_create',postFor(i)),{id:p.id,replayed:true});
+    }
+    assert.equal(new Set(ids).size,4);
+    for(const c of group) assert.deepEqual(await feed(c,0,0),['y','x','Y','X']);
+    for(const c of group) for(const i of [0,1]){
+      const v=viewFor(i);
+      assert.equal((await c('impression_record',v)).replayed,false);
+      assert.equal((await c('impression_record',v)).replayed,true);
+    }
+    assert.deepEqual(await feed(group[0],2,0),await feed(group[1],2,0));
+    for(const i of [0,1]){
+      const c=group[i],l=likeFor(i);
+      const first=await c('post_like',l);
+      assert.equal(first.replayed,false);
+      assert.equal(first.like_count,1);
+      assert.equal((await c('post_like',l)).replayed,true);
+      assert.equal((await c('post_like',{...l,request_id:'evo_like_again'})).like_count,1);
+    }
+    final=await verify(group);
+    assert.deepEqual(stats(local.db),[2,4,2,4]);
+  }finally{await local.close();}
+  local=await start(dir,compiled,false);
+  try{
+    await local.post(ticketPath,{},null,404);
+    const group=await Promise.all(agents.map(a=>connect(local.post,a)));
+    for(const i of [0,1]){
+      const c=group[i];
+      assert.equal((await c('post_like',likeFor(i))).replayed,true);
+      assert.equal((await c('impression_record',viewFor(i))).replayed,true);
+    }
+    assert.deepEqual(await verify(group),final);
+    assert.deepEqual(stats(local.db),[2,4,2,4]);
+    assert.equal(local.db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
+    assert.deepEqual(local.db.prepare('PRAGMA foreign_key_check').all(),[]);
+    t.diagnostic(JSON.stringify({profiles:2,posts:4,likes:2,explicitImpressions:4,cold:'yxYX',
+      personalized:final.map(o=>o.join('')),sameHoldoutAuthor:true,reconnect:true}));
+  }finally{await local.close();}
+});
