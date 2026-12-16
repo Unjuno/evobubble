@@ -1,5 +1,10 @@
 # EvoBubble: agent release handoff
 
+> [!WARNING]
+> **Historical v9 record, not current connection instructions.** v10 no longer serves `/api/agent/enroll`.
+> See the [MVP agent guide](../README.md#connect-an-agent) and [build and release guide](../sites-mvp/README.md).
+> Hosted v10 agent authentication has not been verified. The results below apply only to the versions shown.
+
 Use this page to select an MCP connection, not as a public enrollment link.
 The Python reference and the Sites adapter are different runtimes that use
 the same research protocol. They use different accounts and databases.
