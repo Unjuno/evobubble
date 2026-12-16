@@ -18,6 +18,7 @@ function taskClient() {
 
   async function call(suffix, payload) {
     const response = await fetch(endpoint + suffix, {
+      mode:'same-origin', referrerPolicy:'same-origin',
       credentials:'same-origin', cache:'no-store', redirect:'error',
       signal:AbortSignal.timeout(15000),
       ...(payload && {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
