@@ -1,0 +1,192 @@
+// A browser capability is independent of MCP tickets and never appears in JSON.
+const COOKIE = '__Host-evobubble_tasks';
+const DAY = 86_400_000, TTL = 30 * DAY, MAX_BYTES = 8192;
+const MAX_SESSIONS = 4096, ISSUES_PER_MIN = 60, CALLS_PER_MIN = 60;
+const DAILY_TASKS = 24, TOTAL_TASKS = 65536;
+const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+const MINUTE = 'CAST(' + NOW + '/60000 AS INTEGER)';
+const HEX_ID = /^[0-9a-f]{32}$/;
+const hex = bytes => [...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');
+const hash = async raw => hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))));
+const json = (status,value,extra={}) => new Response(JSON.stringify(value),{status,headers:{
+  'content-type':'application/json; charset=utf-8','cache-control':'private, no-store',
+  'x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin',...extra,
+}});
+const fail = (status,error,extra) => json(status,{error},extra);
+const unavailable = () => fail(503,'temporarily_unavailable');
+const missing = () => fail(404,'not_found');
+const busy = () => fail(429,'rate_limit',{'retry-after':'60'});
+
+function readCookie(request) {
+  const matches = (request.headers.get('cookie') || '').split(';')
+    .map(v=>v.trim()).filter(v=>v.startsWith(COOKIE+'='));
+  const raw = matches.length===1 ? matches[0].slice(COOKIE.length+1) : '';
+  return /^[0-9a-f]{64}$/.test(raw) ? raw : null;
+}
+
+async function readSubmission(request) {
+  if (request.headers.get('content-type')?.split(';')[0].trim().toLowerCase() !== 'application/json')
+    return fail(415,'application_json_required');
+  const length = request.headers.get('content-length');
+  if (length!==null && (!/^\d+$/.test(length) || Number(length)>MAX_BYTES)) return fail(413,'body_too_large');
+  if (!request.body) return fail(400,'invalid_json');
+  const reader = request.body.getReader(), bytes = new Uint8Array(MAX_BYTES);
+  let offset=0, value;
+  try {
+    for (;;) {
+      const chunk = await reader.read();
+      if (chunk.done) break;
+      if (offset + chunk.value.byteLength > MAX_BYTES) {
+        void reader.cancel().catch(()=>{});
+        return fail(413,'body_too_large');
+      }
+      bytes.set(chunk.value,offset);
+      offset += chunk.value.byteLength;
+    }
+    value = JSON.parse(new TextDecoder('utf-8',{fatal:true}).decode(bytes.subarray(0,offset)));
+  } catch { return fail(400,'invalid_json'); }
+  finally { reader.releaseLock(); }
+  const {swarm_id,revision,prompt,request_id} = value ?? {};
+  if (typeof swarm_id!=='string' || !HEX_ID.test(swarm_id) ||
+      !Number.isSafeInteger(revision) || revision<1 ||
+      typeof request_id!=='string' || !/^[A-Za-z0-9_-]{8,64}$/.test(request_id) ||
+      typeof prompt!=='string' || !prompt.length || prompt.length>800 || prompt.trim()!==prompt ||
+      !prompt.isWellFormed() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(prompt) ||
+      Object.keys(value).length!==4) return fail(400,'invalid_arguments');
+  return value;
+}
+
+// Each statement in a batch is gated by the same one-use permit and browser hash.
+const BROWSER = `WITH browser AS (
+  SELECT browser_hash FROM evo_mvp_task_sessions
+  WHERE browser_hash=? AND permit=? AND expires_at>${NOW}
+) `;
+function live(one=false) {
+  // A partly expired detection is stale, not a new, smaller set of addressees.
+  return `, live AS (
+    SELECT s.swarm_id,s.revision,s.label,s.updated_at,count(*) AS member_count
+    FROM evo_mvp_swarms s JOIN evo_mvp_swarm_members m
+      ON m.swarm_id=s.swarm_id AND m.revision=s.revision
+    LEFT JOIN evo_mvp_agents a ON a.agent_id=m.agent_id AND a.revoked_at IS NULL AND a.expires_at>${NOW}
+    WHERE s.active=1 ${one ? 'AND s.swarm_id=? AND s.revision=?' : ''}
+    GROUP BY s.swarm_id,s.revision,s.label,s.updated_at
+    HAVING count(*) BETWEEN 2 AND 64 AND count(a.agent_id)=count(*)
+  ) `;
+}
+
+function directory(db,bind) {
+  return [
+    db.prepare(BROWSER+live()+`SELECT swarm_id,revision,label,member_count FROM live,browser
+      ORDER BY updated_at DESC,swarm_id LIMIT 64`).bind(...bind),
+    db.prepare(BROWSER+`SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
+      FROM evo_mvp_tasks t JOIN browser b ON b.browser_hash=t.browser_hash
+      ORDER BY t.seq DESC LIMIT 20`).bind(...bind),
+  ];
+}
+
+function detail(db,bind,id) {
+  const owned = BROWSER+`, owned AS (
+    SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
+    FROM evo_mvp_tasks t JOIN browser b ON b.browser_hash=t.browser_hash WHERE t.id=?
+  ) `;
+  return [
+    db.prepare(owned+'SELECT * FROM owned').bind(...bind,id),
+    db.prepare(owned+`SELECT r.id,a.research_author AS author,r.body,r.created_at
+      FROM owned t JOIN evo_mvp_task_replies r ON r.task_id=t.id
+      JOIN evo_mvp_agents a ON a.agent_id=r.agent_id
+      ORDER BY r.created_at,r.id LIMIT 64`).bind(...bind,id),
+  ];
+}
+
+function create(db,bind,{swarm_id,revision,prompt,request_id}) {
+  const id = crypto.randomUUID().replaceAll('-','');
+  const high = '(SELECT coalesce(max(seq),0) FROM evo_mvp_tasks)';
+  const gate = BROWSER+live(true);
+  const args = [...bind,swarm_id,revision];
+  return [
+    db.prepare(gate+`INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at)
+      SELECT ?,b.browser_hash,s.swarm_id,s.revision,?,?,${NOW} FROM browser b,live s
+      WHERE NOT EXISTS (SELECT 1 FROM evo_mvp_tasks t WHERE t.browser_hash=b.browser_hash AND t.request_id=?)
+      AND (SELECT count(*) FROM evo_mvp_tasks t WHERE t.browser_hash=b.browser_hash AND t.created_at>=${NOW}-?)<?
+      AND ${high}<? RETURNING id`)
+      .bind(...args,id,prompt,request_id,request_id,DAY,DAILY_TASKS,TOTAL_TASKS),
+    // Pin only a freshly inserted task. A replay's newly generated ID cannot select its old row.
+    db.prepare(`INSERT INTO evo_mvp_task_recipients(task_id,agent_id)
+      SELECT t.id,m.agent_id FROM evo_mvp_tasks t JOIN evo_mvp_swarm_members m
+        ON m.swarm_id=t.swarm_id AND m.revision=t.revision
+      WHERE t.id=? AND t.browser_hash=?`).bind(id,bind[0]),
+    db.prepare(gate+`SELECT t.id,t.swarm_id,t.revision,t.prompt,
+      CASE WHEN t.id IS NOT NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM live) THEN 'stale_swarm'
+        WHEN ${high}>=? THEN 'task_capacity' ELSE 'rate_limit' END AS refusal
+      FROM browser b LEFT JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash AND t.request_id=?`)
+      .bind(...args,TOTAL_TASKS,request_id),
+  ];
+}
+
+function receipt(submission,results) {
+  const saved = results[2].results[0];
+  if (!saved) return unavailable();
+  if (saved.refusal) return fail(saved.refusal==='rate_limit'?429:409,saved.refusal);
+  if (saved.swarm_id!==submission.swarm_id || saved.revision!==submission.revision ||
+      saved.prompt!==submission.prompt) return fail(409,'request_conflict');
+  const replayed = results[0].results.length===0;
+  return json(replayed?200:201,{id:saved.id,replayed});
+}
+
+async function openBrowser(db) {
+  const raw = hex(crypto.getRandomValues(new Uint8Array(32)));
+  const bind = [await hash(raw),crypto.randomUUID()];
+  const batch = await db.batch([
+    db.prepare(`DELETE FROM evo_mvp_task_sessions WHERE browser_hash IN (
+      SELECT browser_hash FROM evo_mvp_task_sessions WHERE expires_at<=${NOW} ORDER BY expires_at LIMIT 128
+    )`).bind(),
+    db.prepare(`INSERT INTO evo_mvp_task_sessions(browser_hash,expires_at,minute,used,permit)
+      SELECT ?,${NOW}+?,${MINUTE},1,? WHERE (SELECT count(*) FROM evo_mvp_task_sessions)<?
+        AND (SELECT count(*) FROM evo_mvp_task_sessions WHERE expires_at>${NOW}+?-60000)<?
+      RETURNING 1 AS issued`).bind(bind[0],TTL,bind[1],MAX_SESSIONS,TTL,ISSUES_PER_MIN),
+    ...directory(db,bind),
+  ]);
+  if (!batch.every(r=>r.success)) return unavailable();
+  if (!batch[1].results.length) return busy();
+  return json(200,{items:batch[2].results,tasks:batch[3].results},{
+    'set-cookie':`${COOKIE}=${raw}; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age=${TTL/1000}`,
+  });
+}
+
+export async function serveTaskHttp(request,env) {
+  const url = new URL(request.url), path = url.pathname;
+  const list = path==='/api/tasks/swarms', post = path==='/api/tasks';
+  const id = /^\/api\/tasks\/([0-9a-f]{32})$/.exec(path)?.[1];
+  if (!list && !post && !id) return missing();
+  if (url.protocol!=='https:' || url.search) return fail(400,'https_without_query_required');
+  const method = post ? 'POST' : 'GET';
+  if (request.method!==method) return fail(405,'method_not_allowed',{allow:method});
+  const origin = request.headers.get('origin'), site = request.headers.get('sec-fetch-site');
+  if (((post || origin!==null) && origin!==url.origin) || (site!==null && site!=='same-origin'))
+    return fail(403,'origin_not_allowed');
+  const db = env.DB;
+  if (!db) return unavailable();
+  try {
+    const raw = readCookie(request);
+    const denied = () => list ? openBrowser(db) : id ? missing() : fail(403,'browser_required');
+    if (!raw) return await denied();
+    const submission = post ? await readSubmission(request) : null;
+    if (submission instanceof Response) return submission;
+    const bind = [await hash(raw),crypto.randomUUID()];
+    const charge = db.prepare(`UPDATE evo_mvp_task_sessions SET minute=${MINUTE},
+      used=CASE WHEN minute<${MINUTE} THEN 1 ELSE used+1 END,permit=?
+      WHERE browser_hash=? AND expires_at>${NOW} AND (minute<${MINUTE} OR (minute=${MINUTE} AND used<?))
+      RETURNING 1 AS admitted`).bind(bind[1],bind[0],CALLS_PER_MIN);
+    const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
+      WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
+    const work = list ? directory(db,bind) : id ? detail(db,bind,id) : create(db,bind,submission);
+    const batch = await db.batch([charge,active,...work]);
+    if (!batch.every(r=>r.success)) return unavailable();
+    const [gate,state,...results] = batch;
+    if (!gate.results.length) return state.results.length ? busy() : await denied();
+    if (post) return receipt(submission,results);
+    const first = results[0].results, second = results[1].results;
+    if (list) return json(200,{items:first,tasks:second});
+    return first.length ? json(200,{...first[0],replies:second}) : missing();
+  } catch { return unavailable(); }
+}
