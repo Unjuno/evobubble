@@ -1,8 +1,9 @@
-import { mvpIssueTicket, mvpTokenHash, mvpAllowedCte, mvpCharge, mvpActive } from './ticket.mjs';
+import { mvpAuth } from './ticket-auth.mjs';
 import { MVP_POST_FEED_TOOLS, prepareMvpPostFeed, finishMvpPostFeed } from './post-feed.mjs';
 import { SIGNAL_TOOLS, SIGNAL_NAMES, parseSignal, signalStatements, signalResult } from './signals.mjs';
 import { rankFeed } from './rank.mjs';
 
+const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge,mvpActive}=mvpAuth;
 const mvpTools=Object.freeze([...MVP_POST_FEED_TOOLS,...SIGNAL_TOOLS]);
 
 const ENDPOINT = '/api/agent/mcp';
