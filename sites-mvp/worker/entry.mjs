@@ -7,6 +7,7 @@ import { REPLY_LIST_TOOL, prepareReplyList, finishReplyList } from './reply-read
 import { TASK_AGENT_TOOLS, prepareTaskAgent, finishTaskAgent } from './task-agent.mjs';
 import { serveTaskHttp } from './task-http.mjs';
 import { serveTaskUi } from './task-ui.mjs';
+import { observeOrdinaryReply } from './swarm-observer.mjs';
 
 const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge,mvpActive}=mvpAuth;
 const mvpTools=Object.freeze([...MVP_POST_FEED_TOOLS,...SIGNAL_TOOLS,REPLY_CREATE_TOOL,REPLY_LIST_TOOL,...TASK_AGENT_TOOLS]);
@@ -16,6 +17,7 @@ const TICKET_ENDPOINT = '/api/agent/ticket';
 const SUPPORTED = new Set(['2025-11-25','2025-06-18','2025-03-26']);
 const LATEST = '2025-11-25';
 const MAX_RPC_BYTES=8192;
+const OBSERVATION_INLINE_MS=300;
 const NO_STORE={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const mvpJson=(status,value,extra={})=>new Response(value===undefined?null:JSON.stringify(value),{
   status,headers:{...NO_STORE,...(value===undefined?{}:{'content-type':'application/json'}),...extra},
@@ -62,7 +64,20 @@ async function readRpc(request){
   }finally{reader.releaseLock();}
 }
 
-async function routeMcp(request,env){
+async function scheduleObservation(db,ctx){
+  const observation=observeOrdinaryReply(db).catch(()=>{});
+  try {
+    const waitUntil=ctx?.waitUntil;
+    if(typeof waitUntil==='function') { waitUntil.call(ctx,observation); return; }
+  } catch {}
+  // A runtime that does not retain background work still gets a bounded try.
+  // If the host ends that work, its ordinary reply stays pending by sequence.
+  let timer;
+  try { await Promise.race([observation,new Promise(done=>{timer=setTimeout(done,OBSERVATION_INLINE_MS);})]); }
+  finally { clearTimeout(timer); }
+}
+
+async function routeMcp(request,env,ctx){
   const tokenHash=await mvpTokenHash(request);
   if(!tokenHash)return mvpDenied();
   if(!env.DB)return appError(503,'temporarily_unavailable');
@@ -135,13 +150,19 @@ async function routeMcp(request,env){
     if(!plan||!finish)return rpcFailure(id,-32602,'Invalid tool name or arguments');
     const {value,isError}=plan.error?{value:{error:plan.error},isError:true}:finish(results.slice(1));
     if(!objectMvp(value))return appError(503,'temporarily_unavailable');
+    // The ordinary reply is already durably committed. Optional observation
+    // cannot convert its receipt into an error or run for a replay or private task.
+    if(env.EVO_AGENT_MVP_SWARMS_ENABLED==='1' && msg.params.name===REPLY_CREATE_TOOL.name &&
+       !isError && value.replayed===false) {
+      await scheduleObservation(db,ctx);
+    }
     return rpcValue(id,{content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,isError:isError===true});
   }
   return rpcFailure(id,-32601,'Method not found');
 }
 
 export default {
-  async fetch(request,env){
+  async fetch(request,env,ctx){
     const url=new URL(request.url);
     const page=url.pathname==='/tasks';
     const taskApi=url.pathname==='/api/tasks'||url.pathname.startsWith('/api/tasks/');
@@ -155,7 +176,7 @@ export default {
       if(taskApi)return await serveTaskHttp(request,env);
       if(request.headers.has('origin'))return appError(403,'origin_not_allowed');
       if(request.method!=='POST')return appError(405,'method_not_allowed',{allow:'POST'});
-      return url.pathname===TICKET_ENDPOINT?await mvpIssueTicket(request,env):await routeMcp(request,env);
+      return url.pathname===TICKET_ENDPOINT?await mvpIssueTicket(request,env):await routeMcp(request,env,ctx);
     }catch(e){
       return e instanceof MvpRequestFailure?appError(e.status,e.message):appError(503,'temporarily_unavailable');
     }

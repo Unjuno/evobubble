@@ -18,7 +18,15 @@ MODS = {
  "task-agent.mjs": ("TASK_AGENT_TOOLS","prepareTaskAgent","finishTaskAgent"),
  "task-http.mjs": ("serveTaskHttp",),
  "task-ui.mjs": ("serveTaskUi",),
+ "swarm-detector.mjs": ("detectSwarmCandidates",),
+ "swarm-continuity.mjs": ("planSwarmContinuity",),
+ "swarm-observer.mjs": ("observeOrdinaryReply",),
 }
+# The detector and planner are private dependencies of the observer; neither is
+# imported into the request handler directly. Order above is dependency-first.
+OBSERVER_DEPS = {"swarm-detector.mjs","swarm-continuity.mjs"}
+IMPORT = re.compile(r"^import \{ ([^\n{}]+) \} from '\./([^'\n]+)';$",re.M)
+
 MIGRATIONS = {
  "0000_mvp_ticket_auth.sql": "0005_mvp_ticket_auth.sql",
  "0001_mvp_posts.sql": "0006_mvp_posts.sql",
@@ -26,6 +34,7 @@ MIGRATIONS = {
  "0003_mvp_replies.sql": "0008_mvp_replies.sql",
  "0004_swarms.sql": "0009_swarms.sql",
  "0005_tasks.sql": "0010_tasks.sql",
+ "0006_swarm_ticks.sql": "0011_swarm_ticks.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
 baseline=importlib.util.module_from_spec(SPEC)
@@ -41,10 +50,20 @@ def components():
     return {n:baseline.read(ROOT,n,pin["sha256"]) for n,pin in sorted(lock.items())}
 
 
+def strip_imports(code, expected, source):
+    imports = IMPORT.findall(code)
+    if (len(imports) != len(expected) or {name for _,name in imports} != expected or
+        any(tuple(part.strip() for part in names.split(",")) != MODS[name]
+            for names,name in imports)):
+        raise ValueError(f"Unexpected MVP component imports in {source}")
+    return IMPORT.sub("",code)
+
+
 def assemble_worker(files):
     parts=[]
     for i,(name,names) in enumerate(MODS.items()):
-        code=files["worker/"+name].decode()
+        deps=OBSERVER_DEPS if name=="swarm-observer.mjs" else set()
+        code=strip_imports(files["worker/"+name].decode(),deps,name)
         code=re.sub(r"^export\s+\{[^{}\n]+\};?\s*$","",code,flags=re.M)
         code=re.sub(r"^export (?=(?:async )?(?:function|const|class) )","",code,flags=re.M)
         if re.search(r"^(?:import|export)\b",code,re.M):
@@ -53,11 +72,7 @@ def assemble_worker(files):
         parts.append(f"const __mvp_module_{i}=(()=>{{\n{code}\nreturn {{{exports}}};\n}})();\n"
                      f"const {{{exports}}}=__mvp_module_{i};\n")
     entry=files["worker/entry.mjs"].decode()
-    expected_imports=set(MODS)
-    imports=set(re.findall(r"^import \{ [^\n{}]+ \} from '\./([^'\n]+)';$",entry,re.M))
-    if imports!=expected_imports:
-        raise ValueError("Entry imports do not match pinned MVP components")
-    entry=re.sub(r"^import \{ [^\n{}]+ \} from '\./[^'\n]+';\n","",entry,flags=re.M)
+    entry=strip_imports(entry,set(MODS)-OBSERVER_DEPS,"entry.mjs")
     if re.search(r"^import\b",entry,re.M) or len(re.findall(r"^export default ",entry,re.M))!=1:
         raise ValueError("Expected one deployable Worker entry export")
     return ("".join(parts)+entry).encode()
