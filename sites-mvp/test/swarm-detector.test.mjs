@@ -74,3 +74,54 @@ test('input limits fail closed instead of interpreting a partial observation as 
   assert.throws(() => detectSwarmCandidates(fiftyPlus(64),horizon),
     {name:'RangeError',message:'swarm_observation_too_large'});
 });
+
+test('a short midpoint-straddling burst cannot mimic persistent reciprocal exchanges', () => {
+  const m = OBS-W, short = [
+    edge('a','b',m-20),edge('b','a',m-20),
+    edge('a','b',m+20),edge('b','a',m+20)
+  ];
+  const oneLongDirection = [...short,edge('a','b',m-480)];
+  const exact = [...oneLongDirection,edge('b','a',m+480)];
+  const brief = detectSwarmCandidates(short,horizon);
+  assert.deepEqual(brief.candidates,[]);
+  assert.equal(brief.metrics.rejected_short_span_pairs,1);
+  assert.deepEqual(detectSwarmCandidates(oneLongDirection,horizon).candidates,[]);
+  assert.deepEqual(members(detectSwarmCandidates(exact,horizon).candidates),[['a','b']]);
+  assert.equal(detectSwarmCandidates(exact,horizon).metrics.rejected_short_span_pairs,0);
+});
+
+test('candidate blocks match an exhaustive independent connectivity oracle for all five-actor graphs', () => {
+  const ids = [...'abcde'], edges = ids.flatMap((a,i)=>ids.slice(i+1).map(b=>[a,b]));
+  function expected(edges) {
+    const whole = new Set(edges.map(([a,b]) => a+b));
+    const paired = (a,b) => whole.has(a<b ? a+b : b+a);
+    function connected(nodes) {
+      const queue = [nodes[0]], reached = new Set(queue);
+      for (let i=0;i<queue.length;i++) for (const n of nodes) {
+        if (reached.has(n) || !paired(n,queue[i])) continue;
+        reached.add(n); queue.push(n);
+      }
+      return reached.size===nodes.length;
+    }
+    // Enumerate vertex subsets. A valid maximal block stays connected if any
+    // one vertex is removed. This does not depend on Tarjan or DFS low-links.
+    const subsets = [];
+    for (let code=1;code<1<<ids.length;code++) {
+      const nodes = ids.filter((_,i)=>!!(code & (1<<i)));
+      if (nodes.length<3) continue;
+      if (nodes.every((_,i)=>connected(nodes.filter((_,j)=>j!==i)))) subsets.push(nodes);
+    }
+    const cohorts = subsets.filter(s => !subsets.some(next => next.length>s.length && s.every(id=>next.includes(id))))
+      .filter(s => 5*edges.filter(e=>e.every(v=>s.includes(v))).length >= 1.5*s.length*(s.length-1));
+    for (const [a,b] of edges) {
+      if (edges.filter(e=>e.includes(a)).length===1 && edges.filter(e=>e.includes(b)).length===1)
+        cohorts.push([a,b]);
+    }
+    return cohorts.map(g=>g.join('')).sort();
+  }
+  for (let code=0;code<1<<edges.length;code++) {
+    const graph = edges.filter((_,i)=>!!(code & (1<<i)));
+    assert.deepEqual(members(detectSwarmCandidates(stable(graph),horizon).candidates).map(g=>g.join('')),
+      expected(graph),'graph index '+code);
+  }
+});
