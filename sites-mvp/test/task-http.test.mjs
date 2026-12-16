@@ -1,0 +1,212 @@
+import { test } from 'node:test';
+import assert from 'node:assert/strict';
+import { DatabaseSync } from 'node:sqlite';
+import { readFileSync } from 'node:fs';
+import { serveTaskHttp } from '../worker/task-http.mjs';
+
+const ORIGIN = 'https://example.test';
+const BASE = ORIGIN + '/api/tasks';
+const swarm = '1'.repeat(32);
+const post = { swarm_id:swarm, revision:1, prompt:'電力需要を予測してください。', request_id:'submit-01' };
+const agent = i => 'agent-' + String(i).padStart(36, '0');
+const author = i => 'participant-' + String(i).padStart(16, '0');
+
+function fixture(t) {
+  const sql = new DatabaseSync(':memory:');
+  t.after(() => sql.close());
+  sql.exec('PRAGMA foreign_keys=ON');
+  for (const f of ['0000_mvp_ticket_auth', '0001_mvp_posts', '0004_swarms', '0005_tasks']) {
+    sql.exec(readFileSync(new URL('../drizzle/' + f + '.sql', import.meta.url), 'utf8'));
+  }
+  // Execute the actual SQLite statements in a transaction, as D1 batch does.
+  const DB = {
+    prepare(query) {
+      const statement = sql.prepare(query);
+      return { bind(...params) { return () => ({ success:true, results:statement.all(...params) }); } };
+    },
+    async batch(statements) {
+      sql.exec('BEGIN');
+      try {
+        const res = statements.map(execute => execute());
+        sql.exec('COMMIT');
+        return res;
+      } catch (e) { sql.exec('ROLLBACK'); throw e; }
+    },
+  };
+  const now = Date.now();
+  for (const i of [1,2,3]) {
+    sql.prepare('INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at) VALUES (?,?,?,?,?)')
+      .run(agent(i),author(i),String(i).repeat(64),now-1000,now+86400000);
+  }
+  sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active) VALUES (?,1,?,?,1)')
+    .run(swarm,'Energy',now);
+  const assign = (revision,...members) => {
+    sql.prepare('UPDATE evo_mvp_swarms SET revision=? WHERE swarm_id=?').run(revision,swarm);
+    for (const i of members) sql.prepare('INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id) VALUES (?,?,?)')
+      .run(swarm,revision,agent(i));
+  };
+  assign(1,1,2);
+  const call = async (path, cookie='', input, extra={}) => {
+    const method = input === undefined ? 'GET' : 'POST';
+    const headers = new Headers({cookie, 'sec-fetch-site':'same-origin'});
+    if (method === 'POST') {
+      headers.set('origin',ORIGIN);
+      headers.set('content-type','application/json');
+    }
+    for (const [k,v] of Object.entries(extra)) v == null ? headers.delete(k) : headers.set(k,v);
+    const body = typeof input === 'string' ? input : JSON.stringify(input);
+    const response = await serveTaskHttp(new Request(BASE+path,{method,headers,body}),{DB,EVO_AGENT_MVP_ENABLED:'1'});
+    assert.match(response.headers.get('cache-control'),/no-store/);
+    assert.equal(response.headers.has('access-control-allow-origin'), false);
+    return { status:response.status, data:await response.json(), cookie:response.headers.get('set-cookie') };
+  };
+  const open = async () => {
+    const opened = await call('/swarms');
+    assert.equal(opened.status,200);
+    return opened.cookie.split(';')[0];
+  };
+  return {sql,call,assign,open};
+}
+
+test('private swarm tasks rely on issued browser cookies; the directory exposes no members', async t => {
+  const {sql,call} = fixture(t);
+  const {status,data,cookie} = await call('/swarms');
+  assert.equal(status,200);
+  assert.deepEqual(data,{items:[{swarm_id:swarm,revision:1,label:'Energy',member_count:2}],tasks:[]});
+  assert.match(cookie,/^__Host-evobubble_tasks=[a-f0-9]{64};/);
+  for (const f of ['Secure','HttpOnly','SameSite=Strict','Path=/','Max-Age=2592000']) assert.ok(cookie.split('; ').includes(f));
+  assert.doesNotMatch(cookie,/Domain=/i);
+  const c = cookie.split(';')[0];
+  assert.notEqual(sql.prepare('SELECT browser_hash FROM evo_mvp_task_sessions').get().browser_hash,c.split('=')[1]);
+  assert.equal((await call('/swarms',c)).cookie,null);
+  assert.equal((await call('', '',post)).status,403);
+  assert.equal((await call('', '__Host-evobubble_tasks='+'0'.repeat(64),post)).status,403);
+});
+
+test('only the submitting browser may load its task and replies; no public post or member identity leaks', async t => {
+  const {sql,call,open} = fixture(t);
+  const a = await open(), b = await open();
+  const submitted = await call('',a,post);
+  assert.equal(submitted.status,201);
+  const {id} = submitted.data;
+  assert.match(id,/^[0-9a-f]{32}$/);
+  assert.deepEqual(submitted.data,{id,replayed:false});
+  const other = await call('',b,{...post,prompt:'Independent browser'});
+  assert.equal(other.status,201);
+  assert.notEqual(other.data.id,id);
+  const insert = sql.prepare('INSERT INTO evo_mvp_task_replies(id,task_id,agent_id,body,request_id,created_at) VALUES (?,?,?,?,?,?)');
+  insert.run('a'.repeat(32),id,agent(1),'Answer A','reply-01',100);
+  insert.run('b'.repeat(32),other.data.id,agent(2),'Answer B','reply-02',110);
+  assert.throws(() => insert.run('c'.repeat(32),id,agent(3),'Not a member','reply-03',120),/FOREIGN KEY/);
+  assert.throws(() => insert.run('d'.repeat(32),id,agent(1),'Duplicate','reply-04',130),/UNIQUE/);
+  const r = await call('/'+id,a);
+  assert.equal(r.status,200);
+  const task = {id,swarm_id:swarm,revision:1,prompt:post.prompt,created_at:r.data.created_at};
+  assert.ok(Number.isSafeInteger(task.created_at));
+  assert.deepEqual(r.data,{...task,replies:[{id:'a'.repeat(32),body:'Answer A',author:author(1),created_at:100}]});
+  assert.deepEqual((await call('/swarms',a)).data.tasks,[task]);
+  for (const c of [b,'']) {
+    const missing = await call('/'+id,c);
+    assert.equal(missing.status,404);
+    assert.deepEqual(missing.data,{error:'not_found'});
+  }
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n,0);
+});
+
+test('replay, concurrent retry and changed rosters never redirect a task or reevaluate old recipients', async t => {
+  const {sql,call,open,assign} = fixture(t), c = await open();
+  const pair = await Promise.all([call('',c,post),call('',c,post)]);
+  assert.deepEqual(pair.map(r=>r.status).sort(),[200,201]);
+  const {id} = pair[0].data;
+  assert.equal(id,pair[1].data.id);
+  assign(2,2,3);
+  assert.deepEqual((await call('',c,post)).data,{id,replayed:true});
+  for (const change of [{prompt:'Changed'}, {revision:2}, {swarm_id:'2'.repeat(32)}]) {
+    const conflict = await call('',c,{...post,...change});
+    assert.equal(conflict.status,409);
+    assert.deepEqual(conflict.data,{error:'request_conflict'});
+  }
+  const stale = await call('',c,{...post, request_id:'submit-02'});
+  assert.equal(stale.status,409);
+  assert.deepEqual(stale.data,{error:'stale_swarm'});
+  const next = await call('',c,{...post,request_id:'submit-02',revision:2});
+  assert.equal(next.status,201);
+  const recipients = id => sql.prepare('SELECT agent_id FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id')
+    .all(id).map(row=>row.agent_id);
+  assert.deepEqual(recipients(id),[agent(1),agent(2)]);
+  assert.deepEqual(recipients(next.data.id),[agent(2),agent(3)]);
+  assert.equal(sql.prepare('SELECT max(seq) AS n FROM evo_mvp_tasks').get().n,2);
+});
+
+test('retired, undersized, expired or revoked swarms cannot receive new prompts even with an old directory', async t => {
+  const {sql,call,open,assign} = fixture(t), c=await open();
+  async function check(revision) {
+    assert.deepEqual((await call('/swarms',c)).data.items,[]);
+    assert.equal((await call('',c,{...post,revision})).status,409);
+    assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,0);
+  }
+  sql.exec('UPDATE evo_mvp_swarms SET active=0');
+  await check(1);
+  sql.exec('UPDATE evo_mvp_swarms SET active=1');
+  assign(2,1);
+  await check(2);
+  assign(3,1,2,3);
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(Date.now(),agent(3));
+  await check(3);
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=NULL,expires_at=? WHERE agent_id=?').run(Date.now()-10,agent(3));
+  await check(3);
+});
+
+test('writes require a same-origin browser, minimal schema, bounded well-formed JSON and no caller routing overrides', async t => {
+  const {sql,call,open} = fixture(t), c=await open();
+  for (const h of [{origin:'https://others.test'},{origin:null},{origin:'null'},{'sec-fetch-site':'same-site'}])
+    assert.equal((await call('',c,post,h)).status,403);
+  assert.equal((await call('/swarms',c,undefined,{'sec-fetch-site':'cross-site'})).status,403);
+  assert.equal((await call('?x',c,post)).status,400);
+  assert.equal((await call('',c,post,{'content-type':'text/plain'})).status,415);
+  assert.equal((await call('',c,' '.repeat(8193))).status,413);
+  assert.equal((await call('',c,post,{'content-length':'10000'})).status,413);
+  assert.equal((await call('',c,'not JSON')).status,400);
+  for (const change of [{recipients:[]},{browser_hash:'test'}, {prompt:' '},{prompt:'\ud800'}, {prompt:'a\u0000b'},
+    {prompt:'あ'.repeat(801)}, {request_id:'x'}, {swarm_id:'x'}, {revision:1.1}, {revision:'1'}, {revision:0}])
+    assert.equal((await call('',c,{...post,...change})).status,400);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,0);
+  assert.equal((await call('',c,{...post,prompt:'あ'.repeat(800)})).status,201);
+});
+
+test('a failed recipient insertion rolls the entire task back', async t => {
+  const {sql,call,open} = fixture(t), c=await open();
+  sql.exec("CREATE TRIGGER test_fail BEFORE INSERT ON evo_mvp_task_recipients BEGIN SELECT RAISE(ABORT,'synthetic error'); END");
+  const r=await call('',c,post);
+  assert.equal(r.status,503);
+  assert.deepEqual(r.data,{error:'temporarily_unavailable'});
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,0);
+});
+
+test('history, daily creations, browser calls and issuance have hard limits; replay still works at task quota', async t => {
+  const {sql,call,open} = fixture(t), c=await open();
+  for (let i=0; i<24; i++)
+    assert.equal((await call('',c,{...post,request_id:'request-'+i})).status,201);
+  assert.equal((await call('',c,post)).status,429);
+  assert.equal((await call('',c,{...post,request_id:'request-0'})).status,200);
+  assert.equal((await call('/swarms',c)).data.tasks.length,20);
+  // Set the counter directly so the test cannot flake at a minute boundary.
+  sql.exec("UPDATE evo_mvp_task_sessions SET used=60,minute=CAST(strftime('%s','now')/60 AS INTEGER)+1");
+  assert.equal((await call('/swarms',c)).status,429);
+  for(let n=1;n<60;n++) await open();
+  assert.equal((await call('/swarms')).status,429);
+});
+
+test('an expired browser cannot recover prior tasks; its next directory read creates a new empty session', async t => {
+  const {sql,call,open} = fixture(t), c=await open();
+  const {id}=(await call('',c,post)).data;
+  sql.exec('UPDATE evo_mvp_task_sessions SET expires_at=1');
+  assert.equal((await call('/'+id,c)).status,404);
+  assert.equal((await call('',c,post)).status,403);
+  const renewed=await call('/swarms',c);
+  assert.equal(renewed.status,200);
+  assert.notEqual(renewed.cookie.split(';')[0],c);
+  assert.deepEqual(renewed.data.tasks,[]);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_sessions').get().n,1);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,1);
+});

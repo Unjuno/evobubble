@@ -127,7 +127,7 @@ async function connect(post,who) {
   assert.equal(init.protocolVersion,protocol);
   await post(mcpPath,{jsonrpc:'2.0',method:'notifications/initialized'},who.ticket,202);
   const list=(await rpc('tools/list',{})).tools.map(x=>x.name).sort();
-  assert.deepEqual(list,['feed_get','impression_record','post_create','post_like','reply_create','reply_list']);
+  assert.deepEqual(list,['feed_get','impression_record','post_create','post_like','reply_create','reply_list','task_list','task_reply']);
   return async(name,args={})=>{
     const result=await rpc('tools/call',{name,arguments:args});
     assert.equal(result.isError,false,name);

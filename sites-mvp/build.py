@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Build a deterministic headless EvoBubble MVP Worker without deploying it."""
+"""Build a deterministic EvoBubble Worker without deploying it."""
 from __future__ import annotations
 import argparse
 import importlib.util
@@ -15,12 +15,17 @@ MODS = {
  "rank.mjs": ("rankFeed",),
  "reply-write.mjs": ("REPLY_CREATE_TOOL","prepareReplyCreate","finishReplyCreate"),
  "reply-read.mjs": ("REPLY_LIST_TOOL","prepareReplyList","finishReplyList"),
+ "task-agent.mjs": ("TASK_AGENT_TOOLS","prepareTaskAgent","finishTaskAgent"),
+ "task-http.mjs": ("serveTaskHttp",),
+ "task-ui.mjs": ("serveTaskUi",),
 }
 MIGRATIONS = {
  "0000_mvp_ticket_auth.sql": "0005_mvp_ticket_auth.sql",
  "0001_mvp_posts.sql": "0006_mvp_posts.sql",
  "0002_mvp_signals.sql": "0007_mvp_signals.sql",
  "0003_mvp_replies.sql": "0008_mvp_replies.sql",
+ "0004_swarms.sql": "0009_swarms.sql",
+ "0005_tasks.sql": "0010_tasks.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
 baseline=importlib.util.module_from_spec(SPEC)
@@ -30,7 +35,7 @@ SPEC.loader.exec_module(baseline)
 def components():
     with (ROOT/"components.lock.json").open(encoding="utf8") as file:
         lock=json.load(file)
-    expected={"worker/"+n for n in [*MODS,"entry.mjs"]}|{"drizzle/"+n for n in MIGRATIONS}
+    expected={"worker/"+n for n in [*MODS,"entry.mjs","swarm-registry.mjs"]}|{"drizzle/"+n for n in MIGRATIONS}
     if set(lock)!=expected:
         raise ValueError("Unexpected MVP baseline lock file listing")
     return {n:baseline.read(ROOT,n,pin["sha256"]) for n,pin in sorted(lock.items())}
@@ -58,6 +63,15 @@ def assemble_worker(files):
     return ("".join(parts)+entry).encode()
 
 
+def standalone(files):
+    """Fresh database only. No host identity, inherited data or detector endpoint."""
+    return {
+        "dist/server/index.js": assemble_worker(files),
+        "operator/swarm-registry.mjs": files["worker/swarm-registry.mjs"],
+        **{"dist/drizzle/"+name: files["drizzle/"+name] for name in MIGRATIONS},
+    }
+
+
 def assemble(private,files):
     manifest=json.loads(baseline.read(private,".openai/hosting.json",baseline.HOSTING_V9))
     if set(manifest)!={"project_id","capabilities","d1"} or not manifest["project_id"] or manifest["d1"]!="DB":
@@ -78,17 +92,23 @@ def assemble(private,files):
 def main():
     p=argparse.ArgumentParser(description=__doc__)
     group=p.add_mutually_exclusive_group(required=True)
+    group.add_argument("--standalone",action="store_true",help="New empty database: Worker, ordered MVP migrations and private registry library; no Site identity")
     group.add_argument("--worker-only",action="store_true",help="Build the same Worker for synthetic tests; no private Site source required")
     group.add_argument("--private-site-source",type=Path,help="Authorized export or checkout of exact private v9 source")
     p.add_argument("--output-dir",type=Path,required=True,help="Fresh child of an existing directory")
     a=p.parse_args()
     try:
         pinned=components()
-        files={"dist/server/index.js":assemble_worker(pinned)} if a.worker_only else assemble(a.private_site_source,pinned)
+        if a.standalone:
+            files,scope=standalone(pinned),"standalone-no-project"
+        elif a.worker_only:
+            files,scope={"dist/server/index.js":assemble_worker(pinned)},"worker-only"
+        else:
+            files,scope=assemble(a.private_site_source,pinned),"offline-package-not-deployed"
         receipt=baseline.write_bundle(a.output_dir,files)
-        print(json.dumps({**receipt,"scope":"worker-only" if a.worker_only else "offline-package-not-deployed",
-            "mapped_additive_migrations":MIGRATIONS,
-            "historical_migrations_included":0 if a.worker_only else len(baseline.APPLIED)},sort_keys=True))
+        print(json.dumps({**receipt,"scope":scope,
+            "mapped_additive_migrations":{n:n for n in MIGRATIONS} if a.standalone else MIGRATIONS,
+            "historical_migrations_included":len(baseline.APPLIED) if a.private_site_source else 0},sort_keys=True))
     except (OSError,ValueError) as exc:
         p.exit(2,f"Build refused: {exc}\n")
 
