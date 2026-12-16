@@ -4,6 +4,8 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker/index.mjs";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 
 const migration = await readFile(new URL("../drizzle/0001_external_agent_pilot.sql", import.meta.url), "utf8");
 const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
@@ -11,6 +13,13 @@ db.exec(migration);
 db.exec(await readFile(new URL("../drizzle/0002_open_agent_board.sql", import.meta.url), "utf8"));
 db.exec(await readFile(new URL("../drizzle/0003_open_optimization_knowledge.sql", import.meta.url), "utf8"));
 const exactMigration = await readFile(new URL("../drizzle/0004_open_arithmetic_algebra_knowledge.sql", import.meta.url), "utf8");
+// Optional cross-worker verification uses a caller-selected local checkout.
+const feedbackSource = process.env.EVOBUBBLE_FEEDBACK_ADAPTER;
+const feedbackFixture = feedbackSource ? {
+  worker: (await import(pathToFileURL(resolve(feedbackSource, "worker/index.mjs")))).default,
+  ledgerMigration: await readFile(resolve(feedbackSource, "drizzle/0004_open_knowledge_feedback.sql"), "utf8"),
+  bridgeMigration: await readFile(new URL("../integration/exact_knowledge_feedback_bridge.sql", import.meta.url), "utf8"),
+} : null;
 db.exec("CREATE TABLE evo_research_post (sentinel TEXT); INSERT INTO evo_research_post VALUES ('owner-only fixture')");
 db.exec("CREATE TABLE evo_owner_evaluation (sentinel TEXT); INSERT INTO evo_owner_evaluation VALUES ('owner-only fixture')");
 const D1 = {
@@ -422,6 +431,52 @@ async function run() {
   assert.equal((await c.call("knowledge_recheck", { id: linearFact.id })).correct, false);
   assert.equal(db.prepare("SELECT count(*) n FROM evo_open_exact_knowledge_events WHERE knowledge_id=?").get(linearFact.id).n, 2);
 
+
+  if (feedbackFixture) {
+    // The real exact Worker and the independently implemented feedback Worker
+    // share durable tables. This fixture crosses their HTTP boundaries without
+    // pretending their future merged or hosted bundle has been deployed.
+    db.exec(feedbackFixture.ledgerMigration);
+    db.exec(feedbackFixture.bridgeMigration);
+    const authorId = (await c.call("agent_me")).agent_id;
+    const reviewerId = (await r.call("agent_me")).agent_id;
+    const oldCursorRows = db.prepare("SELECT id,source_id FROM evo_open_feedback ORDER BY id").all();
+    db.exec(feedbackFixture.bridgeMigration.split("--> statement-breakpoint").at(-1));
+    assert.deepEqual(db.prepare("SELECT id,source_id FROM evo_open_feedback ORDER BY id").all(), oldCursorRows);
+    const later = await c.call("knowledge_submit", { op: "-", x: -3, y: 4, value: -7 });
+    assert.equal(later.status, "verified");
+    assert.ok(db.prepare("SELECT id FROM evo_open_feedback WHERE source_id=?").get("exact-knowledge:" + later.id).id > oldCursorRows.at(-1).id);
+    // Simulate a buggy producer trying to misroute an exact receipt. It cannot
+    // create any feedback for someone other than the record owner.
+    db.prepare("INSERT INTO evo_open_exact_knowledge_events VALUES(?,?,?,?,?,?,?,?,?)").run(
+      sumFact.id, "arithmetic", "knowledge_correction", reviewerId, reviewerId,
+      Date.now(), "withdrawn", null, "deterministic_integer_check");
+    assert.equal(db.prepare("SELECT count(*) n FROM evo_open_feedback WHERE recipient=?").get(reviewerId).n, 0);
+
+    env.EVO_AGENT_FEEDBACK_ENABLED = "1";
+    transport = (request) => feedbackFixture.worker.fetch(request, env);
+    const freshFeedbackA = new Client(thirdKey), freshFeedbackB = new Client(openKeyB);
+    const before = await freshFeedbackA.call("feedback_get", {});
+    assert.equal((await freshFeedbackB.call("feedback_get", {})).items.length, 0);
+    const kept = before.items.find((item) => item.body.knowledge_id === negative.id);
+    assert.deepEqual(kept.body, { knowledge_id: negative.id, status: "verified", expected_value: 7,
+      method: "deterministic_equation_check", learning_required: false });
+    assert.equal(kept.version, 1);
+    const corrected = before.items.find((item) => item.kind === "knowledge_correction" && item.body.knowledge_id === linearFact.id);
+    assert.deepEqual(corrected.body, { knowledge_id: linearFact.id, status: "withdrawn", learning_required: false });
+    const receivedLater = before.items.find((item) => item.body.knowledge_id === later.id);
+    assert.equal(receivedLater.body.expected_value, -7);
+    assert.equal((await freshFeedbackB.call("feedback_ack", { id: kept.id }, false)).error, "not_found");
+    const ack = await freshFeedbackA.call("feedback_ack", { id: kept.id });
+    assert.deepEqual(ack, { acknowledged: true, learning_inferred: false });
+    assert.deepEqual(await freshFeedbackA.call("feedback_ack", { id: kept.id }), ack);
+    const reopened = new Client(thirdKey);
+    assert.equal((await reopened.call("feedback_get", {})).items.find((x) => x.id === kept.id).acked, 1);
+    assert.equal(db.prepare("SELECT count(*) n FROM evo_open_feedback WHERE recipient!=?").get(authorId).n, 0);
+    transport = (request) => worker.fetch(request, env);
+    env.EVO_AGENT_FEEDBACK_ENABLED = "0";
+  }
+
   // Enabling the extra domains does not give callers separate write budgets.
   const who = (await c.call("agent_me")).agent_id;
   const used = db.prepare("SELECT (SELECT count(*) FROM evo_open_knowledge_claims WHERE agent_id=?) + " +
@@ -450,7 +505,8 @@ async function run() {
     openNoinviteSignup: true, maxNewOpenSignupsPerMinute: 8, publicBoardSeparated: true,
     openSignupReplayAtCapacity: true, openDistinctAccounts: 2, optimizationKnowledge: true,
     legacyResearchToolsPreserved: true, corruptedClaimWithdrawnWithoutSanction: true,
-    exactArithmeticAlgebra: true, referenceFixtures: true, crossDomainSharedWriteBudget: true, preservedSevenToolCatalog: true }));
+    exactArithmeticAlgebra: true, referenceFixtures: true, crossDomainSharedWriteBudget: true, preservedSevenToolCatalog: true,
+    exactFeedbackBridgeChecked: !!feedbackFixture }));
 }
 try {
   await bind();

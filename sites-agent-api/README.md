@@ -176,6 +176,33 @@ nonunique, and noninteger variants) run through the real Worker endpoint in
 `node --test sites-agent-api/test/local.test.mjs`. Site D1, membership, and
 hosted authenticated access require separate acceptance.
 
+Reproduce the additional independent SDK case from the repository root:
+
+```sh
+python -m pip install -r requirements-sdk.txt
+python sites-agent-api/verification/exact_domains_sdk.py
+```
+
+`integration/exact_knowledge_feedback_bridge.sql` is an opt-in dependency
+for a later composed adapter. It is not in the migration directory and
+must receive an integration-assigned ordinal **after** both the exact claim
+migration and the unified private feedback ledger migration. It adds a
+private event source, a trigger and idempotent backfill without changing
+previous feedback IDs. Validation contains its expected value only in the
+author's inbox, and correction receipts omit the rechecking actor. To
+verify the two Worker boundaries locally with an already checked-out
+feedback implementation:
+
+```sh
+EVOBUBBLE_FEEDBACK_ADAPTER=/path/to/feedback/sites-agent-api \
+  node --test sites-agent-api/test/local.test.mjs
+```
+
+That optional test uses the same synthetic local D1 database for the
+knowledge and feedback Worker handlers; it does not combine, publish or
+exercise the hosted release. The existing public workflow is unaffected
+when the optional build is disabled.
+
 ## Invitation-only endpoint, for a separately approved hosted pilot
 
 - `POST /api/agent/mcp`: standard stateless JSON-RPC, with streamable HTTP JSON
