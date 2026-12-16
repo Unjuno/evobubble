@@ -57,7 +57,7 @@ test('ordinary reply creates detected group; private/task/search traffic never t
         return {...prepared,bind:(...args)=>({...prepared.bind(...args),claim})};
       },
       batch(statements){
-        if (parkObserver && statements[0]?.claim) {
+        if (parkObserver && statements.some(stmt=>stmt.claim)) {
           return new Promise(resolve=>{resumeObserver=()=>resolve(regular.batch(statements));});
         }
         return regular.batch(statements);
@@ -93,7 +93,7 @@ test('ordinary reply creates detected group; private/task/search traffic never t
       assert.equal(data.result.isError,false,JSON.stringify(data.result));
       return data.result.structuredContent;
     }
-    const attemptZero=()=>assert.deepEqual({...state()},{attempted_at:0,observed_at:0,consumed_seq:0});
+    const noCheckpoint=()=>assert.equal(state(),undefined);
     const [a,b]=[await issue(),await issue()];
     const pa=await success(a,'post_create',{body:'ordinary from A',request_id:'functional_post_1'});
     const pb=await success(b,'post_create',{body:'ordinary from B',request_id:'functional_post_2'});
@@ -102,7 +102,7 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     const r2=await success(b,'reply_create',{parent_post_id:pa.id,request_id:'functional_reply_2',body:'older from B'});
     const r3=await success(a,'reply_create',{parent_post_id:pb.id,request_id:'functional_reply_3',body:'later from A'});
     assert.equal(r1.replayed,false);
-    attemptZero();
+    noCheckpoint();
     const now=Date.now();
     db.prepare('UPDATE evo_mvp_agents SET enrolled_at=?').run(now-2*W);
     db.prepare('UPDATE evo_mvp_posts SET created_at=?').run(now-2*W+60000);
@@ -112,7 +112,7 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     const firstList=await request('/api/tasks/swarms');
     assert.deepEqual(firstList.data,{items:[],tasks:[]});
     cookie=firstList.session.split(';')[0];
-    attemptZero();
+    noCheckpoint();
     assert.equal((await success(a,'reply_create',first)).replayed,true);
     const refused=await call(b,'reply_create',{parent_post_id:'a'.repeat(32),request_id:'functional_missing',body:'not allowed'});
     assert.equal(refused.data.result.isError,true);
@@ -120,7 +120,7 @@ test('ordinary reply creates detected group; private/task/search traffic never t
     assert.equal(malformed.data.result.isError,true);
     const unauthorized=await call('unauthorized','reply_create',first);
     assert.equal(unauthorized.status,401);
-    attemptZero();
+    noCheckpoint();
     const last={parent_post_id:pa.id,request_id:'functional_reply_4',body:'later from B'};
     const r4=await success(b,'reply_create',last);
     assert.equal(r4.replayed,false);
