@@ -4,7 +4,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
 export const MVP_SWARM_LIMITS = Object.freeze({events:MVP_CAPACITY.swarmEvents,actors:MVP_CAPACITY.activeAgents,
-  members:MVP_CAPACITY.swarmMembers,groups:MVP_CAPACITY.swarmGroups});
+  members:MVP_CAPACITY.swarmMembers,groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs});
 const DAY_MS = 86_400_000;
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;
 const tooLarge = () => new RangeError('swarm_observation_too_large');

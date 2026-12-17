@@ -3,7 +3,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // Pure continuity plan for a complete trusted detector snapshot. A plan is not
 // a classifier, a transaction, or a public API. Apply inside the operator's
 // serialized write and keep its observation watermark even for an empty tick.
-const CONTINUITY_TTL = 7 * 86_400_000;
+const CONTINUITY_TTL = MVP_CAPACITY.swarmFreshMs;
 const CONTINUITY_LIMIT = 4096;
 const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const ms = n => Number.isSafeInteger(n) && n >= 0;

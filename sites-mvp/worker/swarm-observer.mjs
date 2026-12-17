@@ -3,7 +3,7 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP,groups:GROUP_CAP}=MVP_SWARM_LIMITS;
+const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS}=MVP_SWARM_LIMITS;
 const WINDOW=86400000;
 const TICK_RATE=900000, LEASE_MS=60000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -61,6 +61,9 @@ export async function observeOrdinaryReply(db) {
   try {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
         observed_at<=Math.max(previous_at,2*WINDOW)||hi<=consumed_seq) throw untrusted();
+    // Use the same fixed cut for reading and committing. Expired automatic
+    // rows stay stored for history, but no longer consume live registry slots.
+    const cutoff=observed_at-1-GROUP_FRESH_MS; // observed_at is the inclusive attempt cut plus one.
     const [agents,raw,currentRows]=await getBatch(db,[
       stmt(`SELECT agent_id,enrolled_at FROM evo_mvp_agents INDEXED BY evo_mvp_agents_live
         WHERE revoked_at IS NULL AND expires_at>${CLOCK} ORDER BY expires_at LIMIT ?`,AGENT_CAP+1),
@@ -73,10 +76,10 @@ export async function observeOrdinaryReply(db) {
         observed_at-2*WINDOW,observed_at,REPLY_CAP+1),
       stmt(`WITH recent AS MATERIALIZED (
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
-        WHERE active=1 ORDER BY updated_at DESC,swarm_id LIMIT ?
+        WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
       ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
           SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
-          ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,GROUP_CAP+1,ROSTER_CAP+1),
+          ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,GROUP_CAP+1,ROSTER_CAP+1),
     ]);
     if (agents.length>AGENT_CAP) throw atCapacity('actors');
     if (raw.length>REPLY_CAP) throw atCapacity('events');
@@ -123,6 +126,37 @@ export async function observeOrdinaryReply(db) {
         return false;
       }
     }
+    // An expired exact roster no longer owns a live slot, but an eligible
+    // rediscovery can renew its stable ID instead of making a duplicate row.
+    // Choose only from complete evidence; a revival costs one live slot.
+    const revived=[];
+    if (!degraded && plan.creates.length) {
+      const keys=plan.creates.map(c=>rosterKey(c.agent_ids));
+      const [rows]=await getBatch(db,[stmt(`WITH requested AS MATERIALIZED (
+        SELECT value AS roster FROM json_each(?)
+      ), matched AS MATERIALIZED (
+        SELECT q.roster,(SELECT s.swarm_id FROM evo_mvp_swarms s
+          WHERE s.active=1 AND s.automatic=1 AND s.updated_at<=?
+          AND q.roster=(SELECT json_group_array(agent_id) FROM (
+            SELECT agent_id FROM evo_mvp_swarm_members
+            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT ${ROSTER_CAP+1}))
+          ORDER BY s.updated_at DESC,s.swarm_id LIMIT 1) AS id
+        FROM requested q
+      ) SELECT s.swarm_id,s.revision,s.label,s.updated_at,s.active,s.automatic,m.roster
+        FROM matched m JOIN evo_mvp_swarms s ON s.swarm_id=m.id`,JSON.stringify(keys),cutoff)]);
+      const byRoster=new Map(rows.map(({roster,...row})=>[roster,{...row,agent_ids:JSON.parse(roster)}]));
+      plan.creates=plan.creates.filter(candidate=>{
+        const prior=byRoster.get(rosterKey(candidate.agent_ids));
+        if (!prior) return true;
+        revived.push(prior);
+        currentMap.set(prior.swarm_id,prior);
+        plan.updates.push({
+          swarm_id:prior.swarm_id,revision:prior.revision,label:prior.label,
+          agent_ids:candidate.agent_ids,observed_at,
+        });
+        return false;
+      });
+    }
     const creates=plan.creates.map(c=>({...c,swarm_id:crypto.randomUUID().replaceAll('-',''),revision:1}));
     const updates=plan.updates.map(c=>{
       const old=currentMap.get(c.swarm_id);
@@ -135,10 +169,11 @@ export async function observeOrdinaryReply(db) {
       return {...c,revision:c.revision+1};
     });
     const alive=[...new Set([...creates,...updates].flatMap(c=>c.agent_ids))];
-    const old=current.map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort(),c.automatic]);
+    const old=[...current,...revived].map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort(),c.automatic]);
     const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
       WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
-      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms WHERE active=1 LIMIT ${GROUP_CAP+1}))=?
+      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms
+        WHERE active=1 AND (automatic=0 OR updated_at>?) LIMIT ${GROUP_CAP+1}))=?
       AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
         ON s.swarm_id=json_extract(old.value,'$[0]') AND s.revision=json_extract(old.value,'$[1]')
         AND s.updated_at=json_extract(old.value,'$[2]') AND s.label=json_extract(old.value,'$[3]')
@@ -149,7 +184,7 @@ export async function observeOrdinaryReply(db) {
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)
-      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
+      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,cutoff,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
     const gate=[fence,observed_at];
     if(retires.length) statements.push(stmt(`WITH changes AS (
       SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev FROM json_each(?)
