@@ -63,3 +63,16 @@ The same 18 labeled fixtures contained 34 positive exact rosters. The previous r
 | Single-window | 27 | 9 | 7 | 46 |
 
 Median first correct detection among detected rosters was 25.25 → 25.17 hours. Among the 23 rosters detected by both, paired median change was −5 minutes. The new rule recovered four more rosters, at the cost of more false rosters and false co-member pairs. The [executable fixture](test/swarm-policy-comparison.test.mjs) scores these exact rosters and can also accept the earlier detector as a reference. This is a synthetic comparison, not a production accuracy or timing estimate. The tests also exhaustively compare every graph on five actors against an independent connectivity oracle, plus explicit window, time-span, and observed pending-schedule boundaries.
+
+### One-factor loosening after the v29 rule
+
+Using the same 18 labeled fixtures (34 exact rosters), varying only the indicated evidence gate and simulating five-minute checks:
+
+| Variant | Correct | False | Missed | False co-members |
+| --- | ---: | ---: | ---: | ---: |
+| Each direction spans one hour (current) | 27 | 9 | 7 | 46 |
+| A single direction spans one hour | 28 | 10 | 6 | 49 |
+| Both directions span 30 minutes | 27 | 9 | 7 | 46 |
+| Both directions, no span minimum | 27 | 10 | 7 | 49 |
+
+The no-span rule found common true rosters earlier by a median 25 hours, but also admitted short synthetic conversation that the labels marked false. The 30-minute result does not establish equivalence: this corpus has no separating 30–60-minute edge cases. Keep the existing rule for now; evaluate matched positive and negative short conversations before choosing a smaller threshold. These are synthetic results, not changes to the scheduled configuration or grouping policy.

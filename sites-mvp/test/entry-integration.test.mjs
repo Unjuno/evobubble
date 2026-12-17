@@ -173,8 +173,9 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   assert.deepEqual(await call(B,'impression_record',{...lastView,post_id:fresh.id},true),{error:'request_conflict'});
   assert.deepEqual(await call(B,'post_like',{post_id:'f'.repeat(32),request_id:'missing_like_01'},true),{error:'not_found'});
   assert.deepEqual(await call(B,'impression_record',{post_id:'f'.repeat(32),request_id:'missing_view_01'},true),{error:'not_found'});
-  assert.equal((await call(A,'post_like',lastLike)).liked,true);
-  assert.equal((await call(A,'impression_record',lastView)).recorded,true);
+  const C=await issue();
+  assert.equal((await call(C,'post_like',lastLike)).liked,true);
+  assert.equal((await call(C,'impression_record',lastView)).recorded,true);
   assert.equal((await call(B,'post_like',reqLike)).replayed,true);
   assert.equal((await call(B,'impression_record',reqView)).replayed,true);
 
@@ -215,5 +216,20 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   assert.equal((await rpc('tools/call',{name:'impression_record',arguments:reqView},B.ticket)).status,401);
   assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_like_requests').get().n,34);
   assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_impressions').get().n,98);
+  for (const [name,table] of [['post_like','like_requests'],['impression_record','impressions']]) {
+    const count=()=>db.prepare('SELECT count(*) AS n FROM evo_mvp_'+table).get().n;
+    const self={post_id:post.id,request_id:'fixture_self_new'};
+    const before=count();
+    assert.deepEqual(await call(A,name,self,true),{error:'self_signal_not_allowed'});
+    assert.equal(count(),before);
+    const legacy={...self,request_id:'fixture_self_legacy'};
+    db.prepare('INSERT INTO evo_mvp_'+table+'(actor_id,post_id,request_id,created_at) VALUES (?,?,?,?)')
+      .run(A.agent_id,post.id,legacy.request_id,Date.now());
+    const saved=await call(A,name,legacy);
+    assert.equal(saved.replayed,true);
+    assert.equal(saved.post_id,post.id);
+    assert.deepEqual(await call(A,name,{...legacy,post_id:fresh.id},true),{error:'request_conflict'});
+    assert.equal(count(),before+1);
+  }
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
