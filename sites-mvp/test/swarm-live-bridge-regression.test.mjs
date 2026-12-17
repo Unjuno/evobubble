@@ -1263,3 +1263,14 @@ test('dropping only the synthetic dead limit counters preserves all duties of v3
   assert.deepEqual([snapshot('evo_mvp_signup_gate'),snapshot('evo_mvp_quota')],permitBackup);
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('30-minute minimum applies to both directions in raw and resumable observation',async()=>{
+  const {detectSwarmCandidates,detectSwarmFromSpans}=await import('../worker/swarm-detector.mjs');
+  const observed_at=49*3_600_000,first=observed_at-2*3_600_000;
+  for(const [spanA,spanB,expected] of [[60000,60000,0],[1799999,1800000,0],[1800000,1800000,1],[3599999,3599999,1],[3600000,60000,0],[3600000,3600000,1]]){
+    const spans=[{from:'a',to:'b',first,last:first+spanA},{from:'b',to:'a',first,last:first+spanB}];
+    const raw=spans.flatMap(({from,to,first,last})=>[first,last].map(at=>({from,to,at,kind:'ordinary_reply'})));
+    assert.equal(detectSwarmCandidates(raw,{observed_at}).candidates.length,expected);
+    assert.equal(detectSwarmFromSpans(spans,{observed_at}).candidates.length,expected);
+  }
+});
