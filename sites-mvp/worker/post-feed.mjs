@@ -2,7 +2,7 @@
 const POST_ID=/^[a-f0-9]{32}$/, REPLAY=/^[A-Za-z0-9_-]{8,64}$/;
 const CURSOR=/^v1\.[1-9a-z][0-9a-z]{0,10}$/;
 const BODY_MAX=800, PAGE_MAX=20, PAGE_DEFAULT=10;
-const POST_TOTAL_MAX=4096, HISTORY_MAX=48;
+const HISTORY_MAX=48;
 const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const own=(x,k)=>Object.hasOwn(x,k), fail=(error)=>({error});
 const obj=(x)=>x!==null&&typeof x==="object"&&!Array.isArray(x);
@@ -36,16 +36,13 @@ function preparePost(db,auth,args) {
     !REPLAY.test(args.request_id)||!validText(args.body))return bad("post_create","invalid_arguments");
   const {allowedSql,bind}=auth, {request_id:requestId,body}=args;
   const id=crypto.randomUUID().replaceAll("-","");
-  const total="(SELECT count(*) FROM evo_mvp_posts)";
   return {name:"post_create",body,statements:[
     db.prepare(allowedSql+"INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) "+
-      "SELECT ?,p.agent_id,?,?,"+NOW+" FROM allowed p WHERE "+total+
-      "<? ON CONFLICT(agent_id,request_id) DO NOTHING").bind(...bind,id,requestId,body,POST_TOTAL_MAX),
-    db.prepare(allowedSql+"SELECT x.id,x.body,CASE WHEN x.id IS NOT NULL THEN NULL "+
-      "WHEN "+total+">=? THEN 'post_capacity' "+
-      "ELSE 'temporarily_unavailable' END AS refusal FROM allowed p "+
+      "SELECT ?,p.agent_id,?,?,"+NOW+" FROM allowed p WHERE true "+
+      "ON CONFLICT(agent_id,request_id) DO NOTHING").bind(...bind,id,requestId,body),
+    db.prepare(allowedSql+"SELECT x.id,x.body FROM allowed p "+
       "LEFT JOIN evo_mvp_posts x ON x.agent_id=p.agent_id AND x.request_id=?")
-      .bind(...bind,POST_TOTAL_MAX,requestId),
+      .bind(...bind,requestId),
   ]};
 }
 function prepareFeed(db,auth,args) {
@@ -95,8 +92,7 @@ export function finishMvpPostFeed(plan,results,rankFeed) {
     !results.every((r)=>r?.success&&Array.isArray(r.results)))return fail("temporarily_unavailable");
   if(plan.name==="post_create"){
     const saved=results[1].results[0], changes=results[0].meta?.changes;
-    if(!saved)return fail("temporarily_unavailable");
-    if(saved.refusal)return fail(saved.refusal);
+    if(!saved?.id)return fail("temporarily_unavailable");
     if(saved.body!==plan.body)return fail("request_conflict");
     if(!POST_ID.test(saved.id)||(changes!==0&&changes!==1))return fail("temporarily_unavailable");
     return {id:saved.id,replayed:changes===0};
