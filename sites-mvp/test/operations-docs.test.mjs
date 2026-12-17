@@ -9,7 +9,7 @@ test('operating documents match the shared admission and observation policy',()=
   const commas=n=>n.toLocaleString('en-US');
   const row=label=>ops.split('\n').find(x=>x.startsWith('| '+label));
   for(const [label,phrases] of [
-    ['Observer:',[q.registryPage+' groups per complete scan',commas(q.swarmEvents)+' raw']],
+    ['Observer:',[`Unmigrated fallback: ${q.registryPage} groups and ${commas(q.swarmEvents)} raw reply rows.`,'Migrated path:','no fixed group/raw total.']],
     ['Recipient directory:',[q.directoryPage+' groups per page']],
   ]) {
     const line=row(label); assert.ok(line,label);
