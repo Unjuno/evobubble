@@ -120,13 +120,26 @@ await new Promise(resolve=>server.listen(0,'127.0.0.1',resolve));
 const base='https://127.0.0.1:'+server.address().port;
 
  proc=spawn(chrome,['--headless','--no-sandbox','--disable-dev-shm-usage','--disable-background-networking',
-  '--disable-component-update','--no-first-run','--remote-debugging-port=0',
+  '--disable-component-update','--no-first-run','--remote-debugging-address=127.0.0.1','--remote-debugging-port=0',
   `--user-data-dir=${resolve(cwd,'profile')}`,`--ignore-certificate-errors-spki-list=${spki}`,'about:blank'],
   {stdio:['ignore','ignore','pipe']});
- let log='';
+ let log='',launchError;
  proc.stderr.on('data',data=>{log+=String(data);if(log.length>24000)log=log.slice(-12000);});
- await eventually(()=>/DevTools listening on ws:\/\/127\.0\.0\.1:/.test(log),'start looping Chromium');
- cdp=await devtools(log.match(/DevTools listening on (ws:\/\/127\.0\.0\.1:[^\s]+)/)[1]);
+ proc.on('error',error=>{launchError=error;});
+ let port,endpoint;
+ const portFile=resolve(cwd,'profile','DevToolsActivePort');
+ try{
+  await eventually(()=>{
+    if(launchError||proc.exitCode!==null)return true;
+    if(!existsSync(portFile))return false;
+    [port,endpoint]=readFileSync(portFile,'utf8').trim().split('\n');
+    return /^\d+$/.test(port)&&/^\/devtools\/browser\/[a-f0-9-]+$/.test(endpoint);
+  },'start isolated Chromium',15);
+ }catch(error){
+   throw new Error(error.message+': '+log.slice(-1600));
+ }
+ if(launchError||proc.exitCode!==null)throw new Error('Chromium startup failed: '+(launchError?.message??proc.exitCode)+' '+log.slice(-1600));
+ cdp=await devtools('ws://127.0.0.1:'+port+endpoint);
  const page=await tab(cdp), peer=await tab(cdp);
  const phrase='Synthetic private task body, never stored locally';
  const amount=()=>db.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n;
