@@ -4,8 +4,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 const COOKIE = '__Host-evobubble_tasks';
 const DAY = 86_400_000, TTL = 30 * DAY, MAX_BYTES = 8192;
 const AUTOMATIC_FRESH_MS = MVP_CAPACITY.swarmFreshMs;
-const {browserSessions:MAX_SESSIONS,browserIssuancePerRollingMinute:ISSUES_PER_MIN,
-  browserCallsPerCalendarMinute:CALLS_PER_MIN,directoryPage:DIRECTORY_PAGE,swarmMembers:MAX_SWARM_MEMBERS}=MVP_CAPACITY;
+const {directoryPage:DIRECTORY_PAGE,swarmMembers:MAX_SWARM_MEMBERS}=MVP_CAPACITY;
 const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const MINUTE = 'CAST(' + NOW + '/60000 AS INTEGER)';
 const HEX_ID = /^[0-9a-f]{32}$/;
@@ -18,7 +17,6 @@ const json = (status,value,extra={}) => new Response(JSON.stringify(value),{stat
 const fail = (status,error,extra) => json(status,{error},extra);
 const unavailable = () => fail(503,'temporarily_unavailable');
 const missing = () => fail(404,'not_found');
-const busy = () => fail(429,'rate_limit',{'retry-after':'60'});
 
 function readCookie(request) {
   const matches = (request.headers.get('cookie') || '').split(';')
@@ -59,10 +57,10 @@ async function readSubmission(request) {
   return value;
 }
 
-// Each statement in a batch is gated by the same one-use permit and browser hash.
+// Every statement that accesses private data checks the authenticated browser hash and expiry.
 const BROWSER = `WITH browser AS (
   SELECT browser_hash FROM evo_mvp_task_sessions
-  WHERE browser_hash=? AND permit=? AND expires_at>${NOW}
+  WHERE browser_hash=? AND expires_at>${NOW}
 ) `;
 function live(one=false) {
   // A partly expired detection is stale, not a new, smaller set of addressees.
@@ -86,12 +84,12 @@ function readDirectoryCursor(url) {
   return [time,time,parts[2]];
 }
 
-function directory(db,bind,cursor=null) {
+function directory(db,bind,cursor=null,{fresh=false}={}) {
   const page=db.prepare(BROWSER+live()+`SELECT swarm_id,revision,label,updated_at,member_count FROM live,browser
     ${cursor?'WHERE updated_at<? OR (updated_at=? AND swarm_id>?)':''}
     ORDER BY updated_at DESC,swarm_id LIMIT ?`).bind(...bind,...(cursor??[]),DIRECTORY_PAGE+1);
   // Pagination looks up groups only. The first page still includes the caller's history.
-  if(cursor)return [page];
+  if(cursor||fresh)return [page];
   return [page,db.prepare(BROWSER+`SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
     FROM evo_mvp_tasks t JOIN browser b ON b.browser_hash=t.browser_hash
     ORDER BY t.seq DESC LIMIT 20`).bind(...bind)];
@@ -150,7 +148,7 @@ function create(db,bind,{swarm_id,revision,prompt,request_id}) {
       SELECT t.id,m.agent_id FROM evo_mvp_tasks t JOIN evo_mvp_swarm_members m
         ON m.swarm_id=t.swarm_id AND m.revision=t.revision
       WHERE t.id=? AND t.browser_hash=? AND EXISTS (
-        SELECT 1 FROM evo_mvp_task_sessions WHERE browser_hash=t.browser_hash AND permit=?
+        SELECT 1 FROM evo_mvp_task_sessions WHERE browser_hash=t.browser_hash AND expires_at>${NOW}
       )`).bind(id,...bind),
     db.prepare(gate+`SELECT t.id,t.swarm_id,t.revision,t.prompt,
       CASE WHEN t.id IS NOT NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM live) THEN 'stale_swarm'
@@ -172,20 +170,17 @@ function receipt(submission,results) {
 
 async function openBrowser(db) {
   const raw = hex(crypto.getRandomValues(new Uint8Array(32)));
-  const bind = [await hash(raw),crypto.randomUUID()];
+  const bind = [await hash(raw)];
   const batch = await db.batch([
     db.prepare(`DELETE FROM evo_mvp_task_sessions WHERE browser_hash IN (
       SELECT browser_hash FROM evo_mvp_task_sessions WHERE expires_at<=${NOW} ORDER BY expires_at LIMIT 128
     )`).bind(),
     db.prepare(`INSERT INTO evo_mvp_task_sessions(browser_hash,expires_at,minute,used,permit)
-      SELECT ?,${NOW}+?,${MINUTE},1,? WHERE (SELECT count(*) FROM evo_mvp_task_sessions)<?
-        AND (SELECT count(*) FROM evo_mvp_task_sessions WHERE expires_at>${NOW}+?-60000)<?
-      RETURNING 1 AS issued`).bind(bind[0],TTL,bind[1],MAX_SESSIONS,TTL,ISSUES_PER_MIN),
-    ...directory(db,bind),
+      VALUES (?,${NOW}+?,${MINUTE},1,'')`).bind(bind[0],TTL),
+    ...directory(db,bind,null,{fresh:true}),
   ]);
   if (!batch.every(r=>r.success)) return unavailable();
-  if (!batch[1].results.length) return busy();
-  return json(200,directoryResult(batch[2].results,batch[3].results),{
+  return json(200,directoryResult(batch[2].results),{
     'set-cookie':`${COOKIE}=${raw}; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age=${TTL/1000}`,
   });
 }
@@ -211,18 +206,14 @@ export async function serveTaskHttp(request,env) {
     if (!raw) return await denied();
     const submission = post ? await readSubmission(request) : null;
     if (submission instanceof Response) return submission;
-    const bind = [await hash(raw),crypto.randomUUID()];
-    const charge = db.prepare(`UPDATE evo_mvp_task_sessions SET minute=${MINUTE},
-      used=CASE WHEN minute<${MINUTE} THEN 1 ELSE used+1 END,permit=?
-      WHERE browser_hash=? AND expires_at>${NOW} AND (minute<${MINUTE} OR (minute=${MINUTE} AND used<?))
-      RETURNING 1 AS admitted`).bind(bind[1],bind[0],CALLS_PER_MIN);
+    const bind = [await hash(raw)];
     const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
       WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
     const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id) : create(db,bind,submission);
-    const batch = await db.batch([charge,active,...work]);
+    const batch = await db.batch([active,...work]);
     if (!batch.every(r=>r.success)) return unavailable();
-    const [gate,state,...results] = batch;
-    if (!gate.results.length) return state.results.length ? busy() : await denied();
+    const [state,...results] = batch;
+    if (!state.results.length) return await denied();
     if (post) return receipt(submission,results);
     const first = results[0].results, second = results[1]?.results??[];
     if (list) {
