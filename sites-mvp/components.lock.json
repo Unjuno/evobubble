@@ -1,8 +1,8 @@
 {
   "worker/ticket-auth.mjs": {
-    "sha256": "b6bb662c6a6d558bdb7f0877d3b95c9b357e39f5340286ffef6af33316378393",
-    "source_commit": "938d0a476ae5c2a99bca360f9cac7db3c3a1d46a",
-    "git_blob": "6f920382172301ee94edd0f23873067525fc735e"
+    "sha256": "3a30dd88de5082d4d7f4ec0ac6ce251c038f01b913addb6294ca93a4f02c5aaa",
+    "source_commit": "6d7c8fc54c1a821d10b6a1482be9cc8330d0c95f",
+    "git_blob": "48f33cffc029593747935df5c55b4aacaff975cd"
   },
   "drizzle/0000_mvp_ticket_auth.sql": {
     "sha256": "783193406c75adedecc9ad4a263ee1ec61b1616c79ae44e355ec2b5ad35fd700",
@@ -50,7 +50,7 @@
     "git_blob": "50b5db1be539eec53677f7f662e0b2468b663eab"
   },
   "worker/entry.mjs": {
-    "sha256": "ec0e7f497d79557e5ff1fd5fddb802457d108dad0e2df90bb79254ac0e11d866"
+    "sha256": "63c8bca4324a49fa2d4c88bddf98ff84904f3607f7dbaba6e2cf9c442d89a65e"
   },
   "worker/task-agent.mjs": {
     "sha256": "e9f9a6fcc4a06171ad06350fb48b14fcff0ab730eec9ba6c8d1b7800d69422b3",
