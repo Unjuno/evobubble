@@ -243,7 +243,9 @@ test('local TLS: same-author holdouts personalize by content and survive reconne
       assert.equal((await c('impression_record',v)).replayed,false);
       assert.equal((await c('impression_record',v)).replayed,true);
     }
-    assert.deepEqual(await feed(group[0],2,0),await feed(group[1],2,0));
+    // Each profile sees both posts, but its own post contributes no learning.
+    const viewOnly=await Promise.all(group.map(c=>feed(c,2,0)));
+    assert.deepEqual(viewOnly.map(items=>items[0]),['x','y']);
     for(const i of [0,1]){
       const c=group[i],l=likeFor(i);
       const first=await c('post_like',l);
