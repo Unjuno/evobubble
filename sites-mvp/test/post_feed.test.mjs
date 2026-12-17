@@ -64,9 +64,22 @@ for(let i=0;i<25;i++)assert.equal(call("a","post_create",{request_id:"no_daily_"
 const total=db.prepare("SELECT count(*) AS n FROM evo_mvp_posts").get().n;
 const seed=db.prepare("INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES (?,'a',?,'Fixture',0)");
 for(let i=total;i<4096;i++) seed.run((i+65536).toString(16).padStart(32,'0'),'capacity_'+i);
-assert.deepEqual(call("a","post_create",{request_id:"past_capacity",body:"No slot"}),{error:"post_capacity"});
+const recentPage=call("a","feed_get",{limit:20});
+const olderPage=call("a","feed_get",{limit:20,cursor:recentPage.next_cursor});
+assert.equal(recentPage.items.length,20);
+assert.equal(olderPage.items.length,20);
+const past={request_id:"past_capacity",body:"A new post after 4,096"};
+const inserted=call("a","post_create",past);
+assert.match(inserted.id,/^[a-f0-9]{32}$/);
+assert.equal(inserted.replayed,false);
+assert.equal(db.prepare("SELECT count(*) AS n FROM evo_mvp_posts").get().n,4097);
+assert.deepEqual(call("a","post_create",past),{id:inserted.id,replayed:true});
+assert.deepEqual(call("a","post_create",{...past,body:"changed"}),{error:"request_conflict"});
 assert.deepEqual(call("a","post_create",x),{id:a.id,replayed:true});
+assert.equal(db.prepare("SELECT count(*) AS n FROM evo_mvp_posts").get().n,4097);
+assert.equal(call("a","feed_get",{limit:20}).items[0].id,inserted.id);
+assert.deepEqual(call("a","feed_get",{limit:20,cursor:recentPage.next_cursor}),olderPage);
 assert.equal(db.prepare("SELECT old FROM evo_research_post").get().old,"old owner secret");
 console.log(JSON.stringify({statementExecutions:statements,knownPostAndReplay:true,countsAggregate:true,privateHistory:true,
-  stableKeysetAfterNewWrite:true,malformedRankerRejected:true,capacityAndReplay:true,legacyRowsUntouched:true}));
+  stableKeysetAfterNewWrite:true,malformedRankerRejected:true,writesBeyondPreviousCapacity:true,legacyRowsUntouched:true}));
 db.close();
