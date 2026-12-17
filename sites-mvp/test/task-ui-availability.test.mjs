@@ -215,3 +215,12 @@ test('the empty task composer explains only known observation states',async()=>{
     assert.match(b.get('observation-status').textContent,pattern);
   }
 });
+
+test('observation can be pending without blocking a valid destination',async()=>{
+  const {get}=await browser([Response.json({items:[swarm],tasks:[],observation_state:'pending'})]);
+  assert.match(get('observation-status').textContent,/観測待ち/);
+  const radio=get('swarms').children[0].children[0];
+  radio.checked=true;radio.onchange();
+  get('prompt').value=prompt;get('prompt').oninput();
+  assert.equal(get('send').disabled,false);
+});

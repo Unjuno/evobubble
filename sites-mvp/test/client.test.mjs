@@ -43,15 +43,12 @@ test('read retries support Node fetch socket errors and stop after one retry', a
   }
 });
 
-test('no retries for issuance, handshake, unknown tools, unkeyed writes or non-transport errors', async () => {
+test('no retries for issuance, handshake, unknown tools or non-transport errors', async () => {
   for (const [name,args,error] of [
     ['/api/agent/ticket',{},lost()],
     ['initialize',{},lost()],
     ['notifications/initialized',{},lost()],
     ['new_tool',{request_id:'abcdefgh'},lost()],
-    ['post_create',{},lost()],
-    ['reply_create',{request_id:'short'},lost()],
-    ['task_reply',{request_id:12345678},lost()],
     ['feed_get',{},Object.assign(lost(),{status:403})],
     ['feed_get',{},new TypeError('HTTP',{cause:Object.assign(lost(),{statusCode:429})})],
     ['feed_get',{},new TypeError('HTTP',{cause:Object.assign(lost(),{response:{status:401}})})],
@@ -196,4 +193,14 @@ test('Undici response length mismatch is retryable only in the HTTP 200 body rea
     },'feed_get'),e=>e===error);
     assert.equal(count,1);
   }
+});
+
+test('an invalid known write key is rejected before calling transport',async()=>{
+  const tools=['post_create','reply_create','post_like','impression_record','task_reply'];
+  let calls=0;
+  for(const name of tools)for(const key of [undefined,null,12345678,'short','a'.repeat(65),'with.dot','日本語のリクエスト','validkey\n']){
+    await assert.rejects(callWithReceipt(async()=>{calls++;},name,{request_id:key}),
+      {code:'MCP_INVALID_REQUEST_ID'});
+  }
+  assert.equal(calls,0);
 });

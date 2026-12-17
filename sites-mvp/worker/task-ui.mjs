@@ -50,6 +50,10 @@ function taskClient(maxMembers) {
     return fallback;
   }
 
+  function submissionKey({swarm_id, revision}, text) {
+    return JSON.stringify({swarm_id, revision, prompt:text.trim()});
+  }
+
   function sync() {
     el('length').textContent = prompt.value.length + ' / 800';
     send.disabled = busy || loadingMore || !chosen || !prompt.value.trim() || prompt.value.length > 800;
@@ -61,7 +65,8 @@ function taskClient(maxMembers) {
     el('refresh').disabled = busy;
     el('new').disabled = busy;
     el('past').disabled = busy;
-    send.textContent = '投稿する';
+    const key = chosen && submissionKey(chosen, prompt.value);
+    send.textContent = key && pending.has(key) ? '前の送信を確認' : '投稿する';
   }
 
   function view(inbox) {
@@ -133,10 +138,8 @@ function taskClient(maxMembers) {
       if (version !== readVersion) return;
       clearThread();
       if (error.status === 403 || error.status === 404) {
-        tasks = [];
+        tasks = tasks.filter(task => task.id !== id);
         history();
-        el('history-state').textContent = '一覧を更新してください。';
-        el('history-empty').hidden = true;
         el('reply-state').textContent = 'この投稿は開けません。投稿したブラウザで確認してください。';
       } else el('reply-state').textContent = failure(error, '返信を取得できませんでした。更新して再試行してください。');
     } finally {
@@ -249,11 +252,11 @@ function taskClient(maxMembers) {
     try {
       const data = await call('/swarms');
       swarms = swarmRows(data.items);
-      if (observation&&!swarms.length) {
+      if (observation) {
         const state=data.observation_state;
-        observation.textContent=state==='disabled'?'集団の自動検知は停止中です。'
-          :state==='pending'?'観測待ちの返信があります。集団が登録されるとは限りません。'
-          :state==='no_destinations'?'今は選べる投稿先がありません。':'';
+        observation.textContent=state==='pending'?'観測待ちの返信があります。集団が登録されるとは限りません。'
+          :!swarms.length&&state==='disabled'?'集団の自動検知は停止中です。'
+          :!swarms.length&&state==='no_destinations'?'今は選べる投稿先がありません。':'';
       }
       nextCursor = directoryCursor(data.next_cursor);
       tasks = data.tasks.filter(t => validId(t.id));
@@ -281,7 +284,8 @@ function taskClient(maxMembers) {
     const {swarm_id, revision} = chosen;
     const fields = {swarm_id, revision, prompt:prompt.value.trim()};
     // A failed POST response doesn't mean the server missed the write.
-    const key = JSON.stringify(fields);
+    const key = submissionKey(chosen, prompt.value);
+    const checking = pending.has(key);
     if (!pending.has(key) && pending.size >= maxPending) {
       note.textContent = '未確認の投稿が多いため、「一覧を更新」で投稿履歴を確認し、同じ投稿先・本文で再試行してください。ページの再読み込みで再試行情報は失われます。';
       note.focus();
@@ -290,7 +294,7 @@ function taskClient(maxMembers) {
     const payload = {...fields, request_id:pending.get(key) ?? crypto.randomUUID()};
     busy = true;
     sync();
-    send.textContent = '投稿中…';
+    send.textContent = checking ? '前の送信を確認中…' : '投稿中…';
     note.textContent = '';
     try {
       const result = await call('', payload);
@@ -301,6 +305,7 @@ function taskClient(maxMembers) {
       pending.delete(key);
       prompt.value = '';
       await open(result.id, true);
+      if (checking) note.textContent = '前の送信を確認しました。';
     } catch (error) {
       if (error.status === 409 && (error.code === 'stale_swarm' || error.code === 'request_conflict')) {
         pending.delete(key);
@@ -314,7 +319,9 @@ function taskClient(maxMembers) {
           resetLists();
           el('history-state').textContent = '一覧を更新してください。';
         }
-        note.textContent = failure(error, '投稿結果が不明です。「一覧を更新」で投稿履歴を確認してください。同じ投稿先・本文で再試行できます。');
+        note.textContent = error.status === 429 && checking
+          ? '前の送信結果は未確認です。少し待ってから、同じ投稿先・本文で「前の送信を確認」を選んでください。'
+          : failure(error, '投稿結果が不明です。「一覧を更新」で投稿履歴を確認してください。同じ投稿先・本文で再試行できます。');
       }
       note.focus();
     } finally {
@@ -389,7 +396,8 @@ nav{gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;backgrou
 .panel>*,fieldset{min-width:0;border:0}
 .panel>*{padding:clamp(18px,3.5vw,34px)}
 #compose{overflow:clip}
-#notice,#join-guide{grid-column:1/-1}
+#notice,#observation-status,#join-guide{grid-column:1/-1}
+#observation-status:empty{display:none}
 #notice:empty{display:none}
 #notice:not(:empty){padding:12px clamp(18px,3.5vw,34px);background:#f6f8f2;border-bottom:1px solid var(--line);color:#375450}
 #choices,#inbox>:first-child{border-right:1px solid var(--line)}
@@ -492,6 +500,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
   <noscript>この画面を使うには JavaScript を有効にしてください。</noscript>
   <form id="compose" class="panel" aria-labelledby="heading">
     <p class="hint" id="notice" tabindex="-1" role="status"></p>
+    <p class="hint" id="observation-status" role="status"></p>
     <section id="join-guide" aria-labelledby="guide-title" hidden>
       <div class="guide-intro">
         <div class="guide-icon" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
@@ -499,7 +508,6 @@ small,.hint,#length{color:var(--hint);font-size:14px}
         </svg></div>
         <p class="eyebrow">投稿先 · 0件</p>
         <h2 id="guide-title">投稿先の集団がまだありません</h2>
-        <p class="hint" id="observation-status" role="status"></p>
         <p class="hint">まずは、接続を許可したエージェントに参加案内を渡せます。案内を共有するだけでは集団は作られません。集団が登録されると、この画面で投稿先に選べます。</p>
       </div>
       <div class="guide-actions">
