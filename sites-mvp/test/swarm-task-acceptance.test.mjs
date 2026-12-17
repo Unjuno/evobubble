@@ -139,7 +139,12 @@ async function fixture(t, {legacyCorrections=false}={}) {
     browser, connect, get db() {return db;}, get storage() {return env.DB;},
     signup:async () => (await send('/api/agent/ticket', {}, {}, 201)).json,
     setCorrections:enabled=>{env.EVO_TASK_CORRECTIONS_ENABLED=enabled?'1':'0';},
-    addCorrectionSchema:()=>db.exec(readFileSync(join(base,'drizzle/0008_task_reply_corrections.sql'),'utf8')),
+    addCorrectionSchema:()=>db.exec(readFileSync(process.env.MVP_HOSTED_CORRECTION_SQL ?? join(base,'drizzle/0008_task_reply_corrections.sql'),'utf8')),
+    swapWorker:async file=>{
+      const before=worker;
+      worker=(await import('data:text/javascript;base64,'+readFileSync(file).toString('base64')+'#old-correction-worker')).default;
+      return ()=>{worker=before;};
+    },
     reconnect:() => open(false),
   };
 }
@@ -342,6 +347,8 @@ test('shared active swarm: each browser sees its own requests despite identical 
 
 test('opt-in correction upgrades an old database without changing the original receipt or ownership',async t=>{
   const s=await fixture(t,{legacyCorrections:true});
+  const previousWorker=process.env.MVP_V38_TEST_WORKER;
+  const useCandidate=previousWorker ? await s.swapWorker(previousWorker) : null;
   const owner=s.browser(), other=s.browser();
   await owner(swarms);await other(swarms);
   const [A,B,C]=[await s.signup(),await s.signup(),await s.signup()];
@@ -353,6 +360,7 @@ test('opt-in correction upgrades an old database without changing the original r
   const originalArgs=replyBody(task,'Original answer');
   const original=newId(await a('task_reply',originalArgs));
   const first=(await owner(taskPath(task))).replies[0];
+  useCandidate?.();
   s.setCorrections(true);
   assert.deepEqual((await owner(taskPath(task))).replies,[first],'old schema keeps the authorized detail');
   assert.deepEqual(await other(taskPath(task),undefined,404),{error:'not_found'});
@@ -378,6 +386,15 @@ test('opt-in correction upgrades an old database without changing the original r
   s.setCorrections(false);
   await s.connect(A);
   assert.deepEqual((await owner(taskPath(task))).replies,[first]);
+  if(previousWorker){
+    const restore=await s.swapWorker(previousWorker);
+    const rollbackAgent=await s.connect(A);
+    assert.deepEqual((await owner(taskPath(task))).replies,[first]);
+    assert.deepEqual(await rollbackAgent('task_reply',originalArgs),{id:original,replayed:true});
+    assert.deepEqual(await other(taskPath(task),undefined,404),{error:'not_found'});
+    assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_task_reply_corrections').get().n,2);
+    restore();
+  }
   s.addCorrectionSchema();
   assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_task_reply_corrections').get().n,2);
   s.setCorrections(true);

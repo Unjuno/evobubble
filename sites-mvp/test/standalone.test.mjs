@@ -26,8 +26,8 @@ test('fresh installation has a reproducible, identity-free bundle and a working 
   assert.deepEqual(run('--standalone','copy'),first);
   const compiled=run('--worker-only','worker');
   assert.equal(compiled.worker_sha256,first.worker_sha256);
-  assert.deepEqual(Object.values(compiled.mapped_additive_migrations),migrations.map((name,i)=>
-    String(i+5).padStart(4,'0')+name.slice(4)));
+  assert.deepEqual(Object.values(compiled.mapped_additive_migrations),migrations.map(name=>
+    String(name==='0008_task_reply_corrections.sql'?18:Number(name.slice(0,4))+5).padStart(4,'0')+name.slice(4)));
   const dir=join(work,'first');
   const expected=['dist/server/index.js','operator/swarm-registry.mjs','operator/capacity.mjs',
     ...migrations.map(name=>'dist/drizzle/'+name)].sort();
