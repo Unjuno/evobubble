@@ -15,7 +15,8 @@ let isolate = 0;
 async function setup(t, enabled = true, durable = false) {
   const sql = new DatabaseSync(':memory:', {enableForeignKeyConstraints:true});
   t.after(()=>sql.close());
-  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&(durable||!p.includes('_swarm_scan'))).sort()) {
+  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&
+    (durable||!p.includes('_swarm_scan'))&&(durable==='registry'||!p.includes('_swarm_registry_scan'))).sort()) {
     sql.exec(readFileSync(new URL(name,root),'utf8'));
   }
   let now = Date.now() - 6*60*60*1000;
@@ -37,7 +38,7 @@ async function setup(t, enabled = true, durable = false) {
           const results = statement.all(...args);
           return {success:true,results,meta:{changes:total()-prev}};
         };
-        return {text,run:execute,all:execute,first:(column)=>{
+        return {text,binds:args.length,bindBytes:Buffer.byteLength(JSON.stringify(args)),run:execute,all:execute,first:(column)=>{
           const first=statement.get(...args)??null;
           return column===undefined ? first : first?.[column]??null;
         }};
@@ -1088,4 +1089,120 @@ test('a synthetic post-commit browser 429 can recover the original task without 
   assert.equal(newer.status,201);
   assert.notEqual((await newer.json()).id,persisted);
   assert.deepEqual([count('tasks'),count('task_recipients')],[2,4]);
+});
+
+
+test('a complete registry census is paged beyond 128 with fixed raw frontier and a restartable registry epoch', needsBuild,async t=>{
+  const b=await setup(t,true,'registry'), d=b.sql, {ids,pair}=addCapacityFixture(b,8,300_000);
+  const metrics={censusBatches:0,final:null};
+  const native=await b.load({before(stmts){
+    if(stmts.some(s=>s.text.includes('INSERT INTO evo_mvp_swarm_registry_rows')))metrics.censusBatches++;
+    if(stmts.some(s=>s.text.includes('SET observed_at=?,consumed_seq=?,lease_until=0')))
+      metrics.final={statements:stmts.length,sqlBytes:stmts.map(s=>Buffer.byteLength(s.text)),
+        bindCounts:stmts.map(s=>s.binds),bindBytes:stmts.map(s=>s.bindBytes)};
+  }});
+  const save=d.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,?,?,1,?)");
+  const member=d.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  const prior=hex(160_200);
+  for(let i=0;i<200;i++){
+    const id=hex(160_000+i);
+    save.run(id,'Manual fixture',b.now()-day,0);
+    for(const a of ids.slice(0,2))member.run(id,a);
+  }
+  save.run(prior,'交流グループ ec2e36fff95c9620',b.now()-day,1);
+  for(const a of ids.slice(2,4))member.run(prior,a);
+  d.exec('BEGIN');
+  for(let i=0;i<20_840;i++)b.seed(0,0,b.now()-39*3_600_000+(i%20));
+  for(const x of [2,4])pair(x,x+1);
+  d.exec('COMMIT');
+  const pins=d.prepare("INSERT INTO evo_mvp_task_recipients VALUES (?,?)");
+  const oldTask=hex(161_000);
+  d.prepare("INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at) VALUES (?, ?, ?, 1, 'prior private', 'prior_task', ?)")
+    .run(oldTask,'a'.repeat(64),prior,b.now()-day);
+  for(const a of ids.slice(2,4))pins.run(oldTask,a);
+  const oldRecipients=d.prepare('SELECT * FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id').all(oldTask);
+  const stage=()=>d.prepare('SELECT run_id,epoch,cursor,rows_seen,done FROM evo_mvp_swarm_registry_scan').get();
+  const raw=()=>d.prepare('SELECT run_id,cut_ms,hi,done FROM evo_mvp_swarm_scan').get();
+  const marks=()=>d.prepare('SELECT consumed_seq,observed_at,lease_until FROM evo_mvp_swarm_ticks').get();
+  const saved=await b.emit('first_large_census');
+  assert.equal(saved.replayed,false);
+  const start=raw();
+  assert.equal(start.done,0);
+  assert.ok(start.hi>16_384);
+  assert.equal(stage(),undefined);
+  for(let i=0;i<15&&!stage();i++){
+    assert.deepEqual({...marks()},{consumed_seq:0,observed_at:0,lease_until:0});
+    assert.equal(b.groups().length,201);
+    await native.scheduled('*/5 * * * *');
+  }
+  const base=stage(), input=raw();
+  assert.equal(input.run_id,start.run_id);
+  assert.equal(input.hi,start.hi);
+  assert.equal(base.rows_seen,128);
+  assert.equal(base.done,0);
+  assert.equal(input.done,1);
+  assert.deepEqual({...marks()},{consumed_seq:0,observed_at:0,lease_until:0});
+  assert.equal(b.groups().length,201);
+  let interrupted=false;
+  const faulty=await b.load({afterStatement(s){
+    if(!interrupted&&s.text.includes('INSERT INTO evo_mvp_swarm_registry_rows')){
+      interrupted=true;
+      throw Error('synthetic interruption after a registry cursor write');
+    }
+  }});
+  await assert.rejects(faulty.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(interrupted,true);
+  assert.deepEqual(stage(),base);
+  assert.deepEqual(raw(),input);
+  assert.equal(marks().consumed_seq,0);
+  // A newer ordinary row and a normal manual change are independent. Only
+  // the registry census needs to start over; the same raw run is preserved.
+  pair(6,7);
+  d.prepare("UPDATE evo_mvp_swarms SET label='Operator change fixture' WHERE swarm_id=?").run(hex(160_000));
+  const getManual=()=>d.prepare("SELECT * FROM evo_mvp_swarms WHERE automatic=0 ORDER BY swarm_id").all();
+  const manual=getManual();
+  await native.scheduled('*/5 * * * *');
+  const replacement=stage();
+  assert.equal(replacement.rows_seen,128);
+  assert.notEqual(replacement.epoch,base.epoch);
+  assert.deepEqual(raw(),input);
+  assert.equal(marks().consumed_seq,0);
+  for(let i=0;i<8 && marks().consumed_seq===0;i++)await native.scheduled('*/5 * * * *');
+  assert.equal(marks().consumed_seq,input.hi);
+  assert.equal(marks().observed_at,input.cut_ms);
+  assert.equal(b.count(),input.hi+4);
+  assert.equal(b.groups().length,202);
+  assert.equal(b.groups().find(s=>s.swarm_id===prior).revision,1);
+  assert.equal(metrics.final.statements,4);
+  assert.ok(metrics.censusBatches>=4);
+  t.diagnostic(JSON.stringify(metrics));
+  assert.deepEqual(getManual(),manual);
+  assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id').all(oldTask),oldRecipients);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('paired registry tables are not enough when the generation triggers are incomplete', needsBuild,async t=>{
+  const b=await setup(t,true,'registry'), d=b.sql, native=await b.load();
+  const trigger='evo_mvp_swarm_registry_member_update';
+  d.exec('DROP TRIGGER '+trigger);
+  b.partialPair();
+  const receipt=await b.emit('missing_registry_epoch_trigger');
+  assert.equal(receipt.replayed,false);
+  const raw=()=>d.prepare('SELECT run_id,hi,done FROM evo_mvp_swarm_scan').get();
+  const input=raw();
+  assert.equal(input.done,1);
+  await assert.rejects(native.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(d.prepare('SELECT count(*) AS n FROM evo_mvp_swarm_registry_scan').get().n,0);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+  assert.deepEqual(b.groups(),[]);
+  const sql=readFileSync(new URL('0011_swarm_registry_scan.sql',root),'utf8')
+    .split('--> statement-breakpoint').find(s=>s.includes('CREATE TRIGGER IF NOT EXISTS '+trigger));
+  d.exec(sql);
+  await native.scheduled('*/5 * * * *');
+  assert.deepEqual(raw(),input);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,input.hi);
+  assert.equal(b.groups().length,1);
+  assert.deepEqual(await b.emit('missing_registry_epoch_trigger'),{...receipt,replayed:true});
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
 });
