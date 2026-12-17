@@ -79,8 +79,9 @@ async function start(dir,compiled,fresh,keepAlive=false) {
       assert.ok(req.url===ticketPath||req.url===mcpPath);
       const reused=req.socket===lastSocket;
       lastSocket=req.socket;
-      const r=await worker.fetch(new Request('https://127.0.0.1'+req.url,
-        {method:req.method,headers:req.headers,body:req,duplex:'half'}),env);
+      const opts={method:req.method,headers:req.headers};
+      if(req.method==='POST') Object.assign(opts,{body:req,duplex:'half'});
+      const r=await worker.fetch(new Request('https://127.0.0.1'+req.url,opts),env);
       // Fault injection belongs to this loopback harness, not the Worker.
       // Lose the response after the Worker committed but before any HTTP headers.
       if(dropNext && req.url===mcpPath){
@@ -95,16 +96,18 @@ async function start(dir,compiled,fresh,keepAlive=false) {
   });
   await new Promise((ok,fail)=>server.once('error',fail).listen(0,'127.0.0.1',ok));
   const port=server.address().port;
-  const post=(path,data,token,expected=200)=>new Promise((ok,fail)=>{
-    const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
+  const send=(method,path,data,token,expected)=>new Promise((ok,fail)=>{
+    const headers=method==='GET'?{Accept:'text/event-stream'}:{Accept:'application/json, text/event-stream'};
+    if(method==='POST') headers['Content-Type']='application/json';
     if (token) headers.Authorization='Bearer '+token;
-    if (path===mcpPath&&data.method!=='initialize') headers['MCP-Protocol-Version']=protocol;
-    const http=request({host:'127.0.0.1',port,path,method:'POST',headers,agent,ca:cert,rejectUnauthorized:true},res=>{
+    if (path===mcpPath&&data?.method!=='initialize') headers['MCP-Protocol-Version']=protocol;
+    const http=request({host:'127.0.0.1',port,path,method,headers,agent,ca:cert,rejectUnauthorized:true},res=>{
       const chunks=[];
       res.on('data',buf=>chunks.push(buf));
       res.on('end',()=>{
         try {
-          assert.equal(res.statusCode,expected,path+' '+(data.method??'ticket'));
+          assert.equal(res.statusCode,expected,method+' '+path+' '+(data?.method??''));
+          if (expected===405) assert.equal(res.headers.allow,'POST');
           assert.equal(res.headers['cache-control'],'no-store');
           const body=Buffer.concat(chunks).toString('utf8');
           if (expected===202) assert.equal(body.length,0);
@@ -115,10 +118,12 @@ async function start(dir,compiled,fresh,keepAlive=false) {
     });
     http.setTimeout(5000,()=>http.destroy(new Error('local HTTPS timeout')));
     http.on('error',fail);
-    http.end(JSON.stringify(data));
+    http.end(data===undefined?undefined:JSON.stringify(data));
   });
   return {
-    db, post,
+    db,
+    post:(path,data,token,expected=200)=>send('POST',path,data,token,expected),
+    nonPost:(method,token)=>send(method,mcpPath,undefined,token,405),
     loseNextResponse(){dropped=undefined;dropNext=true;},
     lostResponse(){return dropped;},
     async close(){
@@ -309,5 +314,48 @@ test('local TLS: recover from lost MCP responses without duplicate writes', {tim
     for(const table of ['posts','impressions','like_requests','likes','replies','task_replies']){
       assert.equal(local.db.prepare('SELECT count(*) AS n FROM evo_mvp_'+table).get().n,1,table);
     }
+  }finally{await local.close();}
+});
+
+test('local TLS: MCP method handling and both post body limits', {timeout:30000}, async t=>{
+  const {dir,compiled}=fixture(t);
+  const local=await start(dir,compiled,true,true);
+  try{
+    const {ticket}=await local.post(ticketPath,{},null,201);
+    for(const method of ['GET','DELETE']) {
+      assert.deepEqual(await local.nonPost(method,ticket),{error:'method_not_allowed'});
+    }
+    let id=0;
+    const wire=body=>{
+      const n=++id;
+      return {jsonrpc:'2.0',id:n,method:'tools/call',params:{
+        name:'post_create',arguments:{request_id:'body_boundary_'+n,body},
+      }};
+    };
+    const allowed=['a'.repeat(765),'山'.repeat(800),'道'.repeat(798)+'😃','😃'.repeat(400)];
+    const denied=['a'.repeat(815),'山'.repeat(801),'道'.repeat(799)+'😃','😃'.repeat(401),'山'.repeat(2000)];
+    for(const [bodies,valid] of [[allowed,true],[denied,false]]) {
+      for(const body of bodies) {
+        const message=wire(body);
+        assert.ok(Buffer.byteLength(JSON.stringify(message))<8192);
+        const receipt=await local.post(mcpPath,message,ticket);
+        assert.equal(receipt.id,message.id);
+        assert.equal(receipt.result.isError,!valid);
+        if(valid) assert.equal(receipt.result.structuredContent.replayed,false);
+        else assert.deepEqual(receipt.result.structuredContent,{error:'invalid_arguments'});
+      }
+    }
+    // The transport accepts at most 8,192 bytes, independently of tool text length.
+    const sizeFixture=wire('a');
+    sizeFixture.params._meta={padding:''};
+    const available=8192-Buffer.byteLength(JSON.stringify(sizeFixture));
+    sizeFixture.params._meta.padding='x'.repeat(available);
+    assert.equal(Buffer.byteLength(JSON.stringify(sizeFixture)),8192);
+    assert.equal((await local.post(mcpPath,sizeFixture,ticket)).result.isError,false);
+    sizeFixture.params._meta.padding+='x';
+    assert.equal(Buffer.byteLength(JSON.stringify(sizeFixture)),8193);
+    assert.deepEqual(await local.post(mcpPath,sizeFixture,ticket,413),{error:'body_too_large'});
+    const saved=local.db.prepare('SELECT body FROM evo_mvp_posts ORDER BY seq').all().map(row=>row.body);
+    assert.deepEqual(saved,[...allowed,'a']);
   }finally{await local.close();}
 });
