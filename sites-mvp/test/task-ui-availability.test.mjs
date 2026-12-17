@@ -229,3 +229,12 @@ test('the private browser shows an opt-in corrected reply without interpreting i
   assert.match(one[1].textContent,/訂正済み/);
   assert.equal(one[2].textContent,corrected.body);
 });
+
+test('observation can be pending without blocking a valid destination',async()=>{
+  const {get}=await browser([Response.json({items:[swarm],tasks:[],observation_state:'pending'})]);
+  assert.match(get('observation-status').textContent,/観測待ち/);
+  const radio=get('swarms').children[0].children[0];
+  radio.checked=true;radio.onchange();
+  get('prompt').value=prompt;get('prompt').oninput();
+  assert.equal(get('send').disabled,false);
+});

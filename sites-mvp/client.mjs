@@ -81,8 +81,11 @@ export async function callWithReceipt(call, name, args={}, {signal}={}) {
   // change the write or its idempotency key between network attempts.
   const payload = JSON.stringify(args);
   const first = JSON.parse(payload);
-  if (writes.has(name) && (typeof first?.request_id!=='string' ||
-      !/^[A-Za-z0-9_-]{8,64}$/.test(first.request_id))) return call(name,first);
+  const key=first?.request_id;
+  if (writes.has(name) && (typeof key!=='string'||key.length<8||key.length>64||/[^A-Za-z0-9_-]/.test(key))) {
+    throw Object.assign(new Error('A write requires an 8–64 character ASCII request_id (letters, digits, underscore or hyphen). No request was sent.'),
+      {code:'MCP_INVALID_REQUEST_ID'});
+  }
   let initialFailure;
   try {
     return await call(name,first);
