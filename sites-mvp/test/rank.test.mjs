@@ -63,8 +63,8 @@ test('Japanese text and full-width normalization support content overlap, not a 
     likes:[evidence('A',9,'abc retrieval')],viewerId:'A'})[0].id,1);
 });
 
-test('ranker respects candidate cap and page; emits no additional, duplicated or mutated row',()=>{
-  const many=Array.from({length:RANK_LIMITS.candidates},(_,i)=>Object.freeze({id:i+1,body:'other notes',created_at:i}));
+test('ranker preserves the output page bound without imposing a second candidate ceiling',()=>{
+  const many=Array.from({length:241},(_,i)=>Object.freeze({id:i+1,body:'other notes',created_at:i}));
   const chosen=rankFeed({...actorA,posts:many,limit:999});
   assert.equal(chosen.length,RANK_LIMITS.page);
   assert.equal(new Set(ids(chosen)).size,RANK_LIMITS.page);
