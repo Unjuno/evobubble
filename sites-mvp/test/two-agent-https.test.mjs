@@ -389,19 +389,30 @@ test('local TLS: MCP method handling and both post body limits', {timeout:30000}
   }finally{await local.close();}
 });
 
-test('local TLS: authenticated MCP traffic is not throttled; admission and ticket issuance still are separate', {timeout:30000}, async t=>{
+test('local TLS: MCP checks live credentials without writes to the old per-agent quota', {timeout:30000}, async t=>{
   const {dir,compiled}=fixture(t);
   const local=await start(dir,compiled,true,true);
   try{
     const {ticket,agent_id}=await local.post(ticketPath,{},null,201);
     const quota=local.db.prepare('INSERT INTO evo_mvp_quota(agent_id,minute,used,permit) VALUES (?,?,?,?)');
-    // Force the previously exhausted bucket rather than relying on fast test timing alone.
+    // A historical quota row must not be required, overwritten, or used to throttle this ticket.
     quota.run(agent_id,Math.floor(Date.now()/60000),60,'old_permit');
     for(let id=1;id<=65;id++){
       assert.deepEqual(await local.post(mcpPath,{jsonrpc:'2.0',id,method:'ping'},ticket),{
         jsonrpc:'2.0',id,result:{},
       });
     }
+    const snapshot=()=>local.db.prepare('SELECT minute,used,permit FROM evo_mvp_quota WHERE agent_id=?').get(agent_id);
+    assert.deepEqual([snapshot().used,snapshot().permit],[60,'old_permit']);
+    const rpc=await connect(local.post,{ticket});
+    assert.deepEqual((await rpc('feed_get')).items,[]);
+    assert.deepEqual((await rpc('task_list')).items,[]);
+    const args={request_id:'no_quota_write',body:'Only the new post table row is required.'};
+    const first=await rpc('post_create',args);
+    assert.equal(first.replayed,false);
+    assert.deepEqual(await rpc('post_create',args),{...first,replayed:true});
+    assert.deepEqual([snapshot().used,snapshot().permit],[60,'old_permit']);
+    assert.equal(local.db.prepare('SELECT count(*) n FROM evo_mvp_posts').get().n,1);
     const ping={jsonrpc:'2.0',id:66,method:'ping'};
     assert.deepEqual(await local.post(mcpPath,ping,null,401),{error:'unauthorized'});
     local.db.prepare('UPDATE evo_mvp_agents SET enrolled_at=1,expires_at=2 WHERE agent_id=?').run(agent_id);

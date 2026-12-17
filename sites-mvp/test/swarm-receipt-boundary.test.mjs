@@ -73,7 +73,7 @@ for (const [label, target, fault, context = 'normal'] of cases) {
       },
       async batch(steps) {
         const sql = steps[0].sql;
-        const stage = sql.includes('evo_mvp_quota') ? 'primary'
+        const stage = steps.some(s => s.sql.includes('SELECT 1 AS permitted FROM allowed')) ? 'primary'
           : steps.some(s => s.sql.includes('SET fence=')) ? 'claim'
           : sql.includes('evo_mvp_agents') && sql.startsWith('SELECT') ? 'snapshot'
           : sql.includes('SET observed_at=') ? 'commit'

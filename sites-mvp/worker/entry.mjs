@@ -9,7 +9,7 @@ import { serveTaskHttp } from './task-http.mjs';
 import { serveTaskUi } from './task-ui.mjs';
 import { observeOrdinaryReply } from './swarm-observer.mjs';
 
-const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge}=mvpAuth;
+const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte}=mvpAuth;
 const mvpTools=Object.freeze([...MVP_POST_FEED_TOOLS,...SIGNAL_TOOLS,REPLY_CREATE_TOOL,REPLY_LIST_TOOL,...TASK_AGENT_TOOLS]);
 
 const ENDPOINT = '/api/agent/mcp';
@@ -100,8 +100,7 @@ async function routeMcp(request,env,ctx){
   if(!tokenHash)return mvpDenied();
   if(!env.DB)return appError(503,'temporarily_unavailable');
   const db=env.DB,msg=await readRpc(request);
-  const now=Date.now(),permit=crypto.randomUUID();
-  const bind=[tokenHash,now,permit];
+  const bind=[tokenHash,Date.now()];
   const valid=keysMvp(msg,['jsonrpc','method'],['id','params'])
     &&msg.jsonrpc==='2.0'&&typeof msg.method==='string'
     &&(!ownMvp(msg,'id')||Number.isSafeInteger(msg.id)||(typeof msg.id==='string'&&msg.id.length<=128));
@@ -142,10 +141,12 @@ async function routeMcp(request,env,ctx){
     }
   }
   const core=plan&&!plan.error?plan.statements:[];
-  const results=await db.batch([mvpCharge(db,tokenHash,now,permit),...core,
+  // Keep the operation and the final live-ticket check in one D1 batch.
+  // Every operation statement uses the same DB-side credential predicates.
+  const results=await db.batch([...core,
     db.prepare(mvpAllowedCte+'SELECT 1 AS permitted FROM allowed').bind(...bind)]);
-  if(results.some(x=>!x.success))return appError(503,'temporarily_unavailable');
-  if(!results[0].results.length)return mvpDenied();
+  if(results.length!==core.length+1||results.some(x=>!x.success||!Array.isArray(x.results)))
+    return appError(503,'temporarily_unavailable');
   if(!results.pop().results.length)return mvpDenied();
   if(!valid)return rpcFailure(null,-32600,'Invalid request',400);
   const id=msg.id??null;
@@ -164,7 +165,7 @@ async function routeMcp(request,env,ctx){
   if(msg.method==='tools/call'){
     if(!plan||!finish)return rpcFailure(id,-32602,'Invalid tool name or arguments',200,
       argumentHint(msg.params?.name,msg.params?.arguments));
-    const {value,isError}=plan.error?{value:{error:plan.error},isError:true}:finish(results.slice(1));
+    const {value,isError}=plan.error?{value:{error:plan.error},isError:true}:finish(results);
     if(!objectMvp(value))return appError(503,'temporarily_unavailable');
     // The ordinary reply is already durably committed. Optional observation
     // cannot convert its receipt into an error or run for a replay or private task.

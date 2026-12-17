@@ -16,15 +16,14 @@ function setup(t) {
   for(const name of ['0000_mvp_ticket_auth','0001_mvp_posts','0003_mvp_replies']) {
     db.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'));
   }
-  const hash='a'.repeat(64), permit='synthetic-request';
+  const hash='a'.repeat(64);
   db.prepare('INSERT INTO evo_mvp_agents VALUES (?,?,?,?,?,NULL)').run(actor,author,hash,1,Date.now()+60000);
-  db.prepare('INSERT INTO evo_mvp_quota VALUES (?,0,1,?)').run(actor,permit);
   for(const p of [parent,other]) db.prepare('INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES (?,?,?,?,1)').run(p,actor,p,'Question?');
   const insert=db.prepare('INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES (?,?,?,?,?,?)');
   const add=(n,p=parent)=>insert.run(id(n),p,actor,'request_'+n,'本文 '+n,42);
   const d1={prepare:sql=>({bind:(...params)=>()=>({success:true,results:db.prepare(sql).all(...params)})})};
-  const list=(args,admission=permit)=>{
-    const auth={allowedSql:mvpAuth.mvpAllowedCte,bind:[hash,Date.now(),admission]};
+  const list=(args,ticketHash=hash)=>{
+    const auth={allowedSql:mvpAuth.mvpAllowedCte,bind:[ticketHash,Date.now()]};
     const plan=prepareReplyList(d1,auth,args);
     return finishReplyList(plan,plan.statements.map(statement=>statement()));
   };
