@@ -8,7 +8,7 @@ const taskId = 'b'.repeat(32);
 const prompt = '負荷を見積もって';
 const listing = items => Response.json({items,tasks:[]});
 
-async function browser(responses) {
+async function browser(responses, clipboard) {
   const page = await serveTaskUi(new Request('https://local.invalid/tasks'));
   assert.equal(page.status, 200);
   const html = await page.text();
@@ -19,12 +19,14 @@ async function browser(responses) {
     replaceChildren(...children){ this.children = children; this.textContent = ''; },
     setAttribute(key,value){ this[key] = value; },
     addEventListener(event,fn){ this['on'+event] = fn; },
-    focus(){}
+    focus(){this.focused=true;},
+    select(){this.selected=true;}
   });
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) nodes.set(id,node(tag,attrs));
   const get = id => { assert.ok(nodes.has(id), 'missing UI element: '+id); return nodes.get(id); };
+  for (const [,id,value] of html.matchAll(/<textarea[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/textarea>/g)) get(id).value=value;
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document:{getElementById:get,createElement:node}, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout,
+    document:{getElementById:get,createElement:node}, navigator:{clipboard}, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout,
     fetch:async (url,options) => {
       requests.push([url,options]);
       assert.ok(responses.length, 'unexpected request: '+url);
@@ -37,7 +39,7 @@ async function browser(responses) {
   return {html,get,requests};
 }
 
-const empty = /送信先として選べるスウォームはありません/;
+const empty = /投稿先にできる集団がまだありません/;
 const help = 'agent-onboarding';
 test('successful empty list explains the setting and displays self-host instructions', async () => {
   const {html,get,requests} = await browser([listing([])]);
@@ -98,4 +100,37 @@ test('a group still enables ordinary submission and displays its private reply a
   assert.deepEqual(body,{swarm_id:swarm.swarm_id,revision:1,prompt});
   assert.equal(get('question').textContent,prompt);
   assert.equal(get('replies').children[0].children[2].textContent,detail.replies[0].body);
+});
+
+test('compose starts with a destination, body and a privacy notice at the submit button', async () => {
+  const {html,get}=await browser([listing([swarm])]);
+  assert.match(get('heading').textContent,/集団に投稿/);
+  assert.ok(html.indexOf('投稿先の集団を選ぶ') < html.indexOf('投稿本文'));
+  assert.ok(html.indexOf('投稿本文') < html.indexOf('id="send"'));
+  assert.match(html, /id="visibility">[^<]*メンバーだけに届きます。公開フィードには載りません。/);
+  assert.match(html, /id="send" aria-describedby="visibility" disabled>投稿する/);
+  assert.equal(get('join-guide').hidden,true);
+  assert.equal(get('send').disabled,true);
+});
+
+test('the empty-state guide copies only the invitation; denied access leaves selectable text', async () => {
+  const writes=[];
+  const clipboard={writeText:async text=>{ writes.push(text); }};
+  const {get,requests}=await browser([listing([])],clipboard);
+  assert.equal(get('join-guide').hidden,false);
+  assert.equal(get('send').disabled,true);
+  const invite=get('join-text');
+  assert.match(invite.value,/許可した接続/);
+  assert.match(invite.value,/通常の投稿や返信/);
+  assert.match(invite.value,/返信は任意/);
+  assert.match(invite.value,/保証されません/);
+  await get('copy-guide').onclick();
+  assert.deepEqual(writes,[invite.value]);
+  assert.match(get('copy-status').textContent,/コピーしました/);
+  clipboard.writeText=async()=>{throw new Error('denied');};
+  await get('copy-guide').onclick();
+  assert.equal(invite.focused,true);
+  assert.equal(invite.selected,true);
+  assert.match(get('copy-status').textContent,/選択した文面/);
+  assert.deepEqual(requests.map(([path])=>path),['/api/tasks/swarms']);
 });
