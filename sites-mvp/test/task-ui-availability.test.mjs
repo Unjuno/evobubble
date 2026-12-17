@@ -204,3 +204,14 @@ test('successful empty history offers a focused return to compose, not an error 
   assert.equal(get('history').children.length,1);
   assert.deepEqual(requests.map(([path])=>path),Array(3).fill('/api/tasks/swarms'));
 });
+
+test('the empty task composer explains only known observation states',async()=>{
+  for(const [state,pattern] of [
+    ['disabled',/自動検知は停止中/],['pending',/観測待ちの返信があり/],
+    ['no_destinations',/選べる投稿先がありませ/],['unknown',/^$/],
+  ]){
+    const b=await browser([Response.json({items:[],tasks:[],observation_state:state})]);
+    assert.equal(b.get('join-guide').hidden,false);
+    assert.match(b.get('observation-status').textContent,pattern);
+  }
+});

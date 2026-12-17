@@ -323,8 +323,8 @@ test('shared active swarm: each browser sees its own requests despite identical 
   await inspect(left, tx, shared, [[ax,agents[0],rx.body]]);
   await inspect(right, ty, shared, [[by,agents[1],ry.body]]);
   await applySwarmDetection(s.storage, {...swarming(cohort),observed_at:Date.now()+1,active:false});
-  assert.deepEqual(await left(swarms), {items:[],tasks:[sx]});
-  assert.deepEqual(await right(swarms), {items:[],tasks:[sy]});
+  assert.deepEqual(await left(swarms), {items:[],tasks:[sx],observation_state:'disabled'});
+  assert.deepEqual(await right(swarms), {items:[],tasks:[sy],observation_state:'disabled'});
   await inbox(a, inboxItem(sy), inboxItem(sx, true));
   await inbox(b, inboxItem(sy, true), inboxItem(sx));
   await inbox(c);

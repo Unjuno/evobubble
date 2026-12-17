@@ -46,7 +46,7 @@ function fixture(t) {
       .run(swarm,revision,agent(i));
   };
   assign(1,1,2);
-  const call = async (path, cookie='', input, extra={}) => {
+  const call = async (path, cookie='', input, extra={}, settings={}) => {
     const method = input === undefined ? 'GET' : 'POST';
     const headers = new Headers({cookie, 'sec-fetch-site':'same-origin'});
     if (method === 'POST') {
@@ -55,7 +55,7 @@ function fixture(t) {
     }
     for (const [k,v] of Object.entries(extra)) v == null ? headers.delete(k) : headers.set(k,v);
     const body = typeof input === 'string' ? input : JSON.stringify(input);
-    const response = await serveTaskHttp(new Request(BASE+path,{method,headers,body}),{DB,EVO_AGENT_MVP_ENABLED:'1'});
+    const response = await serveTaskHttp(new Request(BASE+path,{method,headers,body}),{DB,EVO_AGENT_MVP_ENABLED:'1',...settings});
     assert.match(response.headers.get('cache-control'),/no-store/);
     assert.equal(response.headers.has('access-control-allow-origin'), false);
     return { status:response.status, data:await response.json(), cookie:response.headers.get('set-cookie') };
@@ -234,4 +234,31 @@ test('task creation continues beyond old 24-hour and shared sequence thresholds 
   assert.equal((await call('/'+second.data.id,owner)).status,404);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,26);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('authorized empty directory exposes only a coarse optional observation state',async t=>{
+  const {sql,open,call}=fixture(t);
+  const cookie=await open();
+  sql.exec('UPDATE evo_mvp_swarms SET active=0');
+  assert.deepEqual((await call('/swarms')).data,{items:[],tasks:[]});
+  assert.deepEqual((await call('/swarms',cookie)).data,{items:[],tasks:[],observation_state:'disabled'});
+  const active={EVO_AGENT_MVP_SWARMS_ENABLED:'1'};
+  // A partial installation has no status; the directory itself still works.
+  assert.deepEqual((await call('/swarms',cookie,undefined,{},active)).data,{items:[],tasks:[]});
+  for(const name of ['0003_mvp_replies','0006_swarm_ticks']){
+    sql.exec(readFileSync(new URL('../drizzle/'+name+'.sql',import.meta.url),'utf8'));
+  }
+  assert.deepEqual((await call('/swarms',cookie,undefined,{},active)).data,
+    {items:[],tasks:[],observation_state:'no_destinations'});
+  const parent='a'.repeat(32),now=Date.now();
+  sql.prepare('INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?)')
+    .run(parent,agent(1),'coarse_parent','Synthetic parent',now);
+  sql.prepare('INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?,?)')
+    .run('b'.repeat(32),parent,agent(2),'coarse_reply','Synthetic ordinary reply',now);
+  const before=sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all();
+  assert.deepEqual((await call('/swarms',cookie,undefined,{},active)).data,
+    {items:[],tasks:[],observation_state:'pending'});
+  assert.deepEqual(sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all(),before);
+  assert.deepEqual((await call('/swarms?cursor='+now+'.'+parent,cookie,undefined,{},active)).data,
+    {items:[],tasks:[]});
 });
