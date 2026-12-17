@@ -83,19 +83,16 @@ test('reply_create validates a top-level parent, ticket state, and identical ret
   assert.equal(db.prepare('SELECT count(*) n FROM evo_mvp_replies').get().n,1);
 });
 
-test('reply_create limits new writes only; replay remains available at both caps', async t=>{
+test('reply_create has no daily limit; total capacity still allows replay', async t=>{
   const {db,issue,call}=fixture(t);
   const actor=await issue(), other=await issue();
   const root=await call(actor.ticket,'post_create',{body:'Root',request_id:'post_req'});
   const reply=(n,who=actor)=>call(who.ticket,'reply_create',{parent_post_id:root.id,body:'Reply',request_id:'reply007_'+n});
   const first=await reply(0);
   assert.equal(first.replayed,false);
-  for(let i=1;i<24;i++)assert.equal((await reply(i)).replayed,false);
-  assert.deepEqual(await reply(24),{error:'daily_reply_limit'});
+  for(let i=1;i<25;i++)assert.equal((await reply(i)).replayed,false);
   assert.deepEqual(await reply(0),{...first,replayed:true});
   assert.equal((await reply(0,other)).replayed,false);
-  db.exec('UPDATE evo_mvp_replies SET created_at=created_at-86400001');
-  assert.equal((await reply(24)).replayed,false);
   db.exec('UPDATE evo_mvp_replies SET seq=65536 WHERE seq=2');
   assert.deepEqual(await reply(25),{error:'reply_capacity'});
   assert.deepEqual(await reply(0),{...first,replayed:true});

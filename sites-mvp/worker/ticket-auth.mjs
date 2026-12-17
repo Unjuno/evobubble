@@ -1,13 +1,13 @@
 // EvoBubble MVP-only identities; never shares the v9 or native user credential namespace.
 const mvpAuth = (() => {
-  const MAX_ACTIVE=64, MAX_LIFETIME=4096, NEW_PER_MIN=8, CALLS_PER_MIN=60;
+  const MAX_ACTIVE=64, MAX_LIFETIME=4096, NEW_PER_MIN=8;
   const TTL=30*86_400_000, BODY_LIMIT=512;
   const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
   const LIVE="a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>max(?,"+NOW+")";
   const TICKET=/^evm_[A-Za-z0-9_-]{42}[AEIMQUYcgkosw048]$/;
   const headers={"cache-control":"no-store","content-type":"application/json","x-content-type-options":"nosniff"};
   const reply=(status,payload,extra={})=>new Response(JSON.stringify(payload),{status,headers:{...headers,...extra}});
-  const fail=(status,error,extra)=>reply(status,{error},extra);
+  const fail=(status,error,extra,message)=>reply(status,message?{error,message}:{error},extra);
   const pause=()=>({"retry-after":String(60-Math.floor(Date.now()/1000)%60)});
   const encoder=new TextEncoder();
   const digest=async(value)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(value)))]
@@ -30,14 +30,12 @@ const mvpAuth = (() => {
       .bind(tokenHash,now).first());
   }
   function mvpCharge(db,tokenHash,now,permit) {
+    // Keep the fresh permit inside the same D1 batch, without a call quota.
     return db.prepare(`INSERT INTO evo_mvp_quota(agent_id,minute,used,permit)
       SELECT a.agent_id,CAST(${NOW}/60000 AS INTEGER),1,? FROM evo_mvp_agents a WHERE ${LIVE}
       ON CONFLICT(agent_id) DO UPDATE SET minute=excluded.minute,
-        used=CASE WHEN evo_mvp_quota.minute<excluded.minute THEN 1 ELSE evo_mvp_quota.used+1 END,
-        permit=excluded.permit
-      WHERE evo_mvp_quota.minute<excluded.minute
-        OR (evo_mvp_quota.minute=excluded.minute AND evo_mvp_quota.used<?) RETURNING used`)
-      .bind(permit,tokenHash,now,CALLS_PER_MIN);
+        used=1,permit=excluded.permit RETURNING used`)
+      .bind(permit,tokenHash,now);
   }
 
   async function readEmptyJson(request) {
@@ -71,7 +69,8 @@ const mvpAuth = (() => {
     if(request.headers.has("origin"))return fail(403,"origin_not_allowed");
     if(request.headers.has("authorization"))return fail(400,"omit_authorization_on_ticket_issuance");
     const bodyError=await readEmptyJson(request);
-    if(bodyError)return fail(bodyError.status,bodyError.error);
+    if(bodyError)return fail(bodyError.status,bodyError.error,undefined,
+      bodyError.status===413?`Send an empty JSON object {}; the ticket request limit is ${BODY_LIMIT} UTF-8 bytes.`:undefined);
     if(!env.DB)return fail(503,"temporarily_unavailable");
     const db=env.DB;
     try {
@@ -99,7 +98,7 @@ const mvpAuth = (() => {
       const occupancy=records[2].results[0];
       if(!occupancy||records[0].meta.changes===1)return fail(503,"temporarily_unavailable");
       if(occupancy.active>=MAX_ACTIVE||occupancy.lifetime>=MAX_LIFETIME)return fail(409,"ticket_capacity");
-      return fail(429,"ticket_rate_limit",pause());
+      return fail(429,"ticket_rate_limit",pause(),"Wait for Retry-After seconds before requesting another ticket.");
     }catch{return fail(503,"temporarily_unavailable");}
   }
   return {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge,mvpActive};

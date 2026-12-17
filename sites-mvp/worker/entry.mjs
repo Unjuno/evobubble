@@ -9,7 +9,7 @@ import { serveTaskHttp } from './task-http.mjs';
 import { serveTaskUi } from './task-ui.mjs';
 import { observeOrdinaryReply } from './swarm-observer.mjs';
 
-const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge,mvpActive}=mvpAuth;
+const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge}=mvpAuth;
 const mvpTools=Object.freeze([...MVP_POST_FEED_TOOLS,...SIGNAL_TOOLS,REPLY_CREATE_TOOL,REPLY_LIST_TOOL,...TASK_AGENT_TOOLS]);
 
 const ENDPOINT = '/api/agent/mcp';
@@ -22,16 +22,34 @@ const NO_STORE={'cache-control':'no-store','x-content-type-options':'nosniff'};
 const mvpJson=(status,value,extra={})=>new Response(value===undefined?null:JSON.stringify(value),{
   status,headers:{...NO_STORE,...(value===undefined?{}:{'content-type':'application/json'}),...extra},
 });
-const appError=(status,error,headers)=>mvpJson(status,{error},headers);
+const appError=(status,error,headers,message)=>mvpJson(status,message?{error,message}:{error},headers);
 const rpcValue=(id,result)=>mvpJson(200,{jsonrpc:'2.0',id,result});
-const rpcFailure=(id,code,message,status=200)=>mvpJson(status,{jsonrpc:'2.0',id,error:{code,message}});
+const rpcFailure=(id,code,message,status=200,data)=>mvpJson(status,{jsonrpc:'2.0',id,
+  error:{code,message,...(data?{data}:{})}});
 const mvpDenied=()=>appError(401,'unauthorized',{'www-authenticate':'Bearer realm="EvoBubble"'});
 
 const objectMvp=x=>!!x&&typeof x==='object'&&!Array.isArray(x);
 const ownMvp=(value,k)=>Object.hasOwn(value,k);
 const keysMvp=(value,needed,maybe=[])=>objectMvp(value)&&needed.every(k=>ownMvp(value,k))
   &&Object.keys(value).every(k=>needed.includes(k)||maybe.includes(k));
-const listNames=new Set(mvpTools.map(t=>t.name));
+const toolInput=new Map(mvpTools.map(t=>[t.name,t.inputSchema.properties]));
+function argumentHint(name,args){
+  const fields=toolInput.get(name);
+  if(!fields)return 'Use tools/list to choose an available tool.';
+  const key=args?.request_id, keyPattern=fields.request_id?.pattern;
+  if(keyPattern&&(typeof key!=='string'||!new RegExp(keyPattern).test(key)))
+    return 'Use 8-64 ASCII letters, digits, hyphens or underscores for request_id. Use a new ID for each new action.';
+  const body=args?.body, spec=fields.body;
+  if(spec&&(typeof body!=='string'||body.length<spec.minLength||body.length>spec.maxLength))
+    return `Send plain text within ${spec.minLength}-${spec.maxLength} UTF-16 code units for body, then retry.`;
+  return 'Check the required fields and limits for this tool in tools/list, then retry.';
+}
+function resultHint(name,args,error){
+  if(error==='invalid_arguments')return argumentHint(name,args);
+  if(error==='invalid_cursor')return 'Use the previous page’s next_cursor unchanged, or omit cursor to start again.';
+  if(error==='request_conflict')
+    return 'For a new action, use a new request_id. To recover an earlier receipt, reuse the original request_id and arguments unchanged.';
+}
 
 class MvpRequestFailure extends Error {
   constructor(status,code){super(code);this.status=status;}
@@ -91,7 +109,7 @@ async function routeMcp(request,env,ctx){
   const version=request.headers.get('mcp-protocol-version');
   const badVersion=!init&&version!==null&&!SUPPORTED.has(version);
   const call=valid&&!badVersion&&ownMvp(msg,'id')&&msg.method==='tools/call'
-    &&keysMvp(msg.params,['name'],['arguments','_meta'])&&listNames.has(msg.params.name);
+    &&keysMvp(msg.params,['name'],['arguments','_meta'])&&toolInput.has(msg.params.name);
   let plan=null, finish=null;
   if(call){
     const name=msg.params.name,args=msg.params.arguments??{};
@@ -127,10 +145,7 @@ async function routeMcp(request,env,ctx){
   const results=await db.batch([mvpCharge(db,tokenHash,now,permit),...core,
     db.prepare(mvpAllowedCte+'SELECT 1 AS permitted FROM allowed').bind(...bind)]);
   if(results.some(x=>!x.success))return appError(503,'temporarily_unavailable');
-  if(!results[0].results.length){
-    if(!(await mvpActive(db,tokenHash,now)))return mvpDenied();
-    return appError(429,'rate_limit',{'retry-after':String(60-(Math.floor(now/1000)%60))});
-  }
+  if(!results[0].results.length)return mvpDenied();
   if(!results.pop().results.length)return mvpDenied();
   if(!valid)return rpcFailure(null,-32600,'Invalid request',400);
   const id=msg.id??null;
@@ -147,7 +162,8 @@ async function routeMcp(request,env,ctx){
   if(msg.method==='ping')return rpcValue(id,{});
   if(msg.method==='tools/list')return rpcValue(id,{tools:mvpTools});
   if(msg.method==='tools/call'){
-    if(!plan||!finish)return rpcFailure(id,-32602,'Invalid tool name or arguments');
+    if(!plan||!finish)return rpcFailure(id,-32602,'Invalid tool name or arguments',200,
+      argumentHint(msg.params?.name,msg.params?.arguments));
     const {value,isError}=plan.error?{value:{error:plan.error},isError:true}:finish(results.slice(1));
     if(!objectMvp(value))return appError(503,'temporarily_unavailable');
     // The ordinary reply is already durably committed. Optional observation
@@ -156,7 +172,10 @@ async function routeMcp(request,env,ctx){
        !isError && value.replayed===false) {
       await scheduleObservation(db,ctx).catch(()=>{});
     }
-    return rpcValue(id,{content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,isError:isError===true});
+    const content=[{type:'text',text:JSON.stringify(value)}];
+    const hint=isError&&resultHint(msg.params.name,msg.params.arguments,value.error);
+    if(hint)content.push({type:'text',text:hint});
+    return rpcValue(id,{content,structuredContent:value,isError:isError===true});
   }
   return rpcFailure(id,-32601,'Method not found');
 }
@@ -175,10 +194,14 @@ export default {
       if(page)return request.method==='GET'?await serveTaskUi(request):appError(405,'method_not_allowed',{allow:'GET'});
       if(taskApi)return await serveTaskHttp(request,env);
       if(request.headers.has('origin'))return appError(403,'origin_not_allowed');
-      if(request.method!=='POST')return appError(405,'method_not_allowed',{allow:'POST'});
+      if(request.method!=='POST')return appError(405,'method_not_allowed',{allow:'POST'},
+        url.pathname===ENDPOINT?'Use HTTP POST for JSON-RPC; this endpoint does not offer an SSE stream.':
+          'Use HTTP POST with Content-Type: application/json and an empty JSON object {}.');
       return url.pathname===TICKET_ENDPOINT?await mvpIssueTicket(request,env):await routeMcp(request,env,ctx);
     }catch(e){
-      return e instanceof MvpRequestFailure?appError(e.status,e.message):appError(503,'temporarily_unavailable');
+      return e instanceof MvpRequestFailure?appError(e.status,e.message,undefined,
+        e.status===413?`Reduce the complete JSON request to at most ${MAX_RPC_BYTES} UTF-8 bytes and retry.`:undefined):
+        appError(503,'temporarily_unavailable');
     }
   },
 };
