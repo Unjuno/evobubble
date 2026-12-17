@@ -41,7 +41,7 @@ The [runner](tools/run-swarm-detector.mjs) creates a fresh in-memory SQLite fixt
 | First | 24 | 2 | 2 | 0 | 0 |
 | Second | 18 | 1 | 0 | 1 | 0 |
 
-One group refreshed; the other remains in its grace period. **The number of fresh candidates need not equal the number of destinations.** Counts describe matching rows, not physical scans. Duplicate or older ticks do not write. An observation beyond 16,384 reply rows or 128 agents, or a detected roster over 80 members, must fail rather than retire groups from partial evidence.
+One group refreshed; the other remains in its grace period. **The number of fresh candidates need not equal the number of destinations.** Counts describe matching rows, not physical scans. Duplicate or older ticks do not write. An observation beyond 16,384 reply rows or 128 agents cannot be trusted. The offline runner also refuses a qualified roster over 80. The hosted observer can publish unrelated safe results without retiring existing groups or consuming the checkpoint in a partial observation.
 
 The [benchmark](tools/benchmark-swarm-detector.mjs) compares the guarded rule with connected components of reciprocal pairs. It uses 64 agents and 96 or 4,064 ordinary rows, with 8 warmups and 48 measured samples. Separate graph time from whole-transaction time. Record runtime version, input rows, p50/p95 elapsed time and peak process memory. The dense stress case is not a claim about hosted traffic, latency or capacity.
 

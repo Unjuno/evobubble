@@ -7,7 +7,7 @@ import { REPLY_LIST_TOOL, prepareReplyList, finishReplyList } from './reply-read
 import { TASK_AGENT_TOOLS, prepareTaskAgent, finishTaskAgent } from './task-agent.mjs';
 import { serveTaskHttp } from './task-http.mjs';
 import { serveTaskUi } from './task-ui.mjs';
-import { observeOrdinaryReply } from './swarm-observer.mjs';
+import { observeOrdinaryReply, observePendingSwarm } from './swarm-observer.mjs';
 
 const {mvpIssueTicket,mvpTokenHash,mvpAllowedCte}=mvpAuth;
 const mvpTools=Object.freeze([...MVP_POST_FEED_TOOLS,...SIGNAL_TOOLS,REPLY_CREATE_TOOL,REPLY_LIST_TOOL,...TASK_AGENT_TOOLS]);
@@ -95,6 +95,22 @@ async function scheduleObservation(db,ctx){
   finally { clearTimeout(timer); }
 }
 
+const pendingObservationChecks=new WeakSet();
+
+function schedulePendingObservation(db,ctx){
+  try {
+    const retain=ctx?.waitUntil;
+    if(typeof retain!=='function'||pendingObservationChecks.has(db))return;
+    pendingObservationChecks.add(db);
+    // A throwing registration must not start detached work from a read.
+    let retained=false;
+    const work=Promise.resolve().then(()=>retained&&observePendingSwarm(db)).catch(()=>{})
+      .finally(()=>pendingObservationChecks.delete(db));
+    retain.call(ctx,work);
+    retained=true;
+  } catch {}
+}
+
 async function routeMcp(request,env,ctx){
   const tokenHash=await mvpTokenHash(request);
   if(!tokenHash)return mvpDenied();
@@ -172,6 +188,9 @@ async function routeMcp(request,env,ctx){
     if(env.EVO_AGENT_MVP_SWARMS_ENABLED==='1' && msg.params.name===REPLY_CREATE_TOOL.name &&
        !isError && value.replayed===false) {
       await scheduleObservation(db,ctx).catch(()=>{});
+    }else if(env.EVO_AGENT_MVP_SWARMS_ENABLED==='1'&&!isError&&
+      (msg.params.name==='feed_get'||msg.params.name===REPLY_LIST_TOOL.name)) {
+      schedulePendingObservation(db,ctx);
     }
     const content=[{type:'text',text:JSON.stringify(value)}];
     const hint=isError&&resultHint(msg.params.name,msg.params.arguments,value.error);

@@ -20,7 +20,7 @@ MODS = {
  "task-ui.mjs": ("serveTaskUi",),
  "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS"),
  "swarm-continuity.mjs": ("planSwarmContinuity",),
- "swarm-observer.mjs": ("observeOrdinaryReply",),
+ "swarm-observer.mjs": ("observeOrdinaryReply","observePendingSwarm"),
 }
 # The detector and planner are private dependencies of the observer; neither is
 # imported into the request handler directly. Order above is dependency-first.

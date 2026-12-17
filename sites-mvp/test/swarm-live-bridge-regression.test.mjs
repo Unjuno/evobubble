@@ -71,7 +71,7 @@ async function setup(t, enabled = true) {
       const h=new Headers(headers);
       if (data!==undefined) h.set('content-type','application/json');
       return worker.fetch(new Request(origin+path,{method:data===undefined?'GET':'POST',
-        headers:h,body:data===undefined?undefined:JSON.stringify(data)}),env);
+        headers:h,body:data===undefined?undefined:JSON.stringify(data)}),env,hooks.context);
     };
   }
   const send=await load();
@@ -622,3 +622,59 @@ for (const kind of ['sparse','dense','empty','overflow','full']) {
     assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
   });
 }
+
+test('an authorized public-board read after cooldown resumes pending work without blocking the receipt',needsBuild,async t=>{
+  const b=await setup(t);
+  b.seed(0,1,b.now()-Math.floor(1.5*day));
+  b.seed(1,0,b.now()-Math.floor(1.4*day));
+  assert.equal((await b.emit('starts_observation',undefined,0)).replayed,false);
+  assert.equal((await b.emit('pending_reciprocity')).replayed,false);
+  assert.equal(b.groups().length,0);
+  const retained=[],activity=[];
+  let release;
+  const gate=new Promise(resolve=>{release=resolve;});
+  const pending=b.load({context:{waitUntil:x=>retained.push(x)},async before(stmts){
+    if(stmts.some(s=>s.text.includes('SELECT 1 AS ready'))) {
+      activity.push('ready');
+      if(activity.length===2)await gate;
+    }
+  }});
+  const send=await pending;
+  const board=()=>b.agents[0].call('feed_get',{limit:1},send);
+  await board();
+  await Promise.all(retained.splice(0));
+  assert.deepEqual(activity,['ready']);
+  assert.equal(b.groups().length,0);
+  b.advance(900_001);
+  await board();
+  await board();
+  assert.deepEqual(activity,['ready','ready']);
+  assert.equal(retained.length,1);
+  assert.equal(b.groups().length,0,'normal board receipt is not coupled to observation');
+  release();
+  await Promise.all(retained.splice(0));
+  assert.equal(b.groups().length,1);
+  assert.deepEqual({...b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get()},
+    {consumed_seq:4,lease_until:0});
+});
+
+test('only eligible board reads can enqueue a read-only pending check',needsBuild,async t=>{
+  const b=await setup(t);
+  let ready=0;
+  const before=stmts=>{ if(stmts.some(s=>s.text.includes('SELECT 1 AS ready')))ready++; };
+  const retained=[];
+  const ctx={waitUntil:p=>retained.push(p)};
+  const send=await b.load({context:ctx,before});
+  await b.agents[0].call('task_list',{},send);
+  assert.equal((await send('/api/agent/mcp',{jsonrpc:'2.0',id:4,method:'tools/call',
+    params:{name:'feed_get',arguments:{}}})).status,401);
+  await b.agents[0].call('feed_get',{},await b.load({before}));
+  await b.agents[0].call('feed_get',{},await b.load({context:ctx,before},false));
+  await b.agents[0].call('feed_get',{},await b.load({context:{waitUntil(){throw new Error('no retention');}},before}));
+  assert.equal(ready,0);
+  assert.equal(retained.length,0);
+  await b.agents[0].call('reply_list',{parent_post_id:b.posts[1]},send);
+  await Promise.all(retained);
+  assert.equal(ready,1);
+  assert.deepEqual(b.sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all(),[]);
+});

@@ -54,6 +54,8 @@ The new observer applies density before the group-size check, so a large sparse 
 
 The newer source also removes the installation-wide lifetime checks for issued tickets, ordinary replies, like and impression receipts, and browser tasks, as well as the browser's 24-hour task-write check. Synthetic checks cross the former 8,192/65,536/262,144/24 boundaries without deleting rows or changing ownership, replay or ticket expiration. This does not remove live slots, short-term issuance and browser admission, request size, signal daily bounds, or hosting limits.
 
+Pending observation can also resume on a normal authorized board read when the host retains background tasks. An idle read check does not create a checkpoint, and a frontend/browser visit or an MCP private-task read does not start it. With no traffic and no supported internal host trigger, automatic wake-up remains unverified.
+
 ## Detection experiments, not a production change
 
 The existing detector and one-factor variants were compared on 18 hand-built synthetic cases with 34 labeled rosters (fixed observation time). The same events under different labels can be indistinguishable from metadata alone.
