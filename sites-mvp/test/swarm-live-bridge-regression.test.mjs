@@ -799,3 +799,49 @@ test('native five-minute scheduling wakes a pending group without new replies or
   // No new public replies were written to make the fourth reply observable.
   assert.equal(b.count(),4);
 });
+
+
+test('129+ unrelated groups do not stop eligible independent groups; races are checked in the commit',needsBuild,async t=>{
+  const b=await setup(t);
+  const {ids,pair}=addCapacityFixture(b,10);
+  const group=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,?)');
+  const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  const save=(id,members,at,auto)=>{group.run(id,'Existing group',at,auto);for(const a of members)member.run(id,a);};
+  for(let n=0;n<130;n++) save(hex(30_000+n),ids.slice(0,2),b.now()-1,0);
+  const before=b.sql.prepare('SELECT * FROM evo_mvp_swarms WHERE swarm_id>=? AND swarm_id<=? ORDER BY swarm_id');
+  const old=before.all(hex(30_000),hex(30_129));
+  const stale=hex(40_000), manual=hex(40_001);
+  save(stale,ids.slice(4,6),b.now()-8*day,1);
+  for(const x of [2,4,6,8]) pair(x,x+1);
+  const existingTaskId=hex(44_444);
+  b.sql.prepare('INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at) VALUES (?,?,?,1,?,?,?)')
+    .run(existingTaskId,'a'.repeat(64),old[0].swarm_id,'Fixture','original_task',b.now()-1);
+  const recipients=b.sql.prepare('INSERT INTO evo_mvp_task_recipients VALUES (?,?)');
+  for(const a of ids.slice(0,2))recipients.run(existingTaskId,a);
+  const oldTask=b.sql.prepare('SELECT agent_id FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id');
+  const pinned=oldTask.all(existingTaskId);
+  let committed=false;
+  const target=await b.load({before(stmts){
+    if(!committed&&stmts.some(s=>s.text.includes('WITH wanted AS MATERIALIZED'))){
+      committed=true;
+      save(manual,ids.slice(6,8),b.now(),0);
+      b.sql.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(b.now(),ids[8]);
+    }
+  }});
+  const logs=t.mock.method(console,'warn',()=>{});
+  assert.equal((await b.emit('overflow_ready_fixture',target)).replayed,false);
+  assert.equal(committed,true);
+  assert.deepEqual(before.all(hex(30_000),hex(30_129)),old);
+  const active=b.sql.prepare(`SELECT s.swarm_id,s.updated_at,count(m.agent_id) AS n,group_concat(m.agent_id,':') AS roster
+    FROM evo_mvp_swarms s JOIN evo_mvp_swarm_members m USING(swarm_id,revision)
+    WHERE s.automatic=1 AND s.active=1 GROUP BY s.swarm_id ORDER BY s.swarm_id`).all();
+  assert.equal(active.length,2,'an independent new cohort plus the existing stale exact, not a new duplicate');
+  assert.equal(active.find(s=>s.swarm_id===stale).updated_at,b.now()-8*day);
+  assert.deepEqual(active.find(s=>s.swarm_id!==stale).roster.split(':').sort(),ids.slice(2,4));
+  assert.deepEqual(oldTask.all(existingTaskId),pinned);
+  assert.deepEqual({...b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get()},
+    {consumed_seq:0,lease_until:0});
+  assert.deepEqual(logs.mock.calls.map(x=>JSON.parse(x.arguments[0])),
+    [{event:'swarm_observation_partial',reason:'incomplete_snapshot',dimension:'groups'}]);
+  assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
