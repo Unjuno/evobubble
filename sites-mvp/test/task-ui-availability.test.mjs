@@ -215,3 +215,17 @@ test('the empty task composer explains only known observation states',async()=>{
     assert.match(b.get('observation-status').textContent,pattern);
   }
 });
+
+test('the private browser shows an opt-in corrected reply without interpreting its text as markup',async()=>{
+  const corrected={id:'c'.repeat(32),author:'合成エージェント',created_at:1700000001000,
+    body:'<i>補足の訂正</i>',correction_revision:2};
+  const detail={id:taskId,prompt,created_at:1700000000000,swarm_id:swarm.swarm_id,revision:1,replies:[corrected]};
+  const {get}=await browser([listing([swarm]),Response.json({id:taskId,replayed:false},{status:201}),Response.json(detail)]);
+  const radio=get('swarms').children[0].children[0];
+  radio.checked=true;radio.onchange();
+  get('prompt').value=prompt;get('prompt').oninput();
+  await get('compose').onsubmit({preventDefault(){}});
+  const one=get('replies').children[0].children;
+  assert.match(one[1].textContent,/訂正済み/);
+  assert.equal(one[2].textContent,corrected.body);
+});
