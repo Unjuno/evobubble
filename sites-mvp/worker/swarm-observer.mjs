@@ -3,9 +3,9 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const {events:REPLY_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS}=MVP_SWARM_LIMITS;
-const WINDOW=86400000;
-const TICK_RATE=900000, LEASE_MS=60000;
+const {events:REPLY_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS,
+  windowMs:WINDOW,attemptMs:TICK_RATE}=MVP_SWARM_LIMITS;
+const LEASE_MS=60_000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const HIGH_SEQ="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
 const CLAIMED="EXISTS (SELECT 1 FROM evo_mvp_swarm_ticks WHERE singleton=1 AND fence=? AND observed_at=? AND lease_until=0)";
@@ -60,7 +60,7 @@ export async function observeOrdinaryReply(db) {
   let published=false;
   try {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
-        observed_at<=Math.max(previous_at,2*WINDOW)||hi<=consumed_seq) throw untrusted();
+        observed_at<=Math.max(previous_at,WINDOW)||hi<=consumed_seq) throw untrusted();
     // Use the same fixed cut for reading and committing. Expired automatic
     // rows stay stored for history, but no longer consume live registry slots.
     const cutoff=observed_at-1-GROUP_FRESH_MS; // observed_at is the inclusive attempt cut plus one.
@@ -76,7 +76,7 @@ export async function observeOrdinaryReply(db) {
             AND src.expires_at>${CLOCK} AND src.enrolled_at<=?
           LEFT JOIN evo_mvp_agents dst ON dst.agent_id=p.agent_id AND dst.revoked_at IS NULL
             AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?`,
-        observed_at-2*WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at),
+        observed_at-WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at),
       stmt(`WITH recent AS MATERIALIZED (
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
         WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
@@ -99,7 +99,7 @@ export async function observeOrdinaryReply(db) {
       r.parent_at>=r.destination_enrolled && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
     let candidates, metrics;
-    try { ({candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW})); }
+    try { ({candidates,metrics}=detectSwarmCandidates(events,{observed_at})); }
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
       throw error;

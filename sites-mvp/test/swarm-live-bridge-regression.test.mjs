@@ -67,12 +67,14 @@ async function setup(t, enabled = true) {
     const worker=(await import(uri)).default;
     const env={DB:fake(hooks),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:'1',
       EVO_AGENT_MVP_SWARMS_ENABLED:handlerEnabled?'1':'0'};
-    return async(path,data,headers={})=>{
+    const fetch=async(path,data,headers={})=>{
       const h=new Headers(headers);
       if (data!==undefined) h.set('content-type','application/json');
       return worker.fetch(new Request(origin+path,{method:data===undefined?'GET':'POST',
         headers:h,body:data===undefined?undefined:JSON.stringify(data)}),env,hooks.context);
     };
+    fetch.scheduled=cron=>worker.scheduled({cron},env,hooks.context);
+    return fetch;
   }
   const send=await load();
   async function ticket() {
@@ -757,4 +759,31 @@ test('idle credentials outside the observation no longer suppress a real recipro
   assert.ok(users.every(id=>!ids.includes(id)));
   assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,4);
   assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('native five-minute scheduling wakes a pending group without new replies or an HTTP observation route',needsBuild,async t=>{
+  const b=await setup(t), on=await b.load(), off=await b.load({},false);
+  await on.scheduled('*/5 * * * *');
+  assert.equal(b.sql.prepare('SELECT count(*) AS n FROM evo_mvp_swarm_ticks').get().n,0);
+  b.seed(0,1,b.now()-2*60*60*1000);
+  b.seed(1,0,b.now()-2*60*60*1000);
+  await b.emit('third_for_schedule',undefined,0);
+  const consumed=()=>b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq;
+  assert.equal(consumed(),3);
+  b.advance(30_000);
+  await b.emit('fourth_for_schedule');
+  b.advance(269_999);
+  await on.scheduled('*/5 * * * *');
+  assert.equal(consumed(),3);
+  b.advance(1);
+  await off.scheduled('*/5 * * * *');
+  await on.scheduled('0 * * * *');
+  assert.equal(consumed(),3);
+  assert.equal((await on('/internal/swarm-scheduled')).status,404);
+  await Promise.all([on.scheduled('*/5 * * * *'),on.scheduled('*/5 * * * *')]);
+  assert.equal(consumed(),4);
+  assert.equal((await b.directory()).length,1);
+  // No new public replies were written to make the fourth reply observable.
+  assert.equal(b.count(),4);
 });

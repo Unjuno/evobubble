@@ -4,5 +4,8 @@ export const MVP_CAPACITY=Object.freeze({
   swarmMembers:80,
   swarmGroups:128,
   swarmFreshMs:7*86_400_000,
+  swarmWindowMs:48*3_600_000,
+  swarmMinDirectionSpanMs:3_600_000,
+  swarmAttemptIntervalMs:5*60_000,
   swarmEvents:16_384,
 });

@@ -2,20 +2,20 @@ import assert from 'node:assert/strict';
 import {test} from 'node:test';
 import {detectSwarmCandidates} from '../worker/swarm-detector.mjs';
 
-const W = 1000, OBS = 4000, horizon = {observed_at:OBS, window_ms:W};
+const W = 1000, OBS = 4000, horizon = {observed_at:OBS, window_ms:2*W, min_span_ms:W/2};
 const edge = (from,to,at,kind) => ({from,to,at,...(kind === undefined ? {} : {kind})});
 const persistentPair = (a,b) => [edge(a,b,OBS-2*W),edge(b,a,OBS-W-1),edge(a,b,OBS-W),edge(b,a,OBS-1)];
 const stable = pairs => pairs.flatMap(([a,b]) => persistentPair(a,b));
 const triangle = (a,b,c) => stable([[a,b],[b,c],[c,a]]);
 const members = candidates => candidates.map(c=>c.agent_ids);
 
-test('requires bilateral ordinary replies within each adjacent half-open window', () => {
+test('requires sustained bilateral ordinary replies inside one half-open window', () => {
   const edges = [
     ...triangle('a','b','c'),
     ...stable([['d','e']]),
-    // Exact horizon upper bound is excluded; only one direction remains in window 2.
+    // Exact horizon upper bound is excluded; one direction loses its second observation.
     ...persistentPair('f','g').map(e=>e.from==='g'&&e.at===OBS-1?{...e,at:OBS}:e),
-    // Reversing direction between windows without mutual exchange does not qualify.
+    // One event per direction is not sustained reciprocal evidence.
     edge('h','i',OBS-2*W),edge('i','h',OBS-W),
     ...persistentPair('j','k').filter(e=>e.at>=OBS-W),
     ...persistentPair('l','m').map(e=>({...e,kind:'task_reply'})),
@@ -30,7 +30,7 @@ test('requires bilateral ordinary replies within each adjacent half-open window'
   assert.ok(result.candidates.every(c => c.label && !c.label.includes(c.agent_ids.join(','))));
 });
 
-test('no directed-star group, no reciprocal-leaf inflation, and no merger through a bridge or shared hub', () => {
+test('permits reciprocal bridges as dyads without merging blocks or accepting a directed star', () => {
   const corpus = [
     ...triangle('a','b','c'), ...triangle('c','d','e'),
     ...triangle('f','g','h'),
@@ -39,14 +39,15 @@ test('no directed-star group, no reciprocal-leaf inflation, and no merger throug
     ...Array.from('pqr', x=>[edge('o',x,OBS-W),edge('o',x,OBS-2*W)]).flat(),
   ];
   const result = detectSwarmCandidates(corpus,horizon);
-  assert.deepEqual(members(result.candidates), [['a','b','c'],['c','d','e'],['f','g','h']]);
-  assert.equal(result.metrics.rejected_blocks.bridges,6);
+  assert.deepEqual(members(result.candidates), [['a','b','c'],['a','f'],['a','i'],['a','j'],['c','d','e'],['f','g','h'],['k','l'],['k','m'],['k','n']]);
+  assert.equal(result.metrics.rejected_blocks.bridges,0);
+  assert.equal(result.metrics.bridge_candidate_count,6);
 });
 
 test('threshold protects against weakly connected cohorts without rejecting a dense nonclique', () => {
   const ring = nodes => stable([...nodes].map((n,i) => [n,nodes[(i+1)%nodes.length]]));
-  const {candidates,metrics}=detectSwarmCandidates([...ring('abcd'), ...ring('klmno')],horizon);
-  assert.deepEqual(members(candidates), [['a','b','c','d']]);
+  const {candidates,metrics}=detectSwarmCandidates([...ring('abcd'), ...ring('efghij'), ...ring('klmnopq')],horizon);
+  assert.deepEqual(members(candidates), [['a','b','c','d'],['e','f','g','h','i','j']]);
   assert.equal(metrics.rejected_blocks.low_density,1);
 });
 
@@ -112,12 +113,9 @@ test('candidate blocks match an exhaustive independent connectivity oracle for a
       if (nodes.length<3) continue;
       if (nodes.every((_,i)=>connected(nodes.filter((_,j)=>j!==i)))) subsets.push(nodes);
     }
-    const cohorts = subsets.filter(s => !subsets.some(next => next.length>s.length && s.every(id=>next.includes(id))))
-      .filter(s => 5*edges.filter(e=>e.every(v=>s.includes(v))).length >= 1.5*s.length*(s.length-1));
-    for (const [a,b] of edges) {
-      if (edges.filter(e=>e.includes(a)).length===1 && edges.filter(e=>e.includes(b)).length===1)
-        cohorts.push([a,b]);
-    }
+    const maximal = subsets.filter(s => !subsets.some(next => next.length>s.length && s.every(id=>next.includes(id))));
+    const cohorts = maximal.filter(s=>5*edges.filter(e=>e.every(v=>s.includes(v))).length>=s.length*(s.length-1));
+    for (const [a,b] of edges) if (!maximal.some(s=>s.includes(a)&&s.includes(b))) cohorts.push([a,b]);
     return cohorts.map(g=>g.join('')).sort();
   }
   for (let code=0;code<1<<edges.length;code++) {
@@ -147,4 +145,17 @@ test('an iterative walk handles large sparse activity without hiding an independ
   assert.equal(x.metrics.agent_count,2050);
   assert.equal(x.metrics.rejected_blocks.low_density,1);
   assert.deepEqual(members(x.candidates),[['separate_a','separate_b']]);
+});
+
+
+test('default detection uses one 48-hour window and inclusive one-hour spans per direction',()=>{
+  const hour=3_600_000, cutoff=2_000_000_000_000, begin=cutoff-48*hour;
+  const evidence=(a,b,t,span)=>[edge(a,b,t),edge(b,a,t),edge(a,b,t+span),edge(b,a,t+span)];
+  const events=[...evidence('a','b',begin,hour),...evidence('c','d',cutoff-2*hour,hour),
+    ...evidence('e','f',cutoff-2*hour,hour-1),...evidence('g','h',begin-1,hour),
+    ...evidence('i','j',cutoff-hour,hour)];
+  const out=detectSwarmCandidates(events,{observed_at:cutoff});
+  assert.deepEqual(members(out.candidates),[['a','b'],['c','d']]);
+  assert.equal(out.metrics.ignored_events.window,4);
+  assert.equal(out.metrics.rejected_short_span_pairs,3);
 });
