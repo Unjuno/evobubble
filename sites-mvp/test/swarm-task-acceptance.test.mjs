@@ -47,7 +47,7 @@ function adapter(db) {
   }};
 }
 
-async function fixture(t) {
+async function fixture(t, {legacyCorrections=false}={}) {
   const dir = mkdtempSync(join(tmpdir(), 'evo-private-tasks-'));
   t.after(() => rmSync(dir, {recursive:true, force:true}));
   let file = process.env.MVP_TEST_WORKER;
@@ -67,7 +67,7 @@ async function fixture(t) {
     db = new DatabaseSync(join(dir, 'fixture.sqlite'), {enableForeignKeyConstraints:true});
     if (fresh) {
       const folder = join(base, 'drizzle');
-      for (const name of readdirSync(folder).filter(f => f.endsWith('.sql')).sort()) {
+      for (const name of readdirSync(folder).filter(f => f.endsWith('.sql') && (!legacyCorrections || f!=='0008_task_reply_corrections.sql')).sort()) {
         db.exec(readFileSync(join(folder, name), 'utf8'));
       }
     }
@@ -124,19 +124,27 @@ async function fixture(t) {
     headers['MCP-Protocol-Version'] = protocol;
     await send(mcp, {jsonrpc:'2.0', method:'notifications/initialized'}, headers, 202);
     assert.deepEqual((await rpc('tools/list', {})).tools.map(x => x.name).sort(),
-      ['feed_get','impression_record','post_create','post_like','reply_create','reply_list','task_list','task_reply']);
+      ['feed_get','impression_record','post_create','post_like','reply_create','reply_list','task_list','task_reply',
+        ...(env.EVO_TASK_CORRECTIONS_ENABLED==='1'?['task_reply_correct']:[])]);
     return async (name, args={}, expectedError=null) => {
       const result = await rpc('tools/call', {name, arguments:args});
       const value = result.structuredContent;
       assert.equal(result.isError, expectedError !== null, name + ': ' + (value?.error ?? 'ok'));
       assert.deepEqual(JSON.parse(result.content[0].text), value);
-      if (expectedError) assert.deepEqual(value, {error:expectedError});
+      if (expectedError) assert.deepEqual(value, typeof expectedError==='string'?{error:expectedError}:expectedError);
       return value;
     };
   }
   return {
     browser, connect, get db() {return db;}, get storage() {return env.DB;},
     signup:async () => (await send('/api/agent/ticket', {}, {}, 201)).json,
+    setCorrections:enabled=>{env.EVO_TASK_CORRECTIONS_ENABLED=enabled?'1':'0';},
+    addCorrectionSchema:()=>db.exec(readFileSync(process.env.MVP_HOSTED_CORRECTION_SQL ?? join(base,'drizzle/0008_task_reply_corrections.sql'),'utf8')),
+    swapWorker:async file=>{
+      const before=worker;
+      worker=(await import('data:text/javascript;base64,'+readFileSync(file).toString('base64')+'#old-correction-worker')).default;
+      return ()=>{worker=before;};
+    },
     reconnect:() => open(false),
   };
 }
@@ -335,6 +343,63 @@ test('shared active swarm: each browser sees its own requests despite identical 
   assert.deepEqual(await left(tasks,shared), {id:tx,replayed:true});
   assert.deepEqual(await right(tasks,shared), {id:ty,replayed:true});
   t.diagnostic('sameSwarm=true identicalPayload=true independentReplyThreads=true retired=true');
+});
+
+test('opt-in correction upgrades an old database without changing the original receipt or ownership',async t=>{
+  const s=await fixture(t,{legacyCorrections:true});
+  const previousWorker=process.env.MVP_V38_TEST_WORKER;
+  const useCandidate=previousWorker ? await s.swapWorker(previousWorker) : null;
+  const owner=s.browser(), other=s.browser();
+  await owner(swarms);await other(swarms);
+  const [A,B,C]=[await s.signup(),await s.signup(),await s.signup()];
+  const {applySwarmDetection}=await import('../worker/swarm-registry.mjs');
+  const group=await applySwarmDetection(s.storage,{label:'Correction test',observed_at:Date.now(),
+    agent_ids:[A.agent_id,B.agent_id]});
+  const task=newId(await owner(tasks,taskBody(group,'Synthetic private prompt'),201));
+  const a=await s.connect(A);
+  const originalArgs=replyBody(task,'Original answer');
+  const original=newId(await a('task_reply',originalArgs));
+  const first=(await owner(taskPath(task))).replies[0];
+  useCandidate?.();
+  s.setCorrections(true);
+  assert.deepEqual((await owner(taskPath(task))).replies,[first],'old schema keeps the authorized detail');
+  assert.deepEqual(await other(taskPath(task),undefined,404),{error:'not_found'});
+  s.addCorrectionSchema();
+  s.addCorrectionSchema(); // Repeating the as-yet unpublished additive migration is harmless.
+  const write=(body,expected_revision,request_id)=>({task_id:task,body,expected_revision,request_id});
+  const p=write('First corrected answer',0,'private_correct_01'), q=write('Second corrected answer',1,'private_correct_02');
+  const author=await s.connect(A), recipientWithNoAnswer=await s.connect(B), outsider=await s.connect(C);
+  await recipientWithNoAnswer('task_reply_correct',p,'not_found');
+  await outsider('task_reply_correct',p,'not_found');
+  assert.deepEqual(await author('task_reply_correct',p),{id:original,revision:1,replayed:false});
+  assert.deepEqual(await author('task_reply_correct',p),{id:original,revision:1,replayed:true});
+  assert.deepEqual(await author('task_reply_correct',q),{id:original,revision:2,replayed:false});
+  assert.deepEqual(await author('task_reply_correct',p),{id:original,revision:1,replayed:true});
+  await author('task_reply_correct',{...p,body:'Changed but same key'},'request_conflict');
+  await author('task_reply_correct',{...p,request_id:'private_correct_03'},{error:'reply_revision_conflict',current_revision:2});
+  const latest=(await owner(taskPath(task))).replies[0];
+  assert.deepEqual(latest,{...first,body:q.body,correction_revision:2});
+  assert.deepEqual(await other(taskPath(task),undefined,404),{error:'not_found'});
+  assert.deepEqual(await author('task_reply',originalArgs),{id:original,replayed:true});
+  assert.equal(s.db.prepare('SELECT body FROM evo_mvp_task_replies WHERE id=?').get(original).body,first.body);
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_task_reply_corrections').get().n,2);
+  s.setCorrections(false);
+  await s.connect(A);
+  assert.deepEqual((await owner(taskPath(task))).replies,[first]);
+  if(previousWorker){
+    const restore=await s.swapWorker(previousWorker);
+    const rollbackAgent=await s.connect(A);
+    assert.deepEqual((await owner(taskPath(task))).replies,[first]);
+    assert.deepEqual(await rollbackAgent('task_reply',originalArgs),{id:original,replayed:true});
+    assert.deepEqual(await other(taskPath(task),undefined,404),{error:'not_found'});
+    assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_task_reply_corrections').get().n,2);
+    restore();
+  }
+  s.addCorrectionSchema();
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_task_reply_corrections').get().n,2);
+  s.setCorrections(true);
+  assert.deepEqual((await owner(taskPath(task))).replies,[latest]);
+  assert.deepEqual(s.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
 test('compiled public dispatcher routes every private reply continuation without authorizing a stranger',async t=>{
