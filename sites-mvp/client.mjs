@@ -8,17 +8,74 @@ const dropped = new Set([
   'UND_ERR_SOCKET','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT',
 ]);
 
-const cancelledOrAnswered = e => e?.name==='AbortError' ||
-  e?.status!=null || e?.statusCode!=null || e?.response!=null;
-
-function disconnected(error) {
-  if (!(error instanceof Error) || cancelledOrAnswered(error)) return false;
-  // Node fetch wraps the transport error in a TypeError.
-  const cause = error instanceof TypeError && error.code==null ? error.cause : error;
-  return !cancelledOrAnswered(cause) && dropped.has(cause?.code);
+const signalReasons = new WeakMap();
+function interruptionPhase(error) {
+  const phase = signalReasons.get(error);
+  if (phase) return phase;
+  if (error?.name==='TimeoutError') return 'deadline';
+  if (error?.name==='AbortError'||error?.code==='ABORT_ERR') return 'cancelled';
 }
 
-export async function callWithReceipt(call, name, args={}) {
+const cancelledOrAnswered = e => interruptionPhase(e)!==undefined ||
+  e?.status!=null || e?.statusCode!=null || e?.response!=null;
+
+// Only a body reader that observed HTTP 200 may mark a body interruption.
+// A generic exception with status: 200 is NOT proof of this condition.
+const bodyInterrupted = new WeakMap();
+const bodyDropped = new Set([...dropped,'UND_ERR_RES_CONTENT_LENGTH_MISMATCH']);
+function socketCode(error, codes=dropped) {
+  if (!(error instanceof Error) || cancelledOrAnswered(error) || cancelledOrAnswered(error.cause)) return undefined;
+  const cause = error instanceof TypeError && error.code==null ? error.cause : error;
+  return !cancelledOrAnswered(cause) && codes.has(cause?.code) ? cause.code : undefined;
+}
+
+function stopIfAborted(signal) {
+  if (!signal?.aborted) return;
+  const reason = signal.reason;
+  if (reason instanceof Error) signalReasons.set(reason,interruptionPhase(reason)??'cancelled');
+  throw reason;
+}
+
+export async function readMcpResponseBody(status, read, {signal}={}) {
+  stopIfAborted(signal);
+  if (status!==200) throw Object.assign(new Error('Expected HTTP 200 for an MCP response.'),{status});
+  try {
+    const result = await read();
+    stopIfAborted(signal);
+    return result;
+  } catch (error) {
+    stopIfAborted(signal);
+    const code = socketCode(error,bodyDropped);
+    if (!code) throw error;
+    const failure = new Error('MCP HTTP 200 response body was interrupted.');
+    bodyInterrupted.set(failure,code);
+    throw failure;
+  }
+}
+
+function transportFailure(error) {
+  if (cancelledOrAnswered(error)) return;
+  const bodyCode = bodyInterrupted.get(error);
+  if (bodyCode) return {phase:'body', status:200, code:bodyCode};
+  const code = socketCode(error);
+  if (code) return {phase:'transport', code};
+}
+
+function failureDetails(error) {
+  const transport = transportFailure(error);
+  if (transport) return transport;
+  const cause = error instanceof TypeError && error.code==null ? error.cause : undefined;
+  const status = [error?.status,error?.statusCode,error?.response?.status,
+    cause?.status,cause?.statusCode,cause?.response?.status].find(x=>Number.isInteger(x)&&x>=100&&x<=599);
+  if (status!==undefined) return {phase:'http',status};
+  const phase = interruptionPhase(error) ?? interruptionPhase(cause);
+  if (phase) return {phase};
+  if (error instanceof SyntaxError) return {phase:'json'};
+  return {phase:'unknown'};
+}
+
+export async function callWithReceipt(call, name, args={}, {signal}={}) {
+  stopIfAborted(signal);
   if (!reads.has(name) && !writes.has(name)) return call(name,args);
   // Snapshot before yielding: neither the caller nor the first attempt can
   // change the write or its idempotency key between network attempts.
@@ -26,16 +83,24 @@ export async function callWithReceipt(call, name, args={}) {
   const first = JSON.parse(payload);
   if (writes.has(name) && (typeof first?.request_id!=='string' ||
       !/^[A-Za-z0-9_-]{8,64}$/.test(first.request_id))) return call(name,first);
+  let initialFailure;
   try {
     return await call(name,first);
   } catch (error) {
-    if (!disconnected(error)) throw error;
+    if (signal?.aborted && error===signal.reason) throw error;
+    initialFailure = transportFailure(error);
+    if (!initialFailure) throw error;
+  }
+  if (signal?.aborted) {
+    throw Object.assign(new Error('Result unknown; retry cancelled before sending.'),
+      {code:'MCP_RESULT_UNKNOWN',attempts:[initialFailure],retry:interruptionPhase(signal.reason)??'cancelled'});
   }
   try {
     return await call(name,JSON.parse(payload));
-  } catch {
+  } catch (error) {
     // Even an explicit rejection on retry says nothing about the first commit.
     throw Object.assign(new Error('Result unknown after one retry; do not submit as a new action.'),
-      {code:'MCP_RESULT_UNKNOWN'});
+      {code:'MCP_RESULT_UNKNOWN', attempts:[initialFailure,signal?.aborted
+        ? {phase:interruptionPhase(signal.reason)??'cancelled'} : failureDetails(error)]});
   }
 }

@@ -12,7 +12,7 @@ import { join, resolve } from 'node:path';
 import { DatabaseSync, constants } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
-import { callWithReceipt } from '../client.mjs';
+import { callWithReceipt, readMcpResponseBody } from '../client.mjs';
 
 const base = fileURLToPath(new URL('../',import.meta.url));
 const releaseHash = 'b8457a9fd6cd01c187b0560d16d3ec8d486aae5eeedb402acee2bd1c0e691b52';
@@ -82,12 +82,18 @@ async function start(dir,compiled,fresh,keepAlive=false) {
       const opts={method:req.method,headers:req.headers};
       if(req.method==='POST') Object.assign(opts,{body:req,duplex:'half'});
       const r=await worker.fetch(new Request('https://127.0.0.1'+req.url,opts),env);
-      // Fault injection belongs to this loopback harness, not the Worker.
-      // Lose the response after the Worker committed but before any HTTP headers.
+      // This loopback fixture, not the Worker, can lose a response before
+      // headers or while delivering a known HTTP 200 body.
       if(dropNext && req.url===mcpPath){
+        const at=dropNext;
         dropNext=false;
         dropped={status:r.status,body:await r.text(),reused};
-        res.destroy();
+        if(at==='body'){
+          assert.equal(r.status,200);
+          const body=Buffer.from(dropped.body);
+          res.writeHead(200,{...Object.fromEntries(r.headers),'content-length':body.length});
+          res.write(body.subarray(0,Math.ceil(body.length/2)),()=>res.destroy());
+        }else res.destroy();
         return;
       }
       res.writeHead(r.status,Object.fromEntries(r.headers));
@@ -102,20 +108,23 @@ async function start(dir,compiled,fresh,keepAlive=false) {
     if (token) headers.Authorization='Bearer '+token;
     if (path===mcpPath&&data?.method!=='initialize') headers['MCP-Protocol-Version']=protocol;
     const http=request({host:'127.0.0.1',port,path,method,headers,agent,ca:cert,rejectUnauthorized:true},res=>{
-      const chunks=[];
-      res.on('data',buf=>chunks.push(buf));
-      res.on('end',()=>{
-        try {
-          assert.equal(res.statusCode,expected,method+' '+path+' '+(data?.method??''));
-          if (expected===405) assert.equal(res.headers.allow,'POST');
-          if (expected===429) assert.match(res.headers['retry-after'],/^(?:[1-9]|[1-5][0-9]|60)$/);
-          assert.equal(res.headers['cache-control'],'no-store');
-          const body=Buffer.concat(chunks).toString('utf8');
-          if (expected===202) assert.equal(body.length,0);
-          ok(body?JSON.parse(body):null);
-        } catch(error){fail(error);}
+      const parse=()=>new Promise((resolve,reject)=>{
+        const chunks=[];
+        res.on('data',buf=>chunks.push(buf));
+        res.on('end',()=>{
+          try {
+            assert.equal(res.statusCode,expected,method+' '+path+' '+(data?.method??''));
+            if (expected===405) assert.equal(res.headers.allow,'POST');
+            if (expected===429) assert.match(res.headers['retry-after'],/^(?:[1-9]|[1-5][0-9]|60)$/);
+            assert.equal(res.headers['cache-control'],'no-store');
+            const body=Buffer.concat(chunks).toString('utf8');
+            if (expected===202) assert.equal(body.length,0);
+            resolve(body?JSON.parse(body):null);
+          }catch(error){reject(error);}
+        });
+        res.on('error',reject);
       });
-      res.on('error',fail);
+      (res.statusCode===200?readMcpResponseBody(res.statusCode,parse):parse()).then(ok,fail);
     });
     http.setTimeout(5000,()=>http.destroy(new Error('local HTTPS timeout')));
     http.on('error',fail);
@@ -125,7 +134,7 @@ async function start(dir,compiled,fresh,keepAlive=false) {
     db,
     post:(path,data,token,expected=200)=>send('POST',path,data,token,expected),
     nonPost:(method,token)=>send(method,mcpPath,undefined,token,405),
-    loseNextResponse(){dropped=undefined;dropNext=true;},
+    loseNextResponse(at='headers'){dropped=undefined;dropNext=at;},
     lostResponse(){return dropped;},
     async close(){
       if(agent) agent.destroy();
@@ -404,5 +413,38 @@ test('local TLS: authenticated MCP traffic is not throttled; admission and ticke
     assert.equal(ticketRate.error,'ticket_rate_limit');
     assert.match(ticketRate.message,/Retry-After/);
     assert.equal(local.db.prepare('SELECT count(*) AS n FROM evo_mvp_agents').get().n,1);
+  }finally{await local.close();}
+});
+
+test('local TLS: a partial HTTP 200 body is not a complete MCP receipt', {timeout:30000}, async t=>{
+  const {dir,compiled}=fixture(t);
+  const local=await start(dir,compiled,true,true);
+  try{
+    const who=await local.post(ticketPath,{},null,201);
+    const call=await connect(local.post,who);
+    const payload={request_id:'partial_200_key',body:'Synthetic partial receipt'};
+    let calls=0;
+    const accepted=await callWithReceipt((name,args)=>{
+      if(++calls===1) local.loseNextResponse('body');
+      return call(name,args);
+    },'post_create',payload);
+    assert.equal(calls,2);
+    assert.equal(local.lostResponse().reused,true);
+    assert.deepEqual(accepted,{...JSON.parse(local.lostResponse().body).result.structuredContent,replayed:true});
+    calls=0;
+    const ambiguous={...payload,request_id:'partial_twice_key'};
+    await assert.rejects(callWithReceipt((name,args)=>{
+      ++calls;
+      local.loseNextResponse('body');
+      return call(name,args);
+    },'post_create',ambiguous),error=>{
+      assert.equal(error.code,'MCP_RESULT_UNKNOWN');
+      assert.deepEqual(error.attempts.map(({phase,status})=>({phase,status})),
+        [{phase:'body',status:200},{phase:'body',status:200}]);
+      return true;
+    });
+    assert.equal(calls,2);
+    assert.deepEqual(local.db.prepare('SELECT request_id FROM evo_mvp_posts ORDER BY seq').all().map(r=>r.request_id),
+      [payload.request_id,ambiguous.request_id]);
   }finally{await local.close();}
 });

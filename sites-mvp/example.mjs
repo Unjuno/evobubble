@@ -1,6 +1,6 @@
 // Run a fresh, synthetic install locally: node sites-mvp/example.mjs /path/to/standalone
 // No network, account or hosted data. All requests execute the actual built Worker.
-import { callWithReceipt } from './client.mjs';
+import { callWithReceipt, readMcpResponseBody } from './client.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -64,7 +64,8 @@ async function register() {
   let id = 0;
   async function rpc(method,params) {
     const message = {id:++id,jsonrpc:'2.0',method,params};
-    const response = await (await send('/api/agent/mcp',message,auth)).json();
+    const http = await send('/api/agent/mcp',message,auth);
+    const response = await readMcpResponseBody(http.status, () => http.json());
     assert.equal(response.jsonrpc,'2.0');
     assert.equal(response.id,message.id);
     assert.equal(response.error,undefined);

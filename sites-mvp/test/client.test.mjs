@@ -1,6 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
-import { callWithReceipt } from '../client.mjs';
+import { callWithReceipt, readMcpResponseBody } from '../client.mjs';
 
 const lost = () => Object.assign(new Error('test disconnect'), {code:'ECONNRESET'});
 const id = 'a'.repeat(32);
@@ -75,5 +75,125 @@ test('a failed recovery cannot assert that the original write was rejected', asy
     },'post_create',{request_id:'same_key_1',body:'private text'}), error =>
       error.code==='MCP_RESULT_UNKNOWN' && !/detail|private|same_key/.test(error.message));
     assert.equal(count,2);
+  }
+});
+
+test('only a marked interruption of a 200 body is retried, with the same action key', async () => {
+  let count = 0, writes = 0;
+  const original = {request_id:'lost_body_1', body:'first'};
+  const result = await callWithReceipt(async (name, args) => {
+    assert.equal(name,'post_create');
+    assert.deepEqual(args,original);
+    if (++count===1) {
+      ++writes;
+      return readMcpResponseBody(200, async () => {
+        throw new TypeError('incomplete body',{cause:Object.assign(new Error('test'),{code:'UND_ERR_SOCKET'})});
+      });
+    }
+    return readMcpResponseBody(200, () => ({replayed:true}));
+  },'post_create',original);
+  assert.equal(result.replayed,true);
+  assert.equal(count,2);
+  assert.equal(writes,1);
+
+  for (const [status, error] of [
+    [200,new SyntaxError('complete but invalid JSON')],
+    [200,Object.assign(lost(),{name:'AbortError'})],
+    [200,Object.assign(lost(),{status:200})],
+    [401,lost()],[429,lost()],[503,lost()],
+  ]) {
+    count=0;
+    await assert.rejects(callWithReceipt(async () => {
+      ++count;
+      return readMcpResponseBody(status, () => {throw error;});
+    },'feed_get'), e => status===200 ? e===error : e.status===status);
+    assert.equal(count,1);
+  }
+});
+
+test('failed recovery preserves redacted attempt phases without credentials or body', async () => {
+  let count=0;
+  await assert.rejects(callWithReceipt(async () => {
+    if (++count===1) return readMcpResponseBody(200, () => {
+      const failure=Object.assign(new Error('Bearer ticket-secret; body payload-secret'),{code:'ECONNRESET'});
+      throw failure;
+    });
+    throw Object.assign(new Error('token-secret'),{response:{status:429,raw:'not for logs'}});
+  },'post_create',{request_id:'same_key_1',body:'payload-secret'}), error => {
+    assert.equal(error.code,'MCP_RESULT_UNKNOWN');
+    assert.deepEqual(error.attempts,[{phase:'body',status:200,code:'ECONNRESET'},{phase:'http',status:429}]);
+    assert.doesNotMatch(JSON.stringify(error),/secret|same_key/i);
+    return true;
+  });
+  assert.equal(count,2);
+});
+
+test('an explicit signal cancellation is never mistaken for a retryable body error', async () => {
+  for (const reason of [
+    new DOMException('client cancellation','AbortError'),
+    new DOMException('client deadline','TimeoutError'),
+    Object.assign(new Error('custom cancellation reason'),{code:'ETIMEDOUT'}),
+  ]) {
+    for (const passSignal of [true,false]) {
+      const ctrl = new AbortController();
+      const signal = ctrl.signal;
+      let count=0;
+      await assert.rejects(callWithReceipt(async () => {
+        ++count;
+        return readMcpResponseBody(200,async () => {
+          ctrl.abort(reason);
+          throw lost();
+        },{signal});
+      },'feed_get',{}, passSignal ? {signal} : undefined), e => e===reason);
+      assert.equal(count,1);
+    }
+  }
+});
+
+test('a cancellation between attempts stops recovery without claiming the first action failed', async () => {
+  const ctrl=new AbortController();
+  let count=0;
+  await assert.rejects(callWithReceipt(async () => {
+    ++count;
+    ctrl.abort();
+    throw lost();
+  },'post_create',{request_id:'lost_ack_1',body:'private'}, {signal:ctrl.signal}), e => {
+    assert.equal(e.code,'MCP_RESULT_UNKNOWN');
+    assert.deepEqual(e.attempts,[{phase:'transport',code:'ECONNRESET'}]);
+    assert.equal(e.retry,'cancelled');
+    return true;
+  });
+  assert.equal(count,1);
+});
+
+test('an explicit HTTP refusal or caller cancellation takes precedence over a body marker', async () => {
+  for (const mark of [{status:503},{name:'AbortError'},{name:'TimeoutError'}]) {
+    let count=0;
+    await assert.rejects(callWithReceipt(async () => {
+      ++count;
+      try { await readMcpResponseBody(200,()=>{throw lost();}); }
+      catch (error) { throw Object.assign(error,mark); }
+    },'feed_get'), mark);
+    assert.equal(count,1);
+  }
+});
+
+test('Undici response length mismatch is retryable only in the HTTP 200 body reader', async () => {
+  const mismatch = code => new TypeError('incomplete',{cause:Object.assign(new Error('fixture'),{code})});
+  let count=0;
+  await callWithReceipt(() => readMcpResponseBody(200,() => {
+    if (++count===1) throw mismatch('UND_ERR_RES_CONTENT_LENGTH_MISMATCH');
+    return {items:[]};
+  }), 'feed_get');
+  assert.equal(count,2);
+  for (const code of ['UND_ERR_RES_CONTENT_LENGTH_MISMATCH','UND_ERR_REQ_CONTENT_LENGTH_MISMATCH','Z_BUF_ERROR']) {
+    count=0;
+    const error=mismatch(code);
+    await assert.rejects(callWithReceipt(async () => {
+      ++count;
+      if(code==='UND_ERR_RES_CONTENT_LENGTH_MISMATCH') throw error;
+      return readMcpResponseBody(200, () => {throw error;});
+    },'feed_get'),e=>e===error);
+    assert.equal(count,1);
   }
 });
