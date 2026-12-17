@@ -105,6 +105,22 @@ function directoryResult(groups,tasks=[]) {
   return {items,tasks,next_cursor:last.updated_at+'.'+last.swarm_id};
 }
 
+async function emptyDirectoryObservation(db,enabled) {
+  if (!enabled) return 'disabled';
+  let timer;
+  try {
+    const read=Promise.resolve().then(()=>db.batch([db.prepare(`
+      SELECT coalesce((SELECT max(seq) FROM evo_mvp_replies),0)>
+        coalesce((SELECT consumed_seq FROM evo_mvp_swarm_ticks WHERE singleton=1),0) AS pending`).bind()
+    ])).then(([result])=>{
+      const pending=result?.success ? result.results?.[0]?.pending : undefined;
+      return pending===1 ? 'pending' : pending===0 ? 'no_destinations' : undefined;
+    });
+    return await Promise.race([read,new Promise(resolve=>{timer=setTimeout(resolve,120);})]);
+  } catch { return undefined; }
+  finally { clearTimeout(timer); }
+}
+
 function detail(db,bind,id) {
   const owned = BROWSER+`, owned AS (
     SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
@@ -209,7 +225,14 @@ export async function serveTaskHttp(request,env) {
     if (!gate.results.length) return state.results.length ? busy() : await denied();
     if (post) return receipt(submission,results);
     const first = results[0].results, second = results[1]?.results??[];
-    if (list) return json(200,directoryResult(first,second));
+    if (list) {
+      const directory=directoryResult(first,second);
+      if (!cursor&&!directory.items.length) {
+        const state=await emptyDirectoryObservation(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1');
+        if (state) directory.observation_state=state;
+      }
+      return json(200,directory);
+    }
     return first.length ? json(200,{...first[0],replies:second}) : missing();
   } catch { return unavailable(); }
 }

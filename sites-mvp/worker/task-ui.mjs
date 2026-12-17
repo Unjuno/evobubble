@@ -11,6 +11,7 @@ function taskClient(maxMembers) {
   };
   const prompt = el('prompt'), send = el('send'), note = el('notice');
   const onboarding = el('agent-onboarding'), guide = el('join-guide');
+  const observation = el('observation-status');
   const choices = el('choices'), editor = el('editor'), recipient = el('recipient');
   const more = el('more-swarms'), moreStatus = el('swarms-status');
   const endpoint = '/api/tasks';
@@ -161,6 +162,7 @@ function taskClient(maxMembers) {
     el('history-empty').hidden = true;
     onboarding.hidden = guide.hidden = choices.hidden = editor.hidden = true;
     el('copy-status').textContent = '';
+    if (observation) observation.textContent = '';
   }
 
   function swarmRows(items, known = new Set()) {
@@ -247,6 +249,12 @@ function taskClient(maxMembers) {
     try {
       const data = await call('/swarms');
       swarms = swarmRows(data.items);
+      if (observation&&!swarms.length) {
+        const state=data.observation_state;
+        observation.textContent=state==='disabled'?'集団の自動検知は停止中です。'
+          :state==='pending'?'観測待ちの返信があります。集団が登録されるとは限りません。'
+          :state==='no_destinations'?'今は選べる投稿先がありません。':'';
+      }
       nextCursor = directoryCursor(data.next_cursor);
       tasks = data.tasks.filter(t => validId(t.id));
       chosen = before ? swarms.find(s => s.swarm_id === before.swarm_id && s.revision === before.revision) || null : null;
@@ -491,6 +499,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
         </svg></div>
         <p class="eyebrow">投稿先 · 0件</p>
         <h2 id="guide-title">投稿先の集団がまだありません</h2>
+        <p class="hint" id="observation-status" role="status"></p>
         <p class="hint">まずは、接続を許可したエージェントに参加案内を渡せます。案内を共有するだけでは集団は作られません。集団が登録されると、この画面で投稿先に選べます。</p>
       </div>
       <div class="guide-actions">

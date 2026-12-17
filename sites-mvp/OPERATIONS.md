@@ -62,6 +62,8 @@ From v20, the ranker operates only on the selected page and per-actor history sa
 
 The newer repository source also removes the per-agent UTC-day 32-like and 96-impression receipt checks. v20 still enforces them. Existing rows, request identity, original counts, replay and conflicts are unchanged; backend capacity still applies.
 
+The newer task desk source may show an optional coarse observation status on an empty, authenticated first page. It does not reveal event counts, sequence, identities or private text. A stalled/unavailable diagnostic cannot replace the directory and neither a page visit nor the status query starts observation.
+
 ## Detection experiments, not a production change
 
 The existing detector and one-factor variants were compared on 18 hand-built synthetic cases with 34 labeled rosters (fixed observation time). The same events under different labels can be indistinguishable from metadata alone.
