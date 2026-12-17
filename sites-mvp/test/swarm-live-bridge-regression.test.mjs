@@ -542,3 +542,83 @@ test('manual rosters survive automatic ticks and suppress only an exact organic 
     }
   }
 });
+
+function addCapacityFixture(b,count) {
+  const addAgent=b.sql.prepare('INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at) VALUES(?,?,?,?,?)');
+  const addPost=b.sql.prepare('INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?)');
+  const addReply=b.sql.prepare('INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?,?)');
+  const ids=Array.from({length:count},(_,i)=>{
+    const n=i+10_000,actor='agent-'+n.toString(16).padStart(36,'0');
+    addAgent.run(actor,'participant-'+n.toString(16).padStart(16,'0'),
+      n.toString(16).padStart(64,'0'),b.now()-3*day,b.now()+3*day);
+    addPost.run(hex(n),actor,'bounded_fixture_post','Independent synthetic data',b.now()-3*day);
+    return actor;
+  });
+  let sequence=20_000;
+  function pair(a,c) {
+    for (const at of [b.now()-1.75*day,b.now()-.25*day]) {
+      for (const [from,to] of [[a,c],[c,a]]) {
+        const id=hex(++sequence);
+        addReply.run(id,hex(to+10_000),ids[from],id,'Independent synthetic exchange',at);
+      }
+    }
+  }
+  return {ids,pair};
+}
+
+for (const kind of ['sparse','dense','empty','overflow','full']) {
+  test('normal reply and eligible group continue safely with '+kind+' observer input',needsBuild,async t=>{
+    const b=await setup(t);
+    const {ids,pair}=addCapacityFixture(b,kind==='sparse'||kind==='dense'?81:2);
+    b.sql.exec('BEGIN');
+    if (kind==='sparse') for (let i=0;i<81;i++) pair(i,(i+1)%81);
+    if (kind==='dense') for (let i=0;i<81;i++) for (let j=i+1;j<81;j++) pair(i,j);
+    const group=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,?)');
+    const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+    const stale=hex(102);
+    group.run(stale,'Old automatic roster',b.now()-8*day,1);
+    if (kind!=='empty') for (const id of ids.slice(0,2)) member.run(stale,id);
+    const known=hex(103);
+    if (kind==='overflow'||kind==='full') {
+      group.run(known,'Stable exact cohort',b.now()-1,1);
+      for (const agent of b.agents) member.run(known,agent.id);
+      for (let i=0;i<(kind==='overflow'?127:126);i++) {
+        const id=hex(1000+i);
+        group.run(id,'Separate manual roster',b.now()-2,0);
+        for (const a of ids) member.run(id,a);
+      }
+    }
+    b.sql.exec('COMMIT');
+    b.partialPair();
+    const warnings=t.mock.method(console,'warn',()=>{});
+    assert.equal((await b.emit('degraded_'+kind+'_completes_pair')).replayed,false);
+    const status=b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+    assert.equal(status.lease_until,0);
+    const readGroup=b.sql.prepare('SELECT revision,label,active,updated_at FROM evo_mvp_swarms WHERE swarm_id=?');
+    const old=readGroup.get(stale);
+    if (kind==='sparse'||kind==='full') {
+      assert.equal(old.active,0,'complete evidence retains normal automatic expiry');
+      assert.equal(status.consumed_seq,b.count());
+      assert.equal(warnings.mock.callCount(),0);
+    } else {
+      assert.deepEqual({...old},{revision:1,label:'Old automatic roster',active:1,updated_at:b.now()-8*day});
+      assert.equal(status.consumed_seq,0,'partial publication must not consume work');
+      const expected={dense:'candidate_members',empty:'registry_roster',overflow:'groups'}[kind];
+      assert.deepEqual(warnings.mock.calls.map(({arguments:[value]})=>JSON.parse(value)),
+        [{event:'swarm_observation_partial',reason:'incomplete_snapshot',dimension:expected}]);
+    }
+    const matching=b.sql.prepare(`SELECT s.swarm_id,s.revision,m.agent_id FROM evo_mvp_swarms s
+      JOIN evo_mvp_swarm_members m ON m.swarm_id=s.swarm_id AND m.revision=s.revision
+      WHERE s.automatic=1 AND s.active=1 AND m.agent_id IN (?,?) ORDER BY m.agent_id`)
+      .all(...b.agents.map(a=>a.id));
+    assert.equal(matching.length,2);
+    assert.equal(matching[0].swarm_id,matching[1].swarm_id);
+    if(kind==='overflow') {
+      const state=readGroup.get(known);
+      assert.equal(state.revision,1);
+      assert.equal(state.label,'Stable exact cohort');
+      assert.ok(state.updated_at>b.now()-1);
+    }
+    assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+}

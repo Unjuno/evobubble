@@ -81,13 +81,13 @@
     "git_blob": "f850b682fa09372765e95134dc95e3f1652d3ce8"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "7fe7f5d1b708751b757915cbf9c658b6c614e2369d6eaf1b1c6764a076f0aa85"
+    "sha256": "ee773b6c44f102fb69683dd93e19d7e04770eb8211135e732d06fb7d8765dffe"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
   },
   "worker/swarm-detector.mjs": {
-    "sha256": "9bfa88682e57902508a2b14a602f8eed5371099c0d65f1f59fcab6dca242a23e",
+    "sha256": "ec8284921e1c6499a19c6bbf947aff4e66d6d12924de44c22c33c11392551098",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "e76487f2b822cac6ba7c8ce344023fb68b1d9731"
   },

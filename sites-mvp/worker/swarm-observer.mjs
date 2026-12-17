@@ -1,18 +1,29 @@
-import { detectSwarmCandidates } from './swarm-detector.mjs';
+import { detectSwarmCandidates, MVP_SWARM_LIMITS } from './swarm-detector.mjs';
 import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const REPLY_CAP=16384, AGENT_CAP=128, GROUP_CAP=128, ROSTER_CAP=80, WINDOW=86400000;
+const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP}=MVP_SWARM_LIMITS;
+const GROUP_CAP=128, WINDOW=86400000;
 const TICK_RATE=900000, LEASE_MS=60000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const HIGH_SEQ="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
 const CLAIMED="EXISTS (SELECT 1 FROM evo_mvp_swarm_ticks WHERE singleton=1 AND fence=? AND observed_at=? AND lease_until=0)";
 const untrusted=()=>new Error('swarm_snapshot_unavailable');
-function atCapacity(dimension) {
+function observationWarning(event,reason,dimension) {
   // Log no request body, ticket, actor, group, or group membership.
-  try { console.warn(JSON.stringify({event:'swarm_observation_skipped',reason:'capacity_limit',dimension})); } catch {}
+  try { console.warn(JSON.stringify({event,reason,dimension})); } catch {}
+}
+function atCapacity(dimension) {
+  observationWarning('swarm_observation_skipped','capacity_limit',dimension);
   return untrusted();
+}
+
+function rosterKey(agents) { return JSON.stringify([...agents].sort()); }
+function sharesMultipleMembers(a,b) {
+  const roster=new Set(a);
+  let shared=0;
+  return b.some(agent=>roster.has(agent) && ++shared>1);
 }
 
 function getBatch(db, queries) {
@@ -53,20 +64,18 @@ export async function observeOrdinaryReply(db) {
       stmt(`WITH recent AS MATERIALIZED (
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
         WHERE active=1 ORDER BY updated_at DESC,swarm_id LIMIT ?
-      ) SELECT s.*,m.agent_id FROM recent s LEFT JOIN evo_mvp_swarm_members m
-        ON m.swarm_id=s.swarm_id AND m.revision=s.revision LIMIT ?`,GROUP_CAP+1,GROUP_CAP*ROSTER_CAP+1),
+      ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
+          SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
+          ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,GROUP_CAP+1,ROSTER_CAP+1),
     ]);
     if (agents.length>AGENT_CAP) throw atCapacity('actors');
     if (raw.length>REPLY_CAP) throw atCapacity('events');
-    if (currentRows.length>GROUP_CAP*ROSTER_CAP) throw atCapacity('roster_rows');
-    const currentMap=new Map();
-    for (const {agent_id,...state} of currentRows) {
-      if (!currentMap.has(state.swarm_id)) currentMap.set(state.swarm_id,{...state,agent_ids:[]});
-      currentMap.get(state.swarm_id).agent_ids.push(agent_id);
-    }
-    const current=[...currentMap.values()];
-    const automatic=current.filter(c=>c.automatic===1);
-    if (current.length>GROUP_CAP) throw atCapacity('groups');
+    const registryOverflow=currentRows.length>GROUP_CAP;
+    const current=currentRows.slice(0,GROUP_CAP).map(({roster,...state})=>({...state,agent_ids:JSON.parse(roster)}));
+    const currentMap=new Map(current.map(c=>[c.swarm_id,c]));
+    const invalidRoster=current.some(c=>c.agent_ids.length<2||c.agent_ids.length>ROSTER_CAP);
+    const mayHaveUnseenMembers=current.some(c=>c.agent_ids.length>ROSTER_CAP);
+    const automatic=current.filter(c=>c.automatic===1&&c.agent_ids.length>=2&&c.agent_ids.length<=ROSTER_CAP);
     if (automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
     const eligible=new Map(agents.filter(a=>a.enrolled_at<=observed_at).map(a=>[a.agent_id,a.enrolled_at]));
     // Concurrent writes after the claim have a higher seq. They remain dirty;
@@ -74,19 +83,36 @@ export async function observeOrdinaryReply(db) {
     const events=raw.filter(r=>r.seq<=hi && eligible.has(r.from) && eligible.has(r.to) &&
       r.at>=eligible.get(r.from) && r.parent_at>=eligible.get(r.to) && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
-    let candidates;
-    try { ({candidates}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW})); }
+    let candidates, metrics;
+    try { ({candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW})); }
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
       throw error;
     }
     // A manually curated group remains manual even if ordinary replies happen
     // to produce the same roster. Do not retire, adopt, or duplicate it.
-    const key=agents=>JSON.stringify([...agents].sort());
-    const manual=new Set(current.filter(c=>c.automatic===0).map(c=>key(c.agent_ids)));
+    const manual=new Set(current.filter(c=>c.automatic===0).map(c=>rosterKey(c.agent_ids)));
     const plan=planSwarmContinuity({observed_at,current:automatic,
-      candidates:candidates.filter(c=>!manual.has(key(c.agent_ids)))});
-    if(current.length+plan.creates.length-plan.retirements.length>GROUP_CAP) throw atCapacity('groups');
+      candidates:candidates.filter(c=>!manual.has(rosterKey(c.agent_ids)))});
+    const outputOverflow=current.length+plan.creates.length-plan.retirements.length>GROUP_CAP;
+    const degraded=registryOverflow?'groups':invalidRoster?'registry_roster':
+      metrics.rejected_blocks.roster_capacity?'candidate_members':outputOverflow?'registry_capacity':null;
+    if (degraded) {
+      // Never interpret an incomplete roster or detector result as absence.
+      // Refresh exact known matches without changing their identity. A novel,
+      // unrelated cohort needs complete roster inventory and a free slot.
+      // Leave the observation pending: no selected subset replaces a full tick.
+      plan.retirements=[];
+      plan.updates=plan.updates.filter(c=>rosterKey(c.agent_ids)===rosterKey(currentMap.get(c.swarm_id).agent_ids))
+        .map(c=>({...c,label:currentMap.get(c.swarm_id).label}));
+      plan.creates=registryOverflow||mayHaveUnseenMembers ? [] : plan.creates
+        .filter(c=>!current.some(before=>sharesMultipleMembers(c.agent_ids,before.agent_ids)))
+        .slice(0,GROUP_CAP-current.length);
+      if (!plan.updates.length&&!plan.creates.length) {
+        observationWarning('swarm_observation_partial','incomplete_snapshot',degraded);
+        return false;
+      }
+    }
     const creates=plan.creates.map(c=>({...c,swarm_id:crypto.randomUUID().replaceAll('-',''),revision:1}));
     const updates=plan.updates.map(c=>{
       const old=currentMap.get(c.swarm_id);
@@ -113,7 +139,7 @@ export async function observeOrdinaryReply(db) {
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)
-      RETURNING observed_at`,observed_at,hi,fence,previous_at,consumed_seq,old.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
+      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
     const gate=[fence,observed_at];
     if(retires.length) statements.push(stmt(`WITH changes AS (
       SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev FROM json_each(?)
@@ -134,6 +160,7 @@ export async function observeOrdinaryReply(db) {
       FROM json_each(?) c CROSS JOIN json_each(c.value,'$.agent_ids') m WHERE ${CLAIMED}`,JSON.stringify(append),...gate));
     const [[receipt]]=await getBatch(db,statements);
     published=receipt?.observed_at===observed_at;
+    if (published&&degraded) observationWarning('swarm_observation_partial','incomplete_snapshot',degraded);
     return published;
   } finally {
     // A lost or expired claim cannot clear anyone else's lease.

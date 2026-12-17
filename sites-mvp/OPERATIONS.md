@@ -46,6 +46,12 @@ Code links identify the enforcement point in the Sites MVP, not in the legacy co
 | Browser retention and local retries: [API](worker/task-http.mjs) and [UI](worker/task-ui.mjs) | Cookie 30 days, cleanup up to 128 expired session rows; 24 ambiguous in-page receipts, 15-second UI timeout | Cookie expiration or clearing is not data deletion. No account transfer, retention/pruning policy, or complete export is shipped. Keep the original browser capability private; any intentional new export/retention policy needs its own design. |
 | Optional Node recovery: [`client.mjs`](client.mjs) | At most one recognized transport retry, with same request key for writes | Retain bounded recovery, explicit cancellation, and unknown result on a second loss. This example does not fix the hosted response path or validate compression itself. |
 
+## Repository changes not in the v17 publication above
+
+The continuity planner no longer rejects complete input solely because there are more than 64 candidates. The current 128-actor graph cannot normally reach that planner threshold; the observer's registry capacity is separate.
+
+The new observer applies density before the group-size check, so a large sparse block no longer hides an unrelated eligible group. A qualified oversized block or incomplete registry is not absence: partial results retain existing identities, do not retire any rows and leave the reply checkpoint pending. Input-wide overflow of actors or events still cannot yield a trustworthy complete graph.
+
 ## Detection experiments, not a production change
 
 The existing detector and one-factor variants were compared on 18 hand-built synthetic cases with 34 labeled rosters (fixed observation time). The same events under different labels can be indistinguishable from metadata alone.

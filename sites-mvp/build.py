@@ -18,7 +18,7 @@ MODS = {
  "task-agent.mjs": ("TASK_AGENT_TOOLS","prepareTaskAgent","finishTaskAgent"),
  "task-http.mjs": ("serveTaskHttp",),
  "task-ui.mjs": ("serveTaskUi",),
- "swarm-detector.mjs": ("detectSwarmCandidates",),
+ "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS"),
  "swarm-continuity.mjs": ("planSwarmContinuity",),
  "swarm-observer.mjs": ("observeOrdinaryReply",),
 }
