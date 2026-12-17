@@ -10,8 +10,12 @@ const REPLY_PAGE = 80;
 const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const MINUTE = 'CAST(' + NOW + '/60000 AS INTEGER)';
 const HEX_ID = /^[0-9a-f]{32}$/;
+const RECEIPT_SCOPE = /^[0-9a-f]{64}$/;
+const RECEIPT_KEY = /^[A-Za-z0-9_-]{8,64}$/;
 const hex = bytes => [...bytes].map(x=>x.toString(16).padStart(2,'0')).join('');
 const hash = async raw => hex(new Uint8Array(await crypto.subtle.digest('SHA-256',new TextEncoder().encode(raw))));
+// A domain-separated namespace, never an authorization credential or Cookie hash.
+const receiptScope = raw => hash('EvoBubble browser receipt namespace v1\0'+raw);
 const json = (status,value,extra={}) => new Response(JSON.stringify(value),{status,headers:{
   'content-type':'application/json; charset=utf-8','cache-control':'private, no-store',
   'x-content-type-options':'nosniff','cross-origin-resource-policy':'same-origin',...extra,
@@ -52,7 +56,7 @@ async function readSubmission(request) {
   const {swarm_id,revision,prompt,request_id} = value ?? {};
   if (typeof swarm_id!=='string' || !HEX_ID.test(swarm_id) ||
       !Number.isSafeInteger(revision) || revision<1 ||
-      typeof request_id!=='string' || !/^[A-Za-z0-9_-]{8,64}$/.test(request_id) ||
+      typeof request_id!=='string' || !RECEIPT_KEY.test(request_id) ||
       typeof prompt!=='string' || !prompt.length || prompt.length>800 || prompt.trim()!==prompt ||
       !prompt.isWellFormed() || /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(prompt) ||
       Object.keys(value).length!==4) return fail(400,'invalid_arguments');
@@ -179,7 +183,7 @@ function receipt(submission,results) {
   return json(replayed?200:201,{id:saved.id,replayed});
 }
 
-async function openBrowser(db,enabled) {
+async function openBrowser(db,enabled,scopeWanted) {
   const raw = hex(crypto.getRandomValues(new Uint8Array(32)));
   const bind = [await hash(raw)];
   const batch = await db.batch([
@@ -192,6 +196,7 @@ async function openBrowser(db,enabled) {
   ]);
   if (!batch.every(r=>r.success)) return unavailable();
   const result=directoryResult(batch[2].results);
+  if (scopeWanted) result.receipt_scope=await receiptScope(raw);
   if (!enabled) result.observation_state='disabled';
   return json(200,result,{
     'set-cookie':`${COOKIE}=${raw}; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age=${TTL/1000}`,
@@ -201,8 +206,9 @@ async function openBrowser(db,enabled) {
 export async function serveTaskHttp(request,env) {
   const url = new URL(request.url), path = url.pathname;
   const list = path==='/api/tasks/swarms', post = path==='/api/tasks';
+  const lookup = path==='/api/tasks/receipts';
   const id = /^\/api\/tasks\/([0-9a-f]{32})$/.exec(path)?.[1];
-  if (!list && !post && !id) return missing();
+  if (!list && !post && !id && !lookup) return missing();
   if (url.protocol!=='https:' || (url.search && !list && !id)) return fail(400,'https_without_query_required');
   const method = post ? 'POST' : 'GET';
   if (request.method!==method) return fail(405,'method_not_allowed',{allow:method});
@@ -211,27 +217,41 @@ export async function serveTaskHttp(request,env) {
     return fail(403,'origin_not_allowed');
   const cursor = list || id ? readCursor(url) : null;
   if (cursor===false) return fail(400,'invalid_cursor');
+  const scopeWanted=list&&!cursor&&request.headers.get('x-evobubble-receipt')==='1';
+  const scopeHeader=(post||lookup)?request.headers.get('x-evobubble-receipt-scope'):null;
+  const lookupKey=lookup?request.headers.get('x-evobubble-receipt-key'):null;
+  if ((lookup && (scopeHeader===null||!RECEIPT_KEY.test(lookupKey??''))) ||
+      (scopeHeader!==null&&!RECEIPT_SCOPE.test(scopeHeader))) return fail(400,'invalid_receipt');
   const db = env.DB;
   if (!db) return unavailable();
   try {
     const raw = readCookie(request);
-    const denied = () => list && !cursor ? openBrowser(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1') : id ? missing() : fail(403,'browser_required');
+    const denied = () => list && !cursor ? openBrowser(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1',scopeWanted) : id ? missing() : fail(403,'browser_required');
     if (!raw) return await denied();
+    const scope=scopeWanted||scopeHeader!==null ? await receiptScope(raw) : null;
+    // Check the exact Cookie present on this request, not a value captured by
+    // the UI before another tab changed the Cookie. Legacy clients may omit the header.
+    if (scopeHeader!==null && scopeHeader!==scope) return fail(409,'receipt_scope_changed');
     const submission = post ? await readSubmission(request) : null;
     if (submission instanceof Response) return submission;
     const bind = [await hash(raw)];
     const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
       WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
-    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,cursor,false) : create(db,bind,submission);
+    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,cursor,false) : lookup ? [
+      db.prepare(BROWSER+`SELECT t.id FROM browser b JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash
+        WHERE t.request_id=?`).bind(...bind,lookupKey),
+    ] : create(db,bind,submission);
     const batch = await db.batch([active,...work]);
     if (!batch.every(r=>r.success)) return unavailable();
     const [state,...results] = batch;
     if (!state.results.length) return await denied();
     if (post) return receipt(submission,results);
     const first = results[0].results, second = results[1]?.results??[];
+    if (lookup) return first.length ? json(200,{id:first[0].id}) : missing();
     if (list) {
       const directory=directoryResult(first,second);
       if (!cursor) {
+        if (scopeWanted) directory.receipt_scope=scope;
         const state=await emptyDirectoryObservation(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1');
         if (state&&(!directory.items.length||state==='pending'||state==='disabled')) directory.observation_state=state;
       }
