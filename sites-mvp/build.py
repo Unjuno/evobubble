@@ -19,18 +19,19 @@ MODS = {
  "task-agent.mjs": ("TASK_AGENT_TOOLS","prepareTaskAgent","finishTaskAgent"),
  "task-http.mjs": ("serveTaskHttp",),
  "task-ui.mjs": ("serveTaskUi",),
- "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS"),
+ "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS","detectSwarmFromSpans"),
+ "swarm-scan.mjs": ("hasSwarmScan","advanceSwarmScan","readSwarmSpans"),
  "swarm-continuity.mjs": ("planSwarmContinuity",),
  "swarm-observer.mjs": ("observeOrdinaryReply","observePendingSwarm"),
 }
 # This dependency allow-list and the module order above keep the Worker deterministic.
-PRIVATE_DEPS = {"capacity.mjs","swarm-detector.mjs","swarm-continuity.mjs"}
+PRIVATE_DEPS = {"capacity.mjs","swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs"}
 COMPONENT_DEPS = {
     name: {"capacity.mjs"} for name in (
         "task-http.mjs","swarm-detector.mjs","swarm-continuity.mjs","post-feed.mjs","rank.mjs"
     )
 }
-COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs"}
+COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs"}
 IMPORT = re.compile(r"^import \{ ([^\n{}]+) \} from '\./([^'\n]+)';$",re.M)
 
 MIGRATIONS = {
@@ -43,6 +44,8 @@ MIGRATIONS = {
  "0006_swarm_ticks.sql": "0011_swarm_ticks.sql",
  "0007_swarm_provenance.sql": "0012_swarm_provenance.sql",
  "0008_task_reply_corrections.sql": "0013_task_reply_corrections.sql",
+ "0009_task_reply_page_index.sql": "0014_task_reply_page_index.sql",
+ "0010_swarm_scan.sql": "0015_swarm_scan.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_packaging_contract",ROOT/"packaging_contract.py")
 contract=importlib.util.module_from_spec(SPEC)

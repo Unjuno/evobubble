@@ -101,6 +101,30 @@ export function detectSwarmCandidates(interactions, options) {
     pair.times[2+direction] = Math.max(pair.times[2+direction],row.at);
   }
 
+  return finishSwarmGraph(pairs, observed, ignored, usable, interactions.length, min_span_ms);
+}
+
+// Complete durable scans use the same graph rule without materializing two
+// synthetic reply rows per direction or reapplying the legacy raw frame limit.
+export function detectSwarmFromSpans(spans,{observed_at}={}) {
+  const window=MVP_SWARM_LIMITS.windowMs, min=MVP_SWARM_LIMITS.minSpanMs;
+  if(!Array.isArray(spans)||!Number.isSafeInteger(observed_at)||observed_at<window)
+    throw new TypeError('invalid_swarm_snapshot');
+  const pairs=new Map(), observed=new Set(), first=observed_at-window;
+  for(const {from,to,first:lo,last:hi} of spans){
+    if(!actorId(from)||!actorId(to)||from===to||!Number.isSafeInteger(lo)||!Number.isSafeInteger(hi)||
+      lo<first||lo>hi||hi>=observed_at)throw new TypeError('invalid_swarm_snapshot');
+    observed.add(from);observed.add(to);
+    const direction=Number(from>to), [a,b]=direction?[to,from]:[from,to], key=a+'\0'+b;
+    let pair=pairs.get(key);
+    if(!pair)pairs.set(key,pair={a,b,times:[Infinity,Infinity,-Infinity,-Infinity]});
+    if(Number.isFinite(pair.times[direction]))throw new TypeError('invalid_swarm_snapshot');
+    pair.times[direction]=lo;pair.times[direction+2]=hi;
+  }
+  return finishSwarmGraph(pairs,observed,{malformed:0,window:0,self:0,nonordinary:0},spans.length,spans.length,min);
+}
+
+function finishSwarmGraph(pairs,observed,ignored,usable,frameLength,min_span_ms) {
   const graph = new Map();
   function add(a,b) {
     if (!graph.has(a)) graph.set(a,new Set());
@@ -127,7 +151,7 @@ export function detectSwarmCandidates(interactions, options) {
   }
   candidates.sort((a,b) => lex(a.agent_ids.join('\0'),b.agent_ids.join('\0')));
   return {candidates, metrics:{
-    event_count:interactions.length, usable_events:usable, ignored_events:ignored,
+    event_count:frameLength, usable_events:usable, ignored_events:ignored,
     agent_count:observed.size, qualified_edge_count:qualified, rejected_short_span_pairs:shortSpan, block_count:blocks.length,
     rejected_blocks:rejected, bridge_candidate_count:bridgeCandidates, candidate_count:candidates.length
   }};
