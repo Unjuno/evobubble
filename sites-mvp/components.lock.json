@@ -110,5 +110,8 @@
   },
   "drizzle/0011_swarm_registry_scan.sql": {
     "sha256": "7dbe1f6d11fb3f0422aaf2ed5664fed8e1f8b0c46ba322c43e351dd015855ed1"
+  },
+  "drizzle/0012_retire_quota_counters.sql": {
+    "sha256": "2bf12a1d1759bb8b05dec7cbe8851756021d5fb9be7e8d086c7bd6ddb23d8c7d"
   }
 }

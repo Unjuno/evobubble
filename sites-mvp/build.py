@@ -47,6 +47,7 @@ MIGRATIONS = {
  "0009_task_reply_page_index.sql": "0014_task_reply_page_index.sql",
  "0010_swarm_scan.sql": "0015_swarm_scan.sql",
  "0011_swarm_registry_scan.sql": "0016_swarm_registry_scan.sql",
+ "0012_retire_quota_counters.sql": "0017_retire_quota_counters.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
 baseline=importlib.util.module_from_spec(SPEC)
