@@ -714,3 +714,29 @@ test('expired automatic histories do not exhaust the live observer registry',nee
   assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,4);
   assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('a partial observation defers an expired exact roster without stopping an independent new one',needsBuild,async t=>{
+  const b=await setup(t);
+  const {ids,pair}=addCapacityFixture(b,2);
+  const old=hex(801),unknown=hex(802);
+  const group=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,1)');
+  const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  group.run(old,'Expired identity',b.now()-8*day);
+  group.run(unknown,'Incomplete active registry row',b.now()-1);
+  for(const {id} of b.agents)member.run(old,id);
+  const before=b.sql.prepare('SELECT * FROM evo_mvp_swarms WHERE swarm_id IN (?,?) ORDER BY swarm_id');
+  const previous=before.all(old,unknown);
+  pair(0,1);
+  b.partialPair();
+  const warning=t.mock.method(console,'warn',()=>{});
+  assert.equal((await b.emit('complete_new_public_reply')).replayed,false);
+  assert.deepEqual(before.all(old,unknown),previous);
+  const placed=(await b.directory()).map(x=>x.swarm_id);
+  assert.equal(placed.length,1);
+  assert.notEqual(placed[0],old);
+  const stored=b.sql.prepare('SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=? AND revision=1 ORDER BY agent_id')
+    .all(placed[0]).map(x=>x.agent_id);
+  assert.deepEqual(stored,ids);
+  assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+  assert.equal(warning.mock.callCount(),1);
+});

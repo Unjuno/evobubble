@@ -64,7 +64,7 @@ v21 removed the per-agent UTC-day 32-like and 96-impression receipt checks. Exis
 
 Since v22 the task desk may show an optional coarse observation status on an empty, authenticated first page. It does not reveal event counts, sequence, identities or private text. A stalled/unavailable diagnostic cannot replace the directory and neither a page visit nor the status query starts observation.
 
-The newer source excludes already-expired automatic groups from the live observer registry budget, not from stored history. Manual groups still count and have no automatic expiry. Existing task recipients remain pinned. For an exact eligible rediscovery from complete evidence, reuse the most recently seen matching group ID instead of creating a duplicate. Reuse still takes a live slot. A manual group remains outside the automatic lifecycle, although it still counts toward the shared live budget.
+The newer source excludes already-expired automatic groups from the live observer registry budget, not from stored history. Manual groups still count and have no automatic expiry. Existing task recipients remain pinned. For an exact eligible rediscovery from complete evidence, reuse the most recently seen matching group ID instead of creating a duplicate. Reuse still takes a live slot. A partial tick defers that exact historical roster instead of creating a duplicate, while independently eligible unrelated groups may continue. A manual group remains outside the automatic lifecycle, although it still counts toward the shared live budget.
 
 ## Detection experiments, not a production change
 
