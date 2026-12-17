@@ -56,8 +56,14 @@ function taskClient() {
           if(current)store.put(record);else store.add(record);
           result={record,created:true};
         } else if(current?.request_id===expected&&current) {
-          if(action==='hold'&&current.state!=='confirmed') store.put({...current,state:current.state==='held'?'pending':'held'});
-          if(action==='confirm') store.put({...current,state:'confirmed'});
+          const state=action==='pause'&&current.state==='pending'?'held'
+            :action==='resume'&&current.state==='held'?'pending'
+            :action==='confirm'?'confirmed':current.state;
+          if(state!==current.state){
+            const record={...current,state};
+            store.put(record);
+            result={record,created:false};
+          }
         }
       };
     });
@@ -376,9 +382,10 @@ function taskClient() {
     if(busy||!record||!scope||!chosen)return;
     const old=record, s=scope, fields={...chosen,prompt:prompt.value};
     try{
-      await saved(await receiptKey(s,fields),'hold',old.request_id);
+      const {record:updated}=await saved(await receiptKey(s,fields),old.state==='held'?'resume':'pause',old.request_id);
+      if(s!==scope)return;
       allowedRetry=null;
-      note.textContent=old.state==='held'?'掲載されたかは不明です。確認する場合は「前の送信を確認」を選んでください。'
+      note.textContent=updated?.request_id!==old.request_id||updated.state==='confirmed'?'受付状態が変わりました。履歴を確認してください。':old.state==='held'?'掲載されたかは不明です。確認する場合は「前の送信を確認」を選んでください。'
         :'確認を保留しました。投稿は取り消されておらず、掲載されたかは不明です。履歴を確認できます。';
     }catch{note.textContent='保留状態を保存できませんでした。';}
     await refreshReceipt();
@@ -457,11 +464,15 @@ function taskClient() {
           try{
             const current=(await saved(key,'read')).record;
             if(s!==scope||current?.request_id!==rec.request_id)return;
-            if(current.state==='held'){
-              await saved(key,'hold',rec.request_id);
-              receiptsState.textContent='保留を解除しました。掲載されたかは不明です。';
+            if(rec.state==='held'){
+              const {record:updated}=await saved(key,'resume',rec.request_id);
+              if(s!==scope)return;
+              receiptsState.textContent=updated?.request_id===rec.request_id&&updated.state==='pending'
+                ?'保留を解除しました。掲載されたかは不明です。'
+                :'受付状態が変わりました。履歴を確認してください。';
               await loadReceipts();return;
             }
+            if(current.state==='held'){await loadReceipts();return;}
             const result=await call('/receipts',null,{'X-EvoBubble-Receipt-Scope':s,'X-EvoBubble-Receipt-Key':rec.request_id});
             if(s!==scope||!validId(result.id))return;
             let storageFailed=false;
