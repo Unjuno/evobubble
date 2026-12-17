@@ -83,11 +83,14 @@ test('invalid observation window or too many eligible agents or replies is rejec
   assert.throws(()=>readSwarmObservations(db,{...fields,observed_at:1}),/invalid_swarm_window/);
   assert.throws(()=>readSwarmObservations(db,{...fields,observed_at:Date.now()+86400000}),/invalid_swarm_window/);
   actor(1);actor(2);
-  for(let n=0;n<4096;n++) event(1,2,AT-1);
-  assert.equal(readSwarmObservations(db,fields).length,4096);
+  for(let n=0;n<16_384;n++) event(1,2,AT-1);
+  assert.equal(readSwarmObservations(db,fields).length,16_384);
   event(1,2,AT-1);
   assert.throws(()=>readSwarmObservations(db,fields),/swarm_observation_too_large/);
-  for(let i=3;i<=65;i++) actor(i);
+  db.exec('DELETE FROM evo_mvp_replies'); // Separate the actor bound from the synthetic event bound.
+  for(let i=3;i<=128;i++) actor(i);
+  assert.deepEqual(readSwarmObservations(db,fields),[]);
+  actor(129);
   assert.throws(()=>readSwarmObservations(db,fields),/swarm_observation_too_large/);
 });
 

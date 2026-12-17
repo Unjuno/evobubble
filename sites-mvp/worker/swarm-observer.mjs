@@ -3,12 +3,17 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const REPLY_CAP=4096, AGENT_CAP=64, GROUP_CAP=64, WINDOW=86400000;
+const REPLY_CAP=16384, AGENT_CAP=128, GROUP_CAP=128, ROSTER_CAP=80, WINDOW=86400000;
 const TICK_RATE=900000, LEASE_MS=60000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const HIGH_SEQ="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
 const CLAIMED="EXISTS (SELECT 1 FROM evo_mvp_swarm_ticks WHERE singleton=1 AND fence=? AND observed_at=? AND lease_until=0)";
 const untrusted=()=>new Error('swarm_snapshot_unavailable');
+function atCapacity(dimension) {
+  // Log no request body, ticket, actor, group, or group membership.
+  try { console.warn(JSON.stringify({event:'swarm_observation_skipped',reason:'capacity_limit',dimension})); } catch {}
+  return untrusted();
+}
 
 function getBatch(db, queries) {
   return db.batch(queries).then(results=>{
@@ -49,9 +54,11 @@ export async function observeOrdinaryReply(db) {
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
         WHERE active=1 ORDER BY updated_at DESC,swarm_id LIMIT ?
       ) SELECT s.*,m.agent_id FROM recent s LEFT JOIN evo_mvp_swarm_members m
-        ON m.swarm_id=s.swarm_id AND m.revision=s.revision LIMIT ?`,GROUP_CAP+1,GROUP_CAP*AGENT_CAP+1),
+        ON m.swarm_id=s.swarm_id AND m.revision=s.revision LIMIT ?`,GROUP_CAP+1,GROUP_CAP*ROSTER_CAP+1),
     ]);
-    if (agents.length>AGENT_CAP||raw.length>REPLY_CAP||currentRows.length>GROUP_CAP*AGENT_CAP) throw untrusted();
+    if (agents.length>AGENT_CAP) throw atCapacity('actors');
+    if (raw.length>REPLY_CAP) throw atCapacity('events');
+    if (currentRows.length>GROUP_CAP*ROSTER_CAP) throw atCapacity('roster_rows');
     const currentMap=new Map();
     for (const {agent_id,...state} of currentRows) {
       if (!currentMap.has(state.swarm_id)) currentMap.set(state.swarm_id,{...state,agent_ids:[]});
@@ -59,21 +66,27 @@ export async function observeOrdinaryReply(db) {
     }
     const current=[...currentMap.values()];
     const automatic=current.filter(c=>c.automatic===1);
-    if (current.length>GROUP_CAP||automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
+    if (current.length>GROUP_CAP) throw atCapacity('groups');
+    if (automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
     const eligible=new Map(agents.filter(a=>a.enrolled_at<=observed_at).map(a=>[a.agent_id,a.enrolled_at]));
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
     const events=raw.filter(r=>r.seq<=hi && eligible.has(r.from) && eligible.has(r.to) &&
       r.at>=eligible.get(r.from) && r.parent_at>=eligible.get(r.to) && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
-    const {candidates}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW});
+    let candidates;
+    try { ({candidates}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW})); }
+    catch(error){
+      if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
+      throw error;
+    }
     // A manually curated group remains manual even if ordinary replies happen
     // to produce the same roster. Do not retire, adopt, or duplicate it.
     const key=agents=>JSON.stringify([...agents].sort());
     const manual=new Set(current.filter(c=>c.automatic===0).map(c=>key(c.agent_ids)));
     const plan=planSwarmContinuity({observed_at,current:automatic,
       candidates:candidates.filter(c=>!manual.has(key(c.agent_ids)))});
-    if(current.length+plan.creates.length-plan.retirements.length>GROUP_CAP) throw untrusted();
+    if(current.length+plan.creates.length-plan.retirements.length>GROUP_CAP) throw atCapacity('groups');
     const creates=plan.creates.map(c=>({...c,swarm_id:crypto.randomUUID().replaceAll('-',''),revision:1}));
     const updates=plan.updates.map(c=>{
       const old=currentMap.get(c.swarm_id);
@@ -89,14 +102,14 @@ export async function observeOrdinaryReply(db) {
     const old=current.map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort(),c.automatic]);
     const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
       WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
-      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms WHERE active=1 LIMIT 65))=?
+      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms WHERE active=1 LIMIT ${GROUP_CAP+1}))=?
       AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
         ON s.swarm_id=json_extract(old.value,'$[0]') AND s.revision=json_extract(old.value,'$[1]')
         AND s.updated_at=json_extract(old.value,'$[2]') AND s.label=json_extract(old.value,'$[3]')
         AND s.active=1 AND s.automatic=json_extract(old.value,'$[5]')
         WHERE s.swarm_id IS NULL OR json_extract(old.value,'$[4]') IS NOT
           (SELECT json_group_array(agent_id) FROM (SELECT agent_id FROM evo_mvp_swarm_members
-            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT 65)))
+            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT ${ROSTER_CAP+1})))
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)

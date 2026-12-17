@@ -373,3 +373,111 @@ test('a stale group that disappears keeps the draft and gives a visible next act
   assert.equal(get('notice').focused,true);
   assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms','/api/tasks','/api/tasks/swarms']);
 });
+
+const pageGroup=n=>({
+  ...swarm,swarm_id:n.toString(16).padStart(32,'0'),label:'合成集団 '+n
+});
+const firstSixtyFour=Array.from({length:64},(_,i)=>pageGroup(i+1));
+const cursorOne='1797510234000.'+'a'.repeat(32);
+
+test('directory pagination layers the 65th group into existing views without changing the draft or history',async()=>{
+  const extra = {...pageGroup(65),member_count:80};
+  const {get,requests,select,submit}=await browser([
+    ok({items:firstSixtyFour,tasks:[task],next_cursor:cursorOne}),
+    ok({items:[{...firstSixtyFour[0],revision:9,label:'changed'},extra,{...pageGroup(66),member_count:81}],tasks:[]}),
+    ok({id:'e'.repeat(32),replayed:false}),
+    ok({...task,id:'e'.repeat(32),swarm_id:extra.swarm_id,replies:[]})
+  ]);
+  assert.equal(get('swarms').children.length,64);
+  assert.equal(get('more-swarms').hidden,false);
+  select();
+  const selected=get('recipient').textContent;
+  await get('more-swarms').onclick();
+  assert.equal(get('swarms').children.length,65);
+  assert.equal(get('recipient').textContent,selected);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('history').children.length,1);
+  assert.equal(get('more-swarms').hidden,true);
+  assert.match(get('swarms-status').textContent,/1 件を追加/);
+  const radio=get('swarms').children[64].children[0];
+  assert.equal(radio.value,extra.swarm_id);
+  assert.equal(radio.focused,true);
+  radio.onchange();
+  assert.equal(get('recipient').textContent,extra.label+'（80体）');
+  await submit();
+  assert.deepEqual(requests.slice(0,3).map(r=>r.url),[
+    '/api/tasks/swarms','/api/tasks/swarms?cursor='+cursorOne,'/api/tasks'
+  ]);
+  assert.deepEqual(Object.fromEntries(Object.entries(JSON.parse(requests[2].body)).filter(([k])=>k!=='request_id')),
+    {swarm_id:extra.swarm_id,revision:1,prompt:task.prompt});
+});
+
+test('a failed continuation keeps the existing list and retry cursor, then can recover',async()=>{
+  const {get,requests,select}=await browser([
+    ok({items:[swarm],tasks:[task],next_cursor:cursorOne}),new Error('synthetic offline'),
+    ok({items:[pageGroup(65)],tasks:[]})
+  ]);
+  select();
+  await get('more-swarms').onclick();
+  assert.equal(get('swarms').children.length,1);
+  assert.equal(get('send').disabled,false);
+  assert.equal(get('more-swarms').hidden,false);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('history').children.length,1);
+  assert.match(get('swarms-status').textContent,/続きの一覧を取得できません/);
+  await get('more-swarms').onclick();
+  assert.equal(requests[1].url,requests[2].url);
+  assert.equal(get('swarms').children.length,2);
+  assert.equal(get('more-swarms').hidden,true);
+});
+
+test('a late continuation cannot overwrite a refreshed directory',async()=>{
+  let resolve;
+  const slow=new Promise(done=>{resolve=done;});
+  const {get,requests,select}=await browser([
+    ok({items:[swarm],tasks:[],next_cursor:cursorOne}),slow,
+    ok({items:[{...swarm,revision:2,label:'刷新後'}],tasks:[]})
+  ]);
+  select();
+  const pending = get('more-swarms').onclick();
+  assert.equal(get('more-swarms').disabled,true);
+  assert.equal(get('send').disabled,true);
+  await get('refresh').onclick();
+  resolve(ok({items:[pageGroup(65)],tasks:[],next_cursor:'1797510233000.'+'b'.repeat(32)}));
+  await pending;
+  assert.equal(requests.length,3);
+  assert.equal(get('swarms').children.length,1);
+  assert.equal(get('swarms').children[0].children[1].textContent,'刷新後');
+  assert.equal(get('recipient').textContent,'未選択');
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('more-swarms').hidden,true);
+});
+
+test('a denied continuation clears private views while preserving the draft',async()=>{
+  const {get,requests,select}=await browser([
+    ok({items:[swarm],tasks:[task],next_cursor:cursorOne}),
+    Response.json({error:'browser_required'},{status:403})
+  ]);
+  select(); await get('more-swarms').onclick();
+  assert.equal(get('history').children.length,0);
+  assert.equal(get('swarms').children.length,0);
+  assert.equal(get('editor').hidden,true);
+  assert.equal(get('recipient').textContent,'未選択');
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('more-swarms').hidden,true);
+  assert.match(get('notice').textContent,/一覧を更新/);
+  assert.equal(requests.length,2);
+});
+
+test('a terminal, invalid or repeated cursor cannot drive additional fetches',async()=>{
+  for(const [start,finish,count] of [[null,null,1],['bad cursor',null,1],[cursorOne,cursorOne,2]]){
+    const {get,requests}=await browser([
+      ok({items:[swarm],tasks:[],next_cursor:start}),
+      ok({items:[],tasks:[],next_cursor:finish})
+    ]);
+    if(count===2)await get('more-swarms').onclick();
+    assert.equal(get('more-swarms').hidden,true);
+    await get('more-swarms').onclick();
+    assert.equal(requests.length,count);
+  }
+});

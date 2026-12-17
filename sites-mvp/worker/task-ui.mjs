@@ -10,6 +10,7 @@ function taskClient() {
   const prompt = el('prompt'), send = el('send'), note = el('notice');
   const onboarding = el('agent-onboarding'), guide = el('join-guide');
   const choices = el('choices'), editor = el('editor'), recipient = el('recipient');
+  const more = el('more-swarms'), moreStatus = el('swarms-status');
   const endpoint = '/api/tasks';
   const stamp = ms => new Intl.DateTimeFormat('ja-JP', {
     month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'
@@ -17,6 +18,8 @@ function taskClient() {
   const validId = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
   let swarms = [], tasks = [], chosen = null, current = null;
   let busy = false, readVersion = 0;
+  let directoryVersion = 0, nextCursor = null, loadingMore = false;
+  const usedCursors = new Set();
   // Only ambiguous receipts live here, in this page, up to the daily post limit.
   const pending = new Map();
   const maxPending = 24;
@@ -46,10 +49,12 @@ function taskClient() {
 
   function sync() {
     el('length').textContent = prompt.value.length + ' / 800';
-    send.disabled = busy || !chosen || !prompt.value.trim() || prompt.value.length > 800;
+    send.disabled = busy || loadingMore || !chosen || !prompt.value.trim() || prompt.value.length > 800;
     prompt.readOnly = busy;
     choices.disabled = busy;
     recipient.textContent = chosen ? chosen.label + '（' + chosen.member_count + '体）' : '未選択';
+    more.hidden = nextCursor === null;
+    more.disabled = busy || loadingMore;
     el('refresh').disabled = busy;
     el('new').disabled = busy;
     el('past').disabled = busy;
@@ -138,6 +143,11 @@ function taskClient() {
 
   function resetLists() {
     ++readVersion;
+    ++directoryVersion;
+    nextCursor = null;
+    loadingMore = false;
+    usedCursors.clear();
+    moreStatus.textContent = '';
     chosen = current = null;
     swarms = tasks = [];
     sync();
@@ -151,6 +161,81 @@ function taskClient() {
     el('copy-status').textContent = '';
   }
 
+  function swarmRows(items, known = new Set()) {
+    return items.filter(s => {
+      if (!s || !validId(s.swarm_id) || known.has(s.swarm_id) ||
+          !Number.isSafeInteger(s.revision) || s.revision < 1 ||
+          typeof s.label !== 'string' || !s.label.trim() ||
+          !Number.isSafeInteger(s.member_count) || s.member_count < 2 || s.member_count > 80) return false;
+      known.add(s.swarm_id);
+      return true;
+    });
+  }
+
+  function directoryCursor(value) {
+    return typeof value === 'string' && /^[0-9a-f.]{1,49}$/.test(value) && !usedCursors.has(value)
+      ? value : null;
+  }
+
+  function directoryVisibility() {
+    editor.hidden = swarms.length === 0;
+    choices.hidden = editor.hidden && nextCursor === null;
+    onboarding.hidden = guide.hidden = !choices.hidden;
+  }
+
+  function appendSwarm(s) {
+    const label = node('label'), radio = node('input');
+    radio.type = 'radio';
+    radio.name = 'swarm';
+    radio.value = s.swarm_id;
+    radio.checked = s === chosen;
+    radio.addEventListener('change', () => {
+      chosen = s;
+      note.textContent = '';
+      sync();
+    });
+    const title = node('span',s.label);
+    title.setAttribute('dir','auto');
+    label.append(radio, title, node('small', s.member_count + ' 体'));
+    el('swarms').append(label);
+    return radio;
+  }
+
+  async function loadMore() {
+    if (busy || loadingMore || nextCursor === null) return;
+    const cursor = nextCursor, version = directoryVersion;
+    loadingMore = true;
+    moreStatus.textContent = '続きの集団を読み込み中…';
+    sync();
+    try {
+      const data = await call('/swarms?cursor=' + encodeURIComponent(cursor));
+      if (version !== directoryVersion) return;
+      const added = swarmRows(data.items, new Set(swarms.map(s=>s.swarm_id)));
+      usedCursors.add(cursor);
+      nextCursor = directoryCursor(data.next_cursor);
+      swarms.push(...added);
+      const radios = added.map(appendSwarm);
+      directoryVisibility();
+      moreStatus.textContent = added.length ? added.length + ' 件を追加しました。' : '追加の集団はありません。';
+      if (nextCursor === null && radios.length && !el('compose').hidden) radios[0].focus();
+    } catch (error) {
+      if (version !== directoryVersion) return;
+      if (error.status === 403) {
+        resetLists();
+        note.textContent = el('history-state').textContent = '続きの一覧を開けません。「一覧を更新」を押して、投稿先を選び直してください。';
+        note.focus();
+      } else if (error.status === 400) {
+        nextCursor = null;
+        moreStatus.textContent = '続きの一覧を開けません。「一覧を更新」して再試行してください。';
+      } else moreStatus.textContent = failure(error,'続きの一覧を取得できませんでした。もう一度お試しください。');
+    } finally {
+      if (version === directoryVersion) {
+        loadingMore = false;
+        sync();
+      }
+    }
+  }
+
   async function load(stale = false) {
     const before = stale ? null : chosen;
     busy = true;
@@ -159,35 +244,19 @@ function taskClient() {
     note.textContent = '投稿先を読み込み中…';
     try {
       const data = await call('/swarms');
-      swarms = data.items.filter(s => validId(s.swarm_id) && Number.isSafeInteger(s.revision) && s.revision > 0
-        && typeof s.label === 'string' && s.label.trim() && Number.isSafeInteger(s.member_count) && s.member_count >= 2 && s.member_count <= 64);
+      swarms = swarmRows(data.items);
+      nextCursor = directoryCursor(data.next_cursor);
       tasks = data.tasks.filter(t => validId(t.id));
       chosen = before ? swarms.find(s => s.swarm_id === before.swarm_id && s.revision === before.revision) || null : null;
-      for (const s of swarms) {
-        const label = node('label'), radio = node('input');
-        radio.type = 'radio';
-        radio.name = 'swarm';
-        radio.value = s.swarm_id;
-        radio.checked = s === chosen;
-        radio.addEventListener('change', () => {
-          chosen = s;
-          note.textContent = '';
-          sync();
-        });
-        const title = node('span',s.label);
-        title.setAttribute('dir','auto');
-        label.append(radio, title, node('small', s.member_count + ' 体'));
-        el('swarms').append(label);
-      }
+      swarms.forEach(appendSwarm);
       const changed = stale || (before && !chosen);
-      note.textContent = !changed ? '' : swarms.length
-        ? '投稿先が変わりました。集団を選び直してください。'
-        : '投稿先が変わり、今は選べる集団がありません。';
+      note.textContent = !changed ? '' : !swarms.length
+        ? '投稿先が変わり、今は選べる集団がありません。'
+        : !stale && nextCursor !== null ? '以前の投稿先はこの一覧にありません。続きの集団から選び直してください。'
+        : '投稿先が変わりました。集団を選び直してください。';
       history();
       el('choose-task').hidden = !tasks.length;
-      const hasSwarms = swarms.length > 0;
-      choices.hidden = editor.hidden = !hasSwarms;
-      onboarding.hidden = guide.hidden = hasSwarms;
+      directoryVisibility();
     } catch (error) {
       note.textContent = el('history-state').textContent = failure(error,'一覧を取得できませんでした。更新して再試行してください。');
     } finally {
@@ -250,6 +319,7 @@ function taskClient() {
     el('heading').focus();
   });
   el('refresh').addEventListener('click', () => load());
+  more.addEventListener('click', loadMore);
   el('reload').addEventListener('click', () => open(current));
   el('copy-guide').addEventListener('click', async () => {
     const invitation = el('join-text'), status = el('copy-status');
@@ -314,6 +384,8 @@ nav{gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;backgrou
 #notice:not(:empty){padding:12px clamp(18px,3.5vw,34px);background:#f6f8f2;border-bottom:1px solid var(--line);color:#375450}
 #choices,#inbox>:first-child{border-right:1px solid var(--line)}
 #choice-title{margin-bottom:17px}
+#more-swarms{margin-top:16px;border-color:var(--line)}
+#swarms-status:not(:empty){margin-top:8px}
 #join-guide{padding:clamp(24px,5.5vw,63px);background:radial-gradient(ellipse at 86% 4%,#e8f7f0,transparent 54%),var(--paper)}
 .guide-intro{max-width:45ch}
 .guide-icon{display:grid;place-items:center;width:60px;height:60px;margin-bottom:16px;border-radius:18px;background:#d8efe6;color:var(--deep)}
@@ -432,6 +504,8 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       <div class="eyebrow" aria-hidden="true">宛先を選ぶ</div>
       <h2 id="choice-title">1. 投稿先の集団</h2>
       <div id="swarms"></div>
+      <button type="button" id="more-swarms" aria-controls="swarms" hidden>さらに表示</button>
+      <p id="swarms-status" class="hint" role="status"></p>
     </fieldset>
     <section id="editor" aria-labelledby="write-title" hidden>
       <p class="eyebrow">非公開の投稿</p>
