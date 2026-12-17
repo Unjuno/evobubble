@@ -16,6 +16,25 @@ const row = (i,agent_ids,extra={}) => ({
 const empty = observed_at => ({observed_at,creates:[],updates:[],retirements:[]});
 const run = (current,candidates,observed_at=20) => planSwarmContinuity({current,candidates,observed_at});
 
+test('65 and 128 valid candidates have deterministic continuity without a fixed planner limit', () => {
+  const rosters = Array.from({length:128}, (_,i) => [ids[i%16],ids[16+Math.floor(i/16)]]);
+  for (const count of [65,128]) {
+    const selected = rosters.slice(0,count);
+    const candidates = selected.map(agent_ids => candidate(agent_ids));
+    const prior = selected.slice(0,count-1).map((agent_ids,i) => row(i+1,agent_ids,{revision:3}));
+    const plan = run(prior,candidates);
+    assert.deepEqual(plan,run(prior.toReversed(),candidates.toReversed()));
+    assert.equal(plan.updates.length,count-1);
+    for (const {swarm_id,revision,agent_ids} of plan.updates) {
+      assert.deepEqual(agent_ids,selected[parseInt(swarm_id,16)-1]);
+      assert.equal(revision,3);
+    }
+    assert.deepEqual(plan.creates,[{...candidate(selected.at(-1)),observed_at:20}]);
+    assert.deepEqual(plan.retirements,[]);
+    assert.throws(() => run(prior,[...candidates,candidates[0]]),/invalid_swarm_snapshot/);
+  }
+});
+
 test('the first complete observation publishes only real candidates, independent of supplied order', () => {
   assert.deepEqual(run([],[]),empty(20));
   assert.deepEqual(run([], [candidate([d,c]),candidate([b,a])]),{

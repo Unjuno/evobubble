@@ -92,7 +92,7 @@
     "git_blob": "e76487f2b822cac6ba7c8ce344023fb68b1d9731"
   },
   "worker/swarm-continuity.mjs": {
-    "sha256": "a545d28f6dbe5f935f627140898861f61c06b2d7e22619f61d102753c2ce5236",
+    "sha256": "53758da89ebf89fbbb9638153a769c1f1e486b6d3a17e461ac9227f2445c3741",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "bff21d408cea5d3c27e539a6c038d47fbfda911e"
   },

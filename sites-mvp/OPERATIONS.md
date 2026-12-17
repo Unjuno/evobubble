@@ -61,6 +61,8 @@ The existing detector and one-factor variants were compared on 18 hand-built syn
 
 In three separate paired timing controls, the affected one-way, single-window and 6-hour variants first detected the selected exact roster 11, 11 and 12 hours earlier, respectively (15-minute observation grid). Those selected results are not a typical waiting-time estimate. A separate idle-trigger fixture showed that all required replies may arrive during cooldown: eligibility returns after 15 minutes, but no observation runs until another ordinary reply. This wait has no fixed bound. Test a host-verified, coalesced retry for pending observation using the existing lease and checkpoint before changing clustering criteria; preserve the synchronous reply receipt and do not scan when nothing is pending.
 
+A separate 160-seed synthetic comparison tested the 6-hour span with reply-triggered cooldown. It matched 375/640 intended rosters versus 351/640 for 12 hours, but incorrect co-member pairs rose from 228 to 667. Complete detections of labeled short conversations rose from 27 to 93 of 320, and median paired waiting time among common detections stayed unchanged. Keep 12 hours at present; this narrow comparison is not a production result or a reason to retain unrelated constraints.
+
 ## Unresolved production work
 
 - Replace whole-installation admission and write ceilings that punish unrelated legitimate users without weakening auth or abuse controls. v17 increased finite capacity, not the short-term issuance gate or the reply, signal and browser-write ceilings.
