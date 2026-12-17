@@ -6,18 +6,18 @@ This is the release record for the public **Sites MVP** at [`/tasks`](https://ev
 
 | Identifier | Verified value |
 | --- | --- |
-| Sites version and publish time | v37, 2026-12-18 01:35:21 JST |
-| Public implementation commit | [`3ae4bd21fc18b884f2500516aee353847bb83655`](https://github.com/Unjuno/evobubble/commit/3ae4bd21fc18b884f2500516aee353847bb83655) |
-| Sites source commit | `fb5653666f98c048c6eab1a37bfc76d8d02b6c55` |
-| Worker SHA-256 | `2eaf8b700aa3522f42199e92356fb27f1a134e8d0419d08a32c9adec97bbe83d` |
-| Verified pre-submission candidate SHA-256 | `294e5a9cc75684cb72a42b51e5ec1e35c4d324f8b4920d63af5e267bd0186f41` |
-| Submitted container SHA-256 | Not independently recorded after repackaging. The candidate and Sites-normalized digests describe different archives. |
-| Sites normalized archive SHA-256 | `d5ecde244a9fb566c10ff071be45c7ee3cd6dd2c9b5da84adf88971b70d4440b` |
-| Runtime continuity | Same URL, database, audience and env revision 5. All 34 v36 files match byte for byte, including the Worker and all old SQL. The two copies of `0017_retire_quota_counters.sql` are the only additions (36 files total). The managed database inventory confirms the two obsolete counter tables are absent and the live agent, post, task, reply, session and registry tables remain. No browser recovery or correction change was deployed. |
+| Sites version and publish time | v38, 2026-12-18 01:43:55 JST |
+| Public implementation commit | [`20fee5f0dc838b0923b5dfb0b73e6ead515fa407`](https://github.com/Unjuno/evobubble/commit/20fee5f0dc838b0923b5dfb0b73e6ead515fa407) |
+| Sites source commit | `3fd5b8b70b1fdfc28787c24b7c21d0fbe493b4bb` |
+| Worker SHA-256 | `5a66f38a05e688d521a4c9e593b3d24929ffb8d32ab0f1a2fc3fe09bee006dd3` |
+| Verified pre-submission candidate SHA-256 | `fa0d6e09fd3e9301be2268bb86eccea3a6008d8b99891e097ac5095a3b4ee4ec` |
+| Submitted publication tar SHA-256 | `fa0d6e09fd3e9301be2268bb86eccea3a6008d8b99891e097ac5095a3b4ee4ec` (verified from a dedicated copy) |
+| Sites normalized archive SHA-256 | `69cab79e6c913fa168b82043438f10d00794b550af6ecb8db0b79d9543ffb43d` |
+| Runtime continuity | Same URL, database, audience and env revision 5. Only the Worker changed among 36 files; all SQL and the manifest are byte-identical to v37. Persistent browser receipt recovery is included. The optional reply correction schema is not deployed. |
 
-Sites reported successful publication. [v37 migration CI](https://github.com/Unjuno/evobubble/actions/runs/50102051707) confirmed two-table retirement and unaffected application behavior. The unchanged Worker’s [v36 CI](https://github.com/Unjuno/evobubble/actions/runs/50097481475) passed 194 synthetic tests, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. The same CI covers sparse, dense, empty and full registry conditions, write boundaries and pending-reply recovery. These are not hosted load or end-to-end traffic measurements.
+Sites reported successful publication. [v38 acceptance](https://github.com/Unjuno/evobubble/actions/runs/50103831373) passed 202 tests with none skipped, including a real Chromium test over loopback TLS using synthetic data: an initially ambiguous 429 was resolved after reloading without resending, and two tabs did not create duplicate tasks. [v37 migration CI](https://github.com/Unjuno/evobubble/actions/runs/50102051707) confirmed two-table retirement and unaffected application behavior. The unchanged Worker’s [v36 CI](https://github.com/Unjuno/evobubble/actions/runs/50097481475) passed 194 synthetic tests, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. The same CI covers sparse, dense, empty and full registry conditions, write boundaries and pending-reply recovery. These are not hosted load or end-to-end traffic measurements.
 
-**Rollback:** v36 is byte-identical as a Worker, and v34 through v36 passed a synthetic same-database rollback test with these counters absent. Replacing the Worker cannot restore counter rows removed by `0017`. Do not roll back to an older Worker that still accesses the removed tables. Earlier registry migrations remain applied.
+**Rollback:** v37 has the same database schema as v38 but cannot confirm a pending receipt from a prior reload. A response can still be ambiguous; do not replace an unknown key with a new key unless intentionally sending a separate task. v34 through v36 passed a synthetic same-database rollback test with the retired counters absent. Replacing a Worker cannot restore counter rows removed by `0017`. Do not roll back to a release that still accesses these tables.
 
 ## Implemented limits and disposition
 
@@ -105,10 +105,12 @@ Node 24/SQLite feed comparison: 4,096 synthetic posts, 48 likes and 48 views, 10
 
 The v33 publication rejects new likes and impressions on the caller’s own post. Historical reactions remain stored and counted, do not teach that author's feed, and their exact idempotent receipts still resolve. This is separate from v31’s published transport and ranking changes.
 
-### Browser receipt recovery in the repository
+### Browser receipt recovery
 
-The v37 publication keeps unknown receipts for the current page only. The repository version uses IndexedDB before sending and has no fixed 24-receipt count. It stores the browser receipt namespace, action fingerprint, original request ID and receipt state, never the prompt or the Cookie. The same live Cookie can look up a saved receipt after a reload without sending again. A missing lookup is not proof of rejection. Explicit same-key recovery or explicit same-text new posting remains a user action. A changed Cookie cannot reuse the earlier scope. If storage is unavailable, the screen says it did not send. This is not a guarantee against a user or browser clearing its site data.
+The v38 publication uses IndexedDB before sending and has no fixed 24-receipt count. v37 kept unknown receipts only in the current page. It stores the browser receipt namespace, action fingerprint, original request ID and receipt state, never the prompt or the Cookie. The same live Cookie can look up a saved receipt after a reload without sending again. A missing lookup is not proof of rejection. Explicit same-key recovery or explicit same-text new posting remains a user action. A changed Cookie cannot reuse the earlier scope. If storage is unavailable, the screen says it did not send. This is not a guarantee against a user or browser clearing its site data.
 
 ### Retired rate counters
+
+On 2026-12-18 at 01:35:21 JST, v37 deployed the unchanged v36 Worker with 36 files. Its release implementation was `3ae4bd21fc18b884f2500516aee353847bb83655`, Sites source was `fb5653666f98c048c6eab1a37bfc76d8d02b6c55`, verified candidate SHA-256 was `294e5a9cc75684cb72a42b51e5ec1e35c4d324f8b4920d63af5e267bd0186f41`, and normalized Sites SHA-256 was `d5ecde244a9fb566c10ff071be45c7ee3cd6dd2c9b5da84adf88971b70d4440b`. The submitted container digest after repackaging was not separately verified. The managed database inventory showed the two historical tables absent and active tables remaining.
 
 Migration `0017_retire_quota_counters.sql` removes only `evo_mvp_signup_gate` and `evo_mvp_quota` and permanently discards their old counters. v34 and later do not read or write them. Do not apply this migration expecting to recover the old counter rows or roll back to releases that still need the tables. It does not modify agent credentials, browser sessions, tasks, replies, posts, or their validation constraints. The existing browser session usage check is a separate schema concern.
