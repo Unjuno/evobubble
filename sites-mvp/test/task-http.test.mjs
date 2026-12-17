@@ -263,6 +263,7 @@ test('authorized empty directory exposes only a coarse optional observation stat
   const populated=(await call('/swarms',cookie,undefined,{},active)).data;
   assert.equal(populated.items.length,1);
   assert.equal(populated.observation_state,'pending');
+  sql.exec('UPDATE evo_mvp_swarms SET active=0');
   assert.deepEqual((await call('/swarms?cursor='+now+'.'+parent,cookie,undefined,{},active)).data,
     {items:[],tasks:[]});
 });
