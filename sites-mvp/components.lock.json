@@ -84,7 +84,7 @@
     "git_blob": "f850b682fa09372765e95134dc95e3f1652d3ce8"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "6726f98ea4bbfcaea76fe5172a00cab1f3c2e953fee10517d7d523a32825ff6d"
+    "sha256": "76590165657bbacd8463d59e60307540e191ef1a393bc2098e7d0856b8804264"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
