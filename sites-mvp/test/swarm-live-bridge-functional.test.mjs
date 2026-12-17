@@ -7,7 +7,7 @@ import {pathToFileURL} from 'node:url';
 
 const compiled=process.env.MVP_TEST_WORKER;
 const worker=(compiled ? await import(pathToFileURL(resolve(compiled))) : await import('../worker/entry.mjs')).default;
-const migrations = readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>f.endsWith('.sql')&&f!=='0010_swarm_scan.sql').sort()
+const migrations = readdirSync(new URL('../drizzle/',import.meta.url)).filter(f=>f.endsWith('.sql')&&!f.endsWith('_swarm_scan.sql')&&!f.endsWith('_swarm_registry_scan.sql')).sort()
   .map(f=>readFileSync(new URL('../drizzle/'+f,import.meta.url),'utf8'));
 function adapter(db) {
   function prepare(sql) {
