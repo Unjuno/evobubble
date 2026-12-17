@@ -183,11 +183,10 @@ test('a failed recipient insertion rolls the entire task back', async t => {
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,0);
 });
 
-test('history, daily creations, browser calls and issuance have hard limits; replay still works at task quota', async t => {
+test('history remains bounded and browser call and issuance ceilings still apply', async t => {
   const {sql,call,open} = fixture(t), c=await open();
-  for (let i=0; i<24; i++)
+  for (let i=0; i<25; i++)
     assert.equal((await call('',c,{...post,request_id:'request-'+i})).status,201);
-  assert.equal((await call('',c,post)).status,429);
   assert.equal((await call('',c,{...post,request_id:'request-0'})).status,200);
   assert.equal((await call('/swarms',c)).data.tasks.length,20);
   // Set the counter directly so the test cannot flake at a minute boundary.
@@ -209,4 +208,30 @@ test('an expired browser cannot recover prior tasks; its next directory read cre
   assert.deepEqual(renewed.data.tasks,[]);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_sessions').get().n,1);
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,1);
+});
+
+test('task creation continues beyond old 24-hour and shared sequence thresholds with owner isolation', async t => {
+  const {sql,call,open}=fixture(t), owner=await open(), other=await open();
+  const created=Date.now(), id='d'.repeat(32);
+  const browserHash=Buffer.from(await crypto.subtle.digest('SHA-256',Buffer.from(owner.split('=')[1]))).toString('hex');
+  const seed=sql.prepare('INSERT INTO evo_mvp_tasks(seq,id,browser_hash,swarm_id,revision,prompt,request_id,created_at) VALUES(?,?,?,?,?,?,?,?)');
+  // Exercise the old global sequence threshold without allocating 65,536 rows.
+  for (let i=0;i<24;i++) seed.run(65513+i,i===23?id:String(i).padStart(32,'0'),browserHash,
+    swarm,1,'Synthetic retained task '+i,'retained_'+i,created-i);
+  const first=await call('',owner,{...post,request_id:'past_both_limits'});
+  assert.equal(first.status,201);
+  assert.equal(sql.prepare('SELECT seq FROM evo_mvp_tasks WHERE id=?').get(first.data.id).seq,65537);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_recipients WHERE task_id=?').get(first.data.id).n,2);
+  assert.deepEqual((await call('',owner,{...post,request_id:'past_both_limits'})).data,{id:first.data.id,replayed:true});
+  assert.equal((await call('/'+id,owner)).status,200);
+  assert.equal((await call('/'+first.data.id,other)).status,404);
+  assert.equal((await call('/swarms',owner)).data.tasks.length,20);
+  assert.equal((await call('/swarms',other)).data.tasks.length,0);
+  const second=await call('',other,{...post,request_id:'past_both_limits'});
+  assert.equal(second.status,201);
+  assert.notEqual(second.data.id,first.data.id);
+  assert.equal(sql.prepare('SELECT seq FROM evo_mvp_tasks WHERE id=?').get(second.data.id).seq,65538);
+  assert.equal((await call('/'+second.data.id,owner)).status,404);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,26);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
