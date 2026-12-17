@@ -61,6 +61,9 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
     const info=await r.json();
     assert.match(info.ticket,/^evm_/);
     assert.equal(info.token_type,'Bearer');
+    const {enrolled_at}=db.prepare('SELECT enrolled_at FROM evo_mvp_agents WHERE agent_id=?').get(info.agent_id);
+    assert.ok(Number.isSafeInteger(info.expires_at));
+    assert.equal(info.expires_at,enrolled_at + 30*86_400_000);
     return info;
   };
   const A=await issue(),B=await issue();

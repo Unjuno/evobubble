@@ -6,12 +6,13 @@ import assert from 'node:assert/strict';
 import { execFileSync } from 'node:child_process';
 import { createHash } from 'node:crypto';
 import { mkdtempSync, readFileSync, readdirSync, rmSync } from 'node:fs';
-import { createServer, request } from 'node:https';
+import { Agent, createServer, request } from 'node:https';
 import { tmpdir } from 'node:os';
 import { join, resolve } from 'node:path';
 import { DatabaseSync, constants } from 'node:sqlite';
 import { test } from 'node:test';
 import { fileURLToPath } from 'node:url';
+import { callWithReceipt } from '../client.mjs';
 
 const base = fileURLToPath(new URL('../',import.meta.url));
 const releaseHash = 'b8457a9fd6cd01c187b0560d16d3ec8d486aae5eeedb402acee2bd1c0e691b52';
@@ -65,17 +66,29 @@ function d1(db) {
   };
 }
 
-async function start(dir,compiled,fresh) {
+async function start(dir,compiled,fresh,keepAlive=false) {
   const db=database(join(dir,'fixture.sqlite'),fresh);
   const env={DB:d1(db),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:fresh?'1':'0'};
   const worker=(await import('data:text/javascript;base64,'+compiled.toString('base64')+'#'+Number(fresh))).default;
   const cert=readFileSync(join(dir,'loopback.crt'));
   const key=readFileSync(join(dir,'loopback.key'));
+  const agent=keepAlive?new Agent({keepAlive:true,maxSockets:1}):false;
+  let lastSocket,dropNext=false,dropped;
   const server=createServer({cert,key},async(req,res)=>{
     try {
       assert.ok(req.url===ticketPath||req.url===mcpPath);
+      const reused=req.socket===lastSocket;
+      lastSocket=req.socket;
       const r=await worker.fetch(new Request('https://127.0.0.1'+req.url,
         {method:req.method,headers:req.headers,body:req,duplex:'half'}),env);
+      // Fault injection belongs to this loopback harness, not the Worker.
+      // Lose the response after the Worker committed but before any HTTP headers.
+      if(dropNext && req.url===mcpPath){
+        dropNext=false;
+        dropped={status:r.status,body:await r.text(),reused};
+        res.destroy();
+        return;
+      }
       res.writeHead(r.status,Object.fromEntries(r.headers));
       res.end(new Uint8Array(await r.arrayBuffer()));
     } catch {res.writeHead(500).end();}
@@ -86,7 +99,7 @@ async function start(dir,compiled,fresh) {
     const headers={'Content-Type':'application/json',Accept:'application/json, text/event-stream'};
     if (token) headers.Authorization='Bearer '+token;
     if (path===mcpPath&&data.method!=='initialize') headers['MCP-Protocol-Version']=protocol;
-    const http=request({host:'127.0.0.1',port,path,method:'POST',headers,agent:false,ca:cert,rejectUnauthorized:true},res=>{
+    const http=request({host:'127.0.0.1',port,path,method:'POST',headers,agent,ca:cert,rejectUnauthorized:true},res=>{
       const chunks=[];
       res.on('data',buf=>chunks.push(buf));
       res.on('end',()=>{
@@ -106,7 +119,10 @@ async function start(dir,compiled,fresh) {
   });
   return {
     db, post,
+    loseNextResponse(){dropped=undefined;dropNext=true;},
+    lostResponse(){return dropped;},
     async close(){
+      if(agent) agent.destroy();
       await new Promise(ok=>server.close(ok));
       db.close();
     },
@@ -138,7 +154,7 @@ async function connect(post,who) {
   };
 }
 
-test('local TLS: same-author holdouts personalize by content and survive reconnect', {timeout:30000}, async t=>{
+function fixture(t){
   const dir=mkdtempSync(join(tmpdir(),'evo-https-'));
   t.after(()=>rmSync(dir,{force:true,recursive:true}));
   let file=process.env.MVP_TEST_WORKER;
@@ -154,6 +170,11 @@ test('local TLS: same-author holdouts personalize by content and survive reconne
   execFileSync('openssl',['req','-x509','-newkey','ec','-pkeyopt','ec_paramgen_curve:prime256v1',
     '-noenc','-days','1','-subj','/CN=loopback','-addext','subjectAltName=IP:127.0.0.1',
     '-keyout',join(dir,'loopback.key'),'-out',join(dir,'loopback.crt')],{stdio:'ignore'});
+  return {dir,compiled};
+}
+
+test('local TLS: same-author holdouts personalize by content and survive reconnect', {timeout:30000}, async t=>{
+  const {dir,compiled}=fixture(t);
   let local=await start(dir,compiled,true);
   const agents=[], ids=[];
   const likeFor=i=>({request_id:'evo_like_seed',post_id:ids[i]});
@@ -232,5 +253,61 @@ test('local TLS: same-author holdouts personalize by content and survive reconne
     assert.deepEqual(local.db.prepare('PRAGMA foreign_key_check').all(),[]);
     t.diagnostic(JSON.stringify({profiles:2,posts:4,likes:2,explicitImpressions:4,cold:'yxYX',
       personalized:final.map(o=>o.join('')),sameHoldoutAuthor:true,reconnect:true}));
+  }finally{await local.close();}
+});
+
+test('local TLS: recover from lost MCP responses without duplicate writes', {timeout:30000}, async t=>{
+  const {dir,compiled}=fixture(t);
+  const local=await start(dir,compiled,true,true);
+  try{
+    const who=await local.post(ticketPath,{},null,201);
+    const call=await connect(async(path,msg,...args)=>{
+      const send=()=>local.post(path,msg,...args);
+      if(msg.method==='notifications/initialized'){
+        // Notifications are not tool calls. Check an empty 202 separately.
+        local.loseNextResponse();
+        await assert.rejects(send,{code:'ECONNRESET'});
+        assert.deepEqual(local.lostResponse(),{status:202,body:'',reused:true});
+      }
+      return send();
+    },who);
+    // The ticket and tool arguments stay fixed; connect() uses a fresh RPC id.
+    async function recover(name,args){
+      local.loseNextResponse();
+      const retry=await callWithReceipt(call,name,args);
+      const {status,body,reused}=local.lostResponse();
+      assert.equal(reused,true,name);
+      assert.equal(status,200,name);
+      const {result}=JSON.parse(body);
+      assert.equal(result.isError,false,name);
+      const original=result.structuredContent;
+      if(['feed_get','reply_list','task_list'].includes(name)) assert.deepEqual(retry,original);
+      else {
+        assert.equal(original.replayed,false,name);
+        assert.deepEqual(retry,{...original,replayed:true},name);
+      }
+      return retry;
+    }
+    const {id}=await recover('post_create',{request_id:'lost_post',body:text[0]});
+    await recover('impression_record',{request_id:'lost_view',post_id:id});
+    const like=await recover('post_like',{request_id:'lost_like',post_id:id});
+    assert.equal(like.like_count,1);
+    const reply=await recover('reply_create',{request_id:'lost_reply',parent_post_id:id,body:text[1]});
+    const page=await recover('reply_list',{parent_post_id:id});
+    assert.deepEqual(page.items.map(item=>item.id),[reply.id]);
+    const feed=await recover('feed_get',{});
+    assert.deepEqual(feed.items.map(item=>item.id),[id]);
+    // Give only our local synthetic ticket a private task to exercise task_reply.
+    const task='b'.repeat(32);
+    local.db.prepare(`INSERT INTO evo_mvp_tasks
+      (id,browser_hash,swarm_id,revision,prompt,request_id,created_at)
+      VALUES (?,?,?,1,'Private test','lost_task',?)`).run(task,'a'.repeat(64),'c'.repeat(32),Date.now());
+    local.db.prepare('INSERT INTO evo_mvp_task_recipients(task_id,agent_id) VALUES (?,?)').run(task,who.agent_id);
+    const inbox=await recover('task_list',{});
+    assert.deepEqual(inbox.items.map(item=>item.id),[task]);
+    await recover('task_reply',{request_id:'lost_answer',task_id:task,body:'Private answer'});
+    for(const table of ['posts','impressions','like_requests','likes','replies','task_replies']){
+      assert.equal(local.db.prepare('SELECT count(*) AS n FROM evo_mvp_'+table).get().n,1,table);
+    }
   }finally{await local.close();}
 });

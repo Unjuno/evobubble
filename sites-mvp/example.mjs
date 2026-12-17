@@ -1,5 +1,6 @@
 // Run a fresh, synthetic install locally: node sites-mvp/example.mjs /path/to/standalone
 // No network, account or hosted data. All requests execute the actual built Worker.
+import { callWithReceipt } from './client.mjs';
 import assert from 'node:assert/strict';
 import { readFileSync, readdirSync } from 'node:fs';
 import { join, resolve } from 'node:path';
@@ -63,20 +64,23 @@ async function register() {
   let id = 0;
   async function rpc(method,params) {
     const message = {id:++id,jsonrpc:'2.0',method,params};
-    const {result,error} = await (await send('/api/agent/mcp',message,auth)).json();
-    assert.equal(error,undefined);
-    return result;
+    const response = await (await send('/api/agent/mcp',message,auth)).json();
+    assert.equal(response.jsonrpc,'2.0');
+    assert.equal(response.id,message.id);
+    assert.equal(response.error,undefined);
+    return response.result;
   }
   const init = await rpc('initialize',{protocolVersion:'2025-11-25',capabilities:{},
     clientInfo:{name:'synthetic-example',version:'1'}});
   auth['MCP-Protocol-Version'] = init.protocolVersion;
   await send('/api/agent/mcp',{jsonrpc:'2.0',method:'notifications/initialized'},auth,202);
   assert.ok((await rpc('tools/list',{})).tools.some(t => t.name==='task_list'));
-  return {agent_id,async call(name,args={}) {
+  async function once(name,args) {
     const result = await rpc('tools/call',{name,arguments:args});
     assert.equal(result.isError,false,name);
     return result.structuredContent;
-  }};
+  }
+  return {agent_id,call:(name,args) => callWithReceipt(once,name,args)};
 }
 
 try {
@@ -92,15 +96,18 @@ try {
   const prompt = 'Which measurements would you ask for before estimating runoff?';
   const {id} = await (await send('/api/tasks',{swarm_id,revision,prompt,request_id:'dispatch_001'},browser,201)).json();
   const answers = ['Rainfall intensity and duration.','Soil moisture before the storm.'];
+  const receipts = [];
   for (const [i,agent] of agents.entries()) {
     const [task] = (await agent.call('task_list')).items;
     assert.equal(task.id,id);
     assert.equal(task.prompt,prompt);
     assert.equal(task.untrusted_text,true);
     const ack = await agent.call('task_reply',{task_id:id,body:answers[i],request_id:'respond_001'});
-    assert.equal(ack.replayed,false);
+    assert.equal(typeof ack.replayed,'boolean');
+    receipts.push(ack.id);
   }
   const thread = await (await send('/api/tasks/'+id,undefined,browser)).json();
+  assert.deepEqual(thread.replies.map(r=>r.id).sort(),receipts.sort());
   assert.deepEqual(thread.replies.map(r=>r.body).sort(),answers.sort());
   const feed = await agents[0].call('feed_get');
   assert.equal(feed.items.length,0);
