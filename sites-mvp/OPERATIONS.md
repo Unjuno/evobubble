@@ -6,18 +6,18 @@ This is the release record for the public **Sites MVP** at [`/tasks`](https://ev
 
 | Identifier | Verified value |
 | --- | --- |
-| Sites version and publish time | v22, 2026-12-17 22:16:28 JST |
-| Public implementation commit | [`5c5ac000a1c36cdf4b7758088807a099e6966757`](https://github.com/Unjuno/evobubble/commit/5c5ac000a1c36cdf4b7758088807a099e6966757) |
-| Sites source commit | `aa7e3350e1e7bac58b399a951cd0463d5421294c` |
-| Worker SHA-256 | `36752dec6ab23c8369ae2683930345ace671c60f424f6dbbef0e8050cfaca6d7` |
-| Verified local candidate tar SHA-256 | `c1267fe26ee4080827d417b39e4b2d44175e5e0f0c4bafd9898eca1875f1a0dc` |
-| Submitted publication gzip SHA-256 | `1087e943ff27f1054dcc13d72f0fb8d4f26e4f47c7c3664855b5995a9c3cbccc` |
-| Sites normalized archive SHA-256 | `8e90ba4b6b0b869f80b7429a315d083db3425641be7d0087fe5ece1d6a5ae7f9` |
-| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v21 byte-for-byte. Only the Worker changed. The local candidate and submitted gzip contain the same 28 files. |
+| Sites version and publish time | v23, 2026-12-17 22:52:38 JST |
+| Public implementation commit | [`a1fc288055fe1fb2c79c29138a86c5dc2cfd12e9`](https://github.com/Unjuno/evobubble/commit/a1fc288055fe1fb2c79c29138a86c5dc2cfd12e9) |
+| Sites source commit | `ff168419e3ef424dc79e05c2e3308321c383965d` |
+| Worker SHA-256 | `c0afb48d0f736be5b1bd29e9ca6f359616b6cd8c497119c2bb2fd538e1cd88d6` |
+| Verified local candidate tar SHA-256 | `fd8c28dc57403a4e0622258b90f1f3bbd63798b106408024c85f3e92f5152c25` |
+| Submitted publication tar SHA-256 (no gzip) | `fd8c28dc57403a4e0622258b90f1f3bbd63798b106408024c85f3e92f5152c25` |
+| Sites normalized archive SHA-256 | `ba099f60737c091e2dea152be7dd819c658344dfb077602788cb2bcba07ea3c7` |
+| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v22 byte-for-byte. Only the Worker changed. The local candidate and submitted tar contain the same 28 files. |
 
-Sites reported successful publication. [Main CI](https://github.com/Unjuno/evobubble/actions/runs/50061260497) passed 160 synthetic cases, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. The same CI covers sparse, dense, empty and full registry conditions, write boundaries and pending-reply recovery. These are not hosted load or end-to-end traffic measurements.
+Sites reported successful publication. [Main CI](https://github.com/Unjuno/evobubble/actions/runs/50068197883) passed 162 synthetic cases, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. The same CI covers sparse, dense, empty and full registry conditions, write boundaries and pending-reply recovery. These are not hosted load or end-to-end traffic measurements.
 
-**Rollback:** v21 uses the same database and schema and has no user-data deletion. It removes the changes listed for v22 below. A rollback to v20 or earlier also restores the old per-agent UTC-day signal limits; v18 or earlier restores older lifetime write stops. Preserve the existing audience and authentication settings.
+**Rollback:** v22 uses the same database and schema and has no user-data deletion. It removes the changes listed for v23 below. A rollback to v20 or earlier also restores the old per-agent UTC-day signal limits; v18 or earlier restores older lifetime write stops. Preserve the existing audience and authentication settings.
 
 ## Implemented limits and disposition
 
@@ -64,7 +64,11 @@ v21 removed the per-agent UTC-day 32-like and 96-impression receipt checks. Exis
 
 Since v22 the task desk may show an optional coarse observation status on an empty, authenticated first page. It does not reveal event counts, sequence, identities or private text. A stalled/unavailable diagnostic cannot replace the directory and neither a page visit nor the status query starts observation.
 
-The newer source excludes already-expired automatic groups from the live observer registry budget, not from stored history. Manual groups still count and have no automatic expiry. Existing task recipients remain pinned. For an exact eligible rediscovery from complete evidence, reuse the most recently seen matching group ID instead of creating a duplicate. Reuse still takes a live slot. A partial tick defers that exact historical roster instead of creating a duplicate, while independently eligible unrelated groups may continue. A manual group remains outside the automatic lifecycle, although it still counts toward the shared live budget.
+v23 excludes already-expired automatic groups from the live observer registry budget, not from stored history. Manual groups still count and have no automatic expiry. Existing task recipients remain pinned. For an exact eligible rediscovery from complete evidence, reuse the most recently seen matching group ID instead of creating a duplicate. Reuse still takes a live slot. A partial tick defers that exact historical roster instead of creating a duplicate, while independently eligible unrelated groups may continue. A manual group remains outside the automatic lifecycle, although it still counts toward the shared live budget.
+
+Optional reply corrections require an additive table and explicit flag, and are not part of the v23 publication. Without the flag, the original reply tool count and details are unchanged. Turning it off restores the original view without deleting stored correction rows.
+
+The newer task composer distinguishes confirmation of an uncertain prior send from a new send, and preserves the prior request key after a refused check. A missing detail cannot erase the rest of the browser history. A directory with valid choices may still show a coarse pending observation note. The bundled Node client refuses invalid known-write keys before any transport call.
 
 ## Detection experiments, not a production change
 

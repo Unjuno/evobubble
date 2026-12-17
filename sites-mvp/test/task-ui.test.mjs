@@ -481,3 +481,32 @@ test('a terminal, invalid or repeated cursor cannot drive additional fetches',as
     assert.equal(requests.length,count);
   }
 });
+
+test('interrupted receipt survives a confirmed 429 retry, then a same-text new send uses a fresh ID',async()=>{
+ const latest={...task,id:'d'.repeat(32)};
+ const {get,requests,select,submit}=await browser([
+ ok({items:[swarm],tasks:[]}),new Error('interrupted'),new Response(null,{status:429}),
+ ok({id:task.id,replayed:true}),ok({...task,replies:[]}),ok({id:latest.id,replayed:false}),ok({...latest,replies:[]})
+ ]);
+ select(); await submit();
+ assert.equal(get('send').textContent,'前の送信を確認');
+ await submit();
+ assert.match(get('notice').textContent,/未確認/);
+ await submit();
+ assert.equal(get('notice').textContent,'前の送信を確認しました。');
+ select(); await submit();
+ const posts=requests.filter(r=>r.method==='POST').map(r=>JSON.parse(r.body));
+ assert.equal(posts.length,4);
+ assert.equal(posts[0].request_id,posts[1].request_id);
+ assert.equal(posts[0].request_id,posts[2].request_id);
+ assert.notEqual(posts[0].request_id,posts[3].request_id);
+});
+for(const status of [403,404]) test('detail '+status+' preserves other history and draft',async()=>{
+ const {get,select}=await browser([ok({items:[swarm],tasks:[task,{...task,id:'d'.repeat(32)}]}),new Response(null,{status})]);
+ select();
+ const draft=get('prompt').value;
+ await get('history').children[0].onclick();
+ assert.equal(get('history').children.length,1);
+ assert.equal(get('prompt').value,draft);
+});
+
