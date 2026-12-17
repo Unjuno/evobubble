@@ -3,7 +3,7 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP,groups:GROUP_CAP}=MVP_SWARM_LIMITS;
+const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS}=MVP_SWARM_LIMITS;
 const WINDOW=86400000;
 const TICK_RATE=900000, LEASE_MS=60000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -61,6 +61,9 @@ export async function observeOrdinaryReply(db) {
   try {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
         observed_at<=Math.max(previous_at,2*WINDOW)||hi<=consumed_seq) throw untrusted();
+    // Use the same fixed cut for reading and committing. Expired automatic
+    // rows stay stored for history, but no longer consume live registry slots.
+    const cutoff=observed_at-1-GROUP_FRESH_MS; // observed_at is the inclusive attempt cut plus one.
     const [agents,raw,currentRows]=await getBatch(db,[
       stmt(`SELECT agent_id,enrolled_at FROM evo_mvp_agents INDEXED BY evo_mvp_agents_live
         WHERE revoked_at IS NULL AND expires_at>${CLOCK} ORDER BY expires_at LIMIT ?`,AGENT_CAP+1),
@@ -73,10 +76,10 @@ export async function observeOrdinaryReply(db) {
         observed_at-2*WINDOW,observed_at,REPLY_CAP+1),
       stmt(`WITH recent AS MATERIALIZED (
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
-        WHERE active=1 ORDER BY updated_at DESC,swarm_id LIMIT ?
+        WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
       ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
           SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
-          ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,GROUP_CAP+1,ROSTER_CAP+1),
+          ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,GROUP_CAP+1,ROSTER_CAP+1),
     ]);
     if (agents.length>AGENT_CAP) throw atCapacity('actors');
     if (raw.length>REPLY_CAP) throw atCapacity('events');
@@ -138,7 +141,8 @@ export async function observeOrdinaryReply(db) {
     const old=current.map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort(),c.automatic]);
     const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
       WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
-      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms WHERE active=1 LIMIT ${GROUP_CAP+1}))=?
+      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms
+        WHERE active=1 AND (automatic=0 OR updated_at>?) LIMIT ${GROUP_CAP+1}))=?
       AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
         ON s.swarm_id=json_extract(old.value,'$[0]') AND s.revision=json_extract(old.value,'$[1]')
         AND s.updated_at=json_extract(old.value,'$[2]') AND s.label=json_extract(old.value,'$[3]')
@@ -149,7 +153,7 @@ export async function observeOrdinaryReply(db) {
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)
-      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
+      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,cutoff,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
     const gate=[fence,observed_at];
     if(retires.length) statements.push(stmt(`WITH changes AS (
       SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev FROM json_each(?)

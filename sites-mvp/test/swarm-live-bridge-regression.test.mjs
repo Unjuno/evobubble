@@ -181,7 +181,8 @@ for (const raw of [16_384,16_385]) {
     assert.equal(b.count(),raw);
     assert.equal(b.groups().length,1);
     assert.equal(b.groups()[0].swarm_id,old);
-    assert.equal(b.groups()[0].active,raw===16_384?0:1,'incomplete cap refusal must not age out prior state');
+    assert.equal(b.groups()[0].active,1,'expiry affects effective visibility, not historical rows');
+    assert.deepEqual(await b.directory(),[]);
     if(raw===16_385){
       assert.deepEqual(b.groups(),before);
       assert.equal(b.sql.prepare('SELECT consumed_seq AS n FROM evo_mvp_swarm_ticks').get().n,0);
@@ -576,13 +577,13 @@ for (const kind of ['sparse','dense','empty','overflow','full']) {
     const group=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,?)');
     const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
     const stale=hex(102);
-    group.run(stale,'Old automatic roster',b.now()-8*day,1);
+    group.run(stale,'Old automatic roster',b.now()-(kind==='empty'?1:8*day),1);
     if (kind!=='empty') for (const id of ids.slice(0,2)) member.run(stale,id);
     const known=hex(103);
     if (kind==='overflow'||kind==='full') {
       group.run(known,'Stable exact cohort',b.now()-1,1);
       for (const agent of b.agents) member.run(known,agent.id);
-      for (let i=0;i<(kind==='overflow'?127:126);i++) {
+      for (let i=0;i<(kind==='overflow'?128:127);i++) {
         const id=hex(1000+i);
         group.run(id,'Separate manual roster',b.now()-2,0);
         for (const a of ids) member.run(id,a);
@@ -597,11 +598,11 @@ for (const kind of ['sparse','dense','empty','overflow','full']) {
     const readGroup=b.sql.prepare('SELECT revision,label,active,updated_at FROM evo_mvp_swarms WHERE swarm_id=?');
     const old=readGroup.get(stale);
     if (kind==='sparse'||kind==='full') {
-      assert.equal(old.active,0,'complete evidence retains normal automatic expiry');
+      assert.equal(old.active,1,'expired automatic rows stay as old history');
       assert.equal(status.consumed_seq,b.count());
       assert.equal(warnings.mock.callCount(),0);
     } else {
-      assert.deepEqual({...old},{revision:1,label:'Old automatic roster',active:1,updated_at:b.now()-8*day});
+      assert.deepEqual({...old},{revision:1,label:'Old automatic roster',active:1,updated_at:b.now()-(kind==='empty'?1:8*day)});
       assert.equal(status.consumed_seq,0,'partial publication must not consume work');
       const expected={dense:'candidate_members',empty:'registry_roster',overflow:'groups'}[kind];
       assert.deepEqual(warnings.mock.calls.map(({arguments:[value]})=>JSON.parse(value)),
@@ -677,4 +678,39 @@ test('only eligible board reads can enqueue a read-only pending check',needsBuil
   await Promise.all(retained);
   assert.equal(ready,1);
   assert.deepEqual(b.sql.prepare('SELECT * FROM evo_mvp_swarm_ticks').all(),[]);
+});
+
+test('expired automatic histories do not exhaust the live observer registry',needsBuild,async t=>{
+  const b=await setup(t);
+  const {ids}=addCapacityFixture(b,2);
+  const group=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,?)');
+  const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  for(let i=0;i<131;i++){
+    const key=hex(i+7000),cutoff=b.now()-7*day;
+    group.run(key,'Stored automatic roster',i===130?cutoff+1:i===129?cutoff:cutoff-1,1);
+    for(const a of ids)member.run(key,a);
+  }
+  const manual=hex(7100+1000);
+  group.run(manual,'A manual destination',b.now()-15*day,0);
+  for(const a of ids)member.run(manual,a);
+  const contents=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarms WHERE swarm_id BETWEEN ? AND ? ORDER BY swarm_id')
+    .all(hex(7000),hex(7130));
+  const original=contents();
+  // A previously sent task remains tied to its original frozen group revision.
+  b.sql.prepare('INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at) VALUES(?,?,?,?,?,?,?)')
+    .run(hex(9000),'a'.repeat(64),hex(7000),1,'Historical task','historic_task',b.now()-8*day);
+  for(const id of ids)b.sql.prepare('INSERT INTO evo_mvp_task_recipients VALUES(?,?)').run(hex(9000),id);
+  const recipients=b.sql.prepare('SELECT * FROM evo_mvp_task_recipients ORDER BY task_id, agent_id');
+  const before=recipients.all();
+  b.partialPair();
+  assert.equal((await b.emit('new_independent_group')).replayed,false);
+  const visible=await b.directory();
+  assert.equal(visible.length,3);
+  assert.ok(visible.some(row=>row.swarm_id===hex(7130)));
+  assert.ok(!visible.some(row=>row.swarm_id===hex(7129)));
+  assert.ok(visible.some(row=>row.swarm_id===manual));
+  assert.deepEqual(contents(),original);
+  assert.deepEqual(recipients.all(),before);
+  assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,4);
+  assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
