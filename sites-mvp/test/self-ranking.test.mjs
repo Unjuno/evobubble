@@ -9,10 +9,10 @@ test('self reactions remain stored but do not train the ranked feed', t=>{
   t.after(()=>db.close());
   db.exec(`
     CREATE TABLE evo_mvp_posts(id,body,agent_id);
-    CREATE TABLE evo_mvp_likes(seq,post_id,actor_id);
-    CREATE TABLE evo_mvp_impressions(seq,post_id,actor_id);
+    CREATE TABLE evo_mvp_likes(seq,post_id,actor_id,created_at);
+    CREATE TABLE evo_mvp_impressions(seq,post_id,actor_id,created_at);
     INSERT INTO evo_mvp_posts VALUES ('own','forest birch','A'),('other','ocean tidal','B');
-    INSERT INTO evo_mvp_likes VALUES (1,'other','A'),(2,'own','A');
+    INSERT INTO evo_mvp_likes VALUES (1,'other','A',1),(2,'own','A',2);
     INSERT INTO evo_mvp_impressions SELECT * FROM evo_mvp_likes;
   `);
   const adapter={ prepare(sql){ return {bind(...args){return {sql,args};}}; }};
