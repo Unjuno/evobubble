@@ -85,5 +85,8 @@
   },
   "worker/swarm-registry-scan.mjs": {
     "sha256": "3784cc026780a6ffe16683ff402c63c7ab7dcefc13a98ae9ca2a1720a49ab04c"
+  },
+  "drizzle/0012_retire_quota_counters.sql": {
+    "sha256": "2bf12a1d1759bb8b05dec7cbe8851756021d5fb9be7e8d086c7bd6ddb23d8c7d"
   }
 }

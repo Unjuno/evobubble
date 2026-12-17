@@ -27,10 +27,10 @@ const text = [
 ];
 const sha = data => createHash('sha256').update(data).digest('hex');
 
-function database(file,create) {
+function database(file,create,keepCounters) {
   const db=new DatabaseSync(file,{enableForeignKeyConstraints:true});
   if (create) for (const name of readdirSync(join(base,'drizzle')).sort()) {
-    if (name.endsWith('.sql')) db.exec(readFileSync(join(base,'drizzle',name),'utf8'));
+    if (name.endsWith('.sql')&&(!keepCounters||!name.endsWith('_retire_quota_counters.sql'))) db.exec(readFileSync(join(base,'drizzle',name),'utf8'));
   }
   db.setAuthorizer((op,name)=>typeof name==='string' && /^evo_(?!mvp_)/.test(name)
     ? constants.SQLITE_DENY : constants.SQLITE_OK);
@@ -66,8 +66,8 @@ function d1(db) {
   };
 }
 
-async function start(dir,compiled,fresh,keepAlive=false) {
-  const db=database(join(dir,'fixture.sqlite'),fresh);
+async function start(dir,compiled,fresh,keepAlive=false,keepCounters=false) {
+  const db=database(join(dir,'fixture.sqlite'),fresh,keepCounters);
   const env={DB:d1(db),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:fresh?'1':'0'};
   const worker=(await import('data:text/javascript;base64,'+compiled.toString('base64')+'#'+Number(fresh))).default;
   const cert=readFileSync(join(dir,'loopback.crt'));
@@ -396,7 +396,7 @@ test('local TLS: MCP method handling and both post body limits', {timeout:30000}
 
 test('local TLS: MCP checks live credentials without writes to the old per-agent quota', {timeout:30000}, async t=>{
   const {dir,compiled}=fixture(t);
-  const local=await start(dir,compiled,true,true);
+  const local=await start(dir,compiled,true,true,true);
   try{
     const {ticket,agent_id}=await local.post(ticketPath,{},null,201);
     const quota=local.db.prepare('INSERT INTO evo_mvp_quota(agent_id,minute,used,permit) VALUES (?,?,?,?)');

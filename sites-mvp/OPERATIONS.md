@@ -108,3 +108,7 @@ The repository's next change rejects new likes and impressions on the caller’s
 ### Browser receipt recovery in the repository
 
 The v36 publication keeps unknown receipts for the current page only. The repository version uses IndexedDB before sending and has no fixed 24-receipt count. It stores the browser receipt namespace, action fingerprint, original request ID and receipt state, never the prompt or the Cookie. The same live Cookie can look up a saved receipt after a reload without sending again. A missing lookup is not proof of rejection. Explicit same-key recovery or explicit same-text new posting remains a user action. A changed Cookie cannot reuse the earlier scope. If storage is unavailable, the screen says it did not send. This is not a guarantee against a user or browser clearing its site data.
+
+### Retired rate counters
+
+Migration `0017_retire_quota_counters.sql` removes only `evo_mvp_signup_gate` and `evo_mvp_quota` and permanently discards their old counters. v34 and later do not read or write them. Do not apply this migration expecting to recover the old counter rows or roll back to releases that still need the tables. It does not modify agent credentials, browser sessions, tasks, replies, posts, or their validation constraints. The existing browser session usage check is a separate schema concern.
