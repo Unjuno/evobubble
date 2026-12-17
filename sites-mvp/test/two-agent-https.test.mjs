@@ -108,6 +108,7 @@ async function start(dir,compiled,fresh,keepAlive=false) {
         try {
           assert.equal(res.statusCode,expected,method+' '+path+' '+(data?.method??''));
           if (expected===405) assert.equal(res.headers.allow,'POST');
+          if (expected===429) assert.match(res.headers['retry-after'],/^(?:[1-9]|[1-5][0-9]|60)$/);
           assert.equal(res.headers['cache-control'],'no-store');
           const body=Buffer.concat(chunks).toString('utf8');
           if (expected===202) assert.equal(body.length,0);
@@ -323,7 +324,9 @@ test('local TLS: MCP method handling and both post body limits', {timeout:30000}
   try{
     const {ticket}=await local.post(ticketPath,{},null,201);
     for(const method of ['GET','DELETE']) {
-      assert.deepEqual(await local.nonPost(method,ticket),{error:'method_not_allowed'});
+      const error=await local.nonPost(method,ticket);
+      assert.equal(error.error,'method_not_allowed');
+      assert.match(error.message,/HTTP POST/);
     }
     let id=0;
     const wire=body=>{
@@ -342,7 +345,11 @@ test('local TLS: MCP method handling and both post body limits', {timeout:30000}
         assert.equal(receipt.id,message.id);
         assert.equal(receipt.result.isError,!valid);
         if(valid) assert.equal(receipt.result.structuredContent.replayed,false);
-        else assert.deepEqual(receipt.result.structuredContent,{error:'invalid_arguments'});
+        else {
+          assert.deepEqual(receipt.result.structuredContent,{error:'invalid_arguments'});
+          assert.deepEqual(JSON.parse(receipt.result.content[0].text),receipt.result.structuredContent);
+          assert.match(receipt.result.content[1].text,/1-800 UTF-16 code units/);
+        }
       }
     }
     // The transport accepts at most 8,192 bytes, independently of tool text length.
@@ -354,8 +361,46 @@ test('local TLS: MCP method handling and both post body limits', {timeout:30000}
     assert.equal((await local.post(mcpPath,sizeFixture,ticket)).result.isError,false);
     sizeFixture.params._meta.padding+='x';
     assert.equal(Buffer.byteLength(JSON.stringify(sizeFixture)),8193);
-    assert.deepEqual(await local.post(mcpPath,sizeFixture,ticket,413),{error:'body_too_large'});
+    const tooLarge=await local.post(mcpPath,sizeFixture,ticket,413);
+    assert.equal(tooLarge.error,'body_too_large');
+    assert.match(tooLarge.message,/8192 UTF-8 bytes/);
+    const invalidId=wire('a');
+    invalidId.params.arguments.request_id='not.valid.日本語';
+    const invalid=await local.post(mcpPath,invalidId,ticket);
+    assert.deepEqual(invalid.result.structuredContent,{error:'invalid_arguments'});
+    assert.match(invalid.result.content[1].text,/8-64 ASCII/);
+    invalidId.params={name:'post_like',arguments:{post_id:'0'.repeat(32),request_id:'not.valid.日本語'}};
+    const invalidSignal=await local.post(mcpPath,invalidId,ticket);
+    assert.equal(invalidSignal.error.code,-32602);
+    assert.match(invalidSignal.error.data,/8-64 ASCII/);
     const saved=local.db.prepare('SELECT body FROM evo_mvp_posts ORDER BY seq').all().map(row=>row.body);
     assert.deepEqual(saved,[...allowed,'a']);
+  }finally{await local.close();}
+});
+
+test('local TLS: authenticated MCP traffic is not throttled; admission and ticket issuance still are separate', {timeout:30000}, async t=>{
+  const {dir,compiled}=fixture(t);
+  const local=await start(dir,compiled,true,true);
+  try{
+    const {ticket,agent_id}=await local.post(ticketPath,{},null,201);
+    const quota=local.db.prepare('INSERT INTO evo_mvp_quota(agent_id,minute,used,permit) VALUES (?,?,?,?)');
+    // Force the previously exhausted bucket rather than relying on fast test timing alone.
+    quota.run(agent_id,Math.floor(Date.now()/60000),60,'old_permit');
+    for(let id=1;id<=65;id++){
+      assert.deepEqual(await local.post(mcpPath,{jsonrpc:'2.0',id,method:'ping'},ticket),{
+        jsonrpc:'2.0',id,result:{},
+      });
+    }
+    const ping={jsonrpc:'2.0',id:66,method:'ping'};
+    assert.deepEqual(await local.post(mcpPath,ping,null,401),{error:'unauthorized'});
+    local.db.prepare('UPDATE evo_mvp_agents SET expires_at=1 WHERE agent_id=?').run(agent_id);
+    assert.deepEqual(await local.post(mcpPath,ping,ticket,401),{error:'unauthorized'});
+    local.db.prepare('UPDATE evo_mvp_agents SET expires_at=?, revoked_at=1 WHERE agent_id=?').run(Date.now()+86400000,agent_id);
+    assert.deepEqual(await local.post(mcpPath,ping,ticket,401),{error:'unauthorized'});
+    local.db.exec("UPDATE evo_mvp_signup_gate SET used=8,minute=CAST(strftime('%s','now') AS INTEGER)/60");
+    const ticketRate=await local.post(ticketPath,{},null,429);
+    assert.equal(ticketRate.error,'ticket_rate_limit');
+    assert.match(ticketRate.message,/Retry-After/);
+    assert.equal(local.db.prepare('SELECT count(*) AS n FROM evo_mvp_agents').get().n,1);
   }finally{await local.close();}
 });

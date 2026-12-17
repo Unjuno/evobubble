@@ -60,10 +60,13 @@ assert.equal(next.next_cursor,null);
 assert.equal(call("a","feed_get",{cursor:"v1.0001"}).error,"invalid_cursor");
 assert.equal(call("a","feed_get",{limit:21}).error,"invalid_arguments");
 assert.deepEqual(call("missing","feed_get",{}).items,[]);
-for(let i=0;i<19;i++)assert.equal(call("a","post_create",{request_id:"fill_quota_"+i,body:"Bounded "+i}).replayed,false);
-assert.equal(call("a","post_create",{request_id:"past_daily",body:"No slot"}).error,"daily_post_limit");
+for(let i=0;i<25;i++)assert.equal(call("a","post_create",{request_id:"no_daily_"+i,body:"New post "+i}).replayed,false);
+const total=db.prepare("SELECT count(*) AS n FROM evo_mvp_posts").get().n;
+const seed=db.prepare("INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES (?,'a',?,'Fixture',0)");
+for(let i=total;i<4096;i++) seed.run((i+65536).toString(16).padStart(32,'0'),'capacity_'+i);
+assert.deepEqual(call("a","post_create",{request_id:"past_capacity",body:"No slot"}),{error:"post_capacity"});
 assert.deepEqual(call("a","post_create",x),{id:a.id,replayed:true});
 assert.equal(db.prepare("SELECT old FROM evo_research_post").get().old,"old owner secret");
 console.log(JSON.stringify({statementExecutions:statements,knownPostAndReplay:true,countsAggregate:true,privateHistory:true,
-  stableKeysetAfterNewWrite:true,malformedRankerRejected:true,quotaAndReplay:true,legacyRowsUntouched:true}));
+  stableKeysetAfterNewWrite:true,malformedRankerRejected:true,capacityAndReplay:true,legacyRowsUntouched:true}));
 db.close();
