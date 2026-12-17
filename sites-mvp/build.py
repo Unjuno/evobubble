@@ -44,9 +44,9 @@ MIGRATIONS = {
  "0007_swarm_provenance.sql": "0012_swarm_provenance.sql",
  "0008_task_reply_corrections.sql": "0013_task_reply_corrections.sql",
 }
-SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
-baseline=importlib.util.module_from_spec(SPEC)
-SPEC.loader.exec_module(baseline)
+SPEC=importlib.util.spec_from_file_location("sites_packaging_contract",ROOT/"packaging_contract.py")
+contract=importlib.util.module_from_spec(SPEC)
+SPEC.loader.exec_module(contract)
 
 
 def components():
@@ -55,7 +55,7 @@ def components():
     expected={"worker/"+n for n in [*MODS,"entry.mjs","swarm-registry.mjs"]}|{"drizzle/"+n for n in MIGRATIONS}
     if set(lock)!=expected:
         raise ValueError("Unexpected MVP baseline lock file listing")
-    return {n:baseline.read(ROOT,n,pin["sha256"]) for n,pin in sorted(lock.items())}
+    return {n:contract.read(ROOT,n,pin["sha256"]) for n,pin in sorted(lock.items())}
 
 
 def strip_imports(code, expected, source):
@@ -97,13 +97,13 @@ def standalone(files):
 
 
 def assemble(private,files):
-    manifest=json.loads(baseline.read(private,".openai/hosting.json",baseline.HOSTING_V9))
+    manifest=json.loads(contract.read(private,".openai/hosting.json",contract.HOSTING_V9))
     if set(manifest)!={"project_id","capabilities","d1"} or not manifest["project_id"] or manifest["d1"]!="DB":
         raise ValueError("Unexpected Sites project or database binding")
     # Existing Sites project, database and sharing policy are outside this package.
     # Native ChatGPT plugin discovery is intentionally absent in the MVP.
     manifest.pop("capabilities")
-    installed={n:baseline.read(private,"drizzle/"+n,sha) for n,sha in baseline.APPLIED.items()}
+    installed={n:contract.read(private,"drizzle/"+n,sha) for n,sha in contract.APPLIED.items()}
     additions={target:files["drizzle/"+source] for source,target in MIGRATIONS.items()}
     bundle={"dist/server/index.js":assemble_worker(files),
             "dist/.openai/hosting.json":(json.dumps(manifest,indent=2)+"\n").encode()}
@@ -129,10 +129,10 @@ def main():
             files,scope={"dist/server/index.js":assemble_worker(pinned)},"worker-only"
         else:
             files,scope=assemble(a.private_site_source,pinned),"offline-package-not-deployed"
-        receipt=baseline.write_bundle(a.output_dir,files)
+        receipt=contract.write_bundle(a.output_dir,files)
         print(json.dumps({**receipt,"scope":scope,
             "mapped_additive_migrations":{n:n for n in MIGRATIONS} if a.standalone else MIGRATIONS,
-            "historical_migrations_included":len(baseline.APPLIED) if a.private_site_source else 0},sort_keys=True))
+            "historical_migrations_included":len(contract.APPLIED) if a.private_site_source else 0},sort_keys=True))
     except (OSError,ValueError) as exc:
         p.exit(2,f"Build refused: {exc}\n")
 

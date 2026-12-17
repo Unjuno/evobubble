@@ -1,5 +1,6 @@
 """Deployment entry-point and capability boundaries for the active Sites MVP."""
 from pathlib import Path
+import shutil
 import subprocess
 import sys
 import tempfile
@@ -23,11 +24,14 @@ class SitesPackagingGuardTests(unittest.TestCase):
             self.assertIn("Legacy Sites packaging is frozen; use sites-mvp/build.py.", result.stderr)
             self.assertFalse(output.exists())
 
-    def test_active_assembler_keeps_loading_pinned_components_and_shared_helpers(self):
+    def test_active_assembler_needs_no_frozen_legacy_source(self):
         with tempfile.TemporaryDirectory() as fresh:
-            output = Path(fresh) / "mvp"
+            directory = Path(fresh)
+            source = directory / "sites-mvp"
+            shutil.copytree(ROOT / "sites-mvp", source, ignore=shutil.ignore_patterns("__pycache__"))
+            output = directory / "mvp"
             result = subprocess.run(
-                [sys.executable, "-B", str(ROOT / "sites-mvp/build.py"),
+                [sys.executable, "-B", str(source / "build.py"),
                  "--worker-only", "--output-dir", str(output)],
                 text=True, capture_output=True, check=False,
             )
