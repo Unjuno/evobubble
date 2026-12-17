@@ -82,15 +82,13 @@
     "git_blob": "f850b682fa09372765e95134dc95e3f1652d3ce8"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "df04c4b1f9852242cd08fef860276b2b807ab622d8f8b57a79a27a725946f907"
+    "sha256": "fe3d193daa47c3812e1b8d4484fd582139f2521a1dc9c96e45b958d60dd46445"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
   },
   "worker/swarm-detector.mjs": {
-    "sha256": "2155837ac11eaf91d2765dc93be4af83763101a7bb01c69e99de65785bb42c03",
-    "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
-    "git_blob": "e76487f2b822cac6ba7c8ce344023fb68b1d9731"
+    "sha256": "9aecf250e82c759caccfae136693df4f404b503abf182f56eddecf2a028b16bd"
   },
   "worker/swarm-continuity.mjs": {
     "sha256": "4364ce0db45c9b3ae41bcfa5fa6845a69bf6f162d6608743dc10426a8744f33c",
@@ -99,5 +97,14 @@
   },
   "drizzle/0007_swarm_provenance.sql": {
     "sha256": "6f84449915550fb9e15cc0aaffd77ba4f68f7e80db83431a80637c3959662b79"
+  },
+  "drizzle/0009_task_reply_page_index.sql": {
+    "sha256": "6a6531f81ddf55f1adef7eb9528a853043f9ccb06c2ce8db1f648da0b0a3c845"
+  },
+  "drizzle/0010_swarm_scan.sql": {
+    "sha256": "c97ad2bf1d8e9e5c1486ce3544bbf29ea1b68e405b698c129ff6d1e4000da624"
+  },
+  "worker/swarm-scan.mjs": {
+    "sha256": "663abadd8df1b3c835cd6ff95202b397fb723b92472de211d794448a39a56c01"
   }
 }

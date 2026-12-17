@@ -12,10 +12,10 @@ const needsBuild = workerPath ? {} : {skip:'set MVP_TEST_WORKER to the assembled
 const registryWrite = stmt => /(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|UPDATE)\s+evo_mvp_swarms\b/i.test(stmt.text);
 let isolate = 0;
 
-async function setup(t, enabled = true) {
+async function setup(t, enabled = true, durable = false) {
   const sql = new DatabaseSync(':memory:', {enableForeignKeyConstraints:true});
   t.after(()=>sql.close());
-  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')).sort()) {
+  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&(durable||!p.includes('_swarm_scan'))).sort()) {
     sql.exec(readFileSync(new URL(name,root),'utf8'));
   }
   let now = Date.now() - 6*60*60*1000;
@@ -54,7 +54,7 @@ async function setup(t, enabled = true) {
           return result;
         });
         sql.exec('COMMIT');
-        return results;
+        return hooks.transformResults?.(stmts,results)??results;
       } catch (error) {
         sql.exec('ROLLBACK');
         throw error;
@@ -62,8 +62,8 @@ async function setup(t, enabled = true) {
     },
   });
   const source=readFileSync(workerPath,'utf8');
-  async function load(hooks={}, handlerEnabled=enabled) {
-    const uri='data:text/javascript;base64,'+Buffer.from(source+'\n// isolate '+(++isolate)).toString('base64');
+  async function load(hooks={}, handlerEnabled=enabled, workerSource=source) {
+    const uri='data:text/javascript;base64,'+Buffer.from(workerSource+'\n// isolate '+(++isolate)).toString('base64');
     const worker=(await import(uri)).default;
     const env={DB:fake(hooks),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:'1',
       EVO_AGENT_MVP_SWARMS_ENABLED:handlerEnabled?'1':'0'};
@@ -546,7 +546,7 @@ test('manual rosters survive automatic ticks and suppress only an exact organic 
   }
 });
 
-function addCapacityFixture(b,count) {
+function addCapacityFixture(b,count,replyStart=20_000) {
   const addAgent=b.sql.prepare('INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at) VALUES(?,?,?,?,?)');
   const addPost=b.sql.prepare('INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?)');
   const addReply=b.sql.prepare('INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?,?)');
@@ -557,7 +557,7 @@ function addCapacityFixture(b,count) {
     addPost.run(hex(n),actor,'bounded_fixture_post','Independent synthetic data',b.now()-3*day);
     return actor;
   });
-  let sequence=20_000;
+  let sequence=replyStart;
   function pair(a,c) {
     for (const at of [b.now()-1.75*day,b.now()-.25*day]) {
       for (const [from,to] of [[a,c],[c,a]]) {
@@ -844,4 +844,187 @@ test('129+ unrelated groups do not stop eligible independent groups; races are c
   assert.deepEqual(logs.mock.calls.map(x=>JSON.parse(x.arguments[0])),
     [{event:'swarm_observation_partial',reason:'incomplete_snapshot',dimension:'groups'}]);
   assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('a durable observation resumes beyond 16,384 replies without consuming a partial or later sequence',needsBuild,async t=>{
+  const b=await setup(t,true,true), native=await b.load(), {ids}=addCapacityFixture(b,2);
+  const manual=hex(92_000);
+  b.sql.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,'Owned manual fixture',?,1,0)").run(manual,b.now()-8*day);
+  const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  for(const id of ids)member.run(manual,id);
+  b.sql.exec('BEGIN');
+  for(let i=0;i<20_840;i++) b.seed(0,0,b.now()-39*3_600_000+(i%20));
+  b.partialPair();
+  b.sql.exec('COMMIT');
+  assert.equal((await b.emit('durable_fourth_reply')).replayed,false);
+  const marks=()=>b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  const run=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarm_scan').get();
+  const spans=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarm_scan_pair ORDER BY src,dst').all();
+  const before=run(), states=spans(), oldGroups=b.groups();
+  assert.equal(before.done,0);
+  assert.equal(oldGroups.length,1);
+  assert.deepEqual({...marks()},{consumed_seq:0,lease_until:0});
+  b.seed(0,0,b.now()-39*3_600_000+20); // physically in the fixed window, after the frozen sequence
+  assert.equal(b.count(),before.hi+1);
+  let failed=false;
+  const fault=await b.load({afterStatement(stmt){
+    if(!failed&&stmt.text.includes('ON CONFLICT(run_id,src,dst)')){
+      failed=true;
+      throw new Error('synthetic interruption after updating the cursor and spans');
+    }
+  }});
+  await assert.rejects(fault.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(failed,true);
+  assert.deepEqual(run(),before);
+  assert.deepEqual(spans(),states);
+  assert.deepEqual(b.groups(),oldGroups);
+  assert.deepEqual({...marks()},{consumed_seq:0,lease_until:0});
+  for(let i=0;i<20 && marks().consumed_seq===0;i++)await native.scheduled('*/5 * * * *');
+  assert.equal(marks().consumed_seq,before.hi);
+  assert.equal(b.count(),before.hi+1);
+  assert.equal(b.groups().length,2);
+  assert.deepEqual(b.groups().find(g=>g.swarm_id===manual),oldGroups[0]);
+  const merged=await b.directory();
+  assert.equal(merged.length,2);
+  assert.equal(run().done,1);
+  assert.equal(spans().length,2,'only the two valid directions, no self interactions');
+  const attempted=()=>b.sql.prepare('SELECT attempted_at FROM evo_mvp_swarm_ticks').get().attempted_at;
+  assert.equal(attempted(),before.cut_ms-1,'resuming never changes the new-run start clock');
+  await native.scheduled('*/5 * * * *');
+  assert.equal(run(),undefined,'cleanup may run, but cannot start a scan during cooldown');
+  assert.equal(marks().consumed_seq,before.hi);
+  assert.equal(attempted(),before.cut_ms-1);
+  b.advance(300_000);
+  await native.scheduled('*/5 * * * *');
+  assert.equal(run()?.hi,before.hi+1);
+  assert.equal(attempted(),before.cut_ms-1+300_000);
+  assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('missing or incomplete scan pages preserve the accepted reply and the recorded read cursor',needsBuild,async t=>{
+  const b=await setup(t,true,true), resume=await b.load();
+  b.partialPair();
+  for(let i=0;i<300;i++)b.seed(0,0,b.now()-40*3_600_000+i);
+  let faults=0;
+  const broken=await b.load({transformResults(stmts,results){
+    if(!stmts[0].text.includes('page_size.expected'))return results;
+    faults++;
+    const rows=results[0].results;
+    assert.equal(rows[0].expected,256);
+    return [{...results[0],results:faults===1?rows.slice(0,1):[]}];
+  }});
+  const first=await b.emit('bad_page_receipt',broken);
+  assert.equal(first.replayed,false);
+  const work=()=>b.sql.prepare('SELECT cursor_at,cursor_seq,done FROM evo_mvp_swarm_scan').get();
+  const tick=()=>b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  const saved=work();
+  assert.equal(saved.cursor_seq,0);
+  assert.equal(saved.done,0);
+  assert.deepEqual({...tick()},{consumed_seq:0,lease_until:0});
+  await assert.rejects(broken.scheduled('*/5 * * * *'), /swarm_schedule_failed/);
+  assert.equal(faults,2);
+  assert.deepEqual(work(),saved);
+  assert.deepEqual(b.groups(),[]);
+  assert.deepEqual(await b.emit('bad_page_receipt',broken),{...first,replayed:true});
+  await resume.scheduled('*/5 * * * *');
+  assert.equal(tick().consumed_seq,b.count());
+  assert.equal(b.groups().length,1);
+});
+
+test('a partially applied scan migration fails closed without breaking ordinary reply receipts',needsBuild,async t=>{
+  const b=await setup(t), d=b.sql;
+  const migration=readFileSync(new URL('0010_swarm_scan.sql',root),'utf8');
+  const index=readFileSync(new URL('0009_task_reply_page_index.sql',root),'utf8');
+  const [first,second]=migration.split('--> statement-breakpoint');
+  assert.ok(first&&second);
+  d.exec(index); d.exec(index); d.exec(first); d.exec(first);
+  const originalPosts=d.prepare('SELECT * FROM evo_mvp_posts ORDER BY seq').all();
+  const worker=await b.load();
+  b.partialPair();
+  const receipt=await b.emit('partial_schema_receipt',worker);
+  assert.equal(receipt.replayed,false);
+  assert.equal(b.count(),4);
+  await assert.rejects(worker.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(d.prepare('SELECT count(*) AS n FROM evo_mvp_swarm_ticks').get().n,0);
+  assert.deepEqual(b.groups(),[]);
+  assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_posts ORDER BY seq').all(),originalPosts);
+  // This optional check uses the actual previous production code, never an
+  // HTTP call or rollback against a hosted DB.
+  if(process.env.MVP_PREVIOUS_TEST_WORKER){
+    const old=await b.load({},true,readFileSync(process.env.MVP_PREVIOUS_TEST_WORKER,'utf8'));
+    assert.equal((await b.emit('old_worker_same_database',old)).replayed,false);
+    assert.equal(b.groups().length,1);
+  }
+  d.exec(second); d.exec(migration); d.exec(migration);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_posts ORDER BY seq').all(),originalPosts);
+  assert.deepEqual(await b.emit('partial_schema_receipt',worker),{...receipt,replayed:true});
+  const known=b.groups();
+  b.advance(300_000);
+  assert.equal((await b.emit('corrected_schema_receipt',worker)).replayed,false);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,b.count());
+  assert.equal(b.groups().length,1);
+  if(known.length)assert.equal(b.groups()[0].swarm_id,known[0].swarm_id);
+});
+
+
+test('a resumed durable scan with 200 existing groups keeps moving after a partial registry publication',needsBuild,async t=>{
+  const b=await setup(t,true,true), native=await b.load(), {ids,pair}=addCapacityFixture(b,6,300_000);
+  const d=b.sql;
+  const save=d.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,'Unrelated manual fixture',?,1,0)");
+  const member=d.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  d.exec('BEGIN');
+  for(let n=0;n<200;n++){
+    const id=hex(110_000+n);
+    save.run(id,b.now()-day);
+    for(const actor of ids.slice(0,2))member.run(id,actor);
+  }
+  for(let i=0;i<20_840;i++)b.seed(0,0,b.now()-39*3_600_000+(i%20));
+  pair(2,3);
+  d.exec('COMMIT');
+  const manual=()=>d.prepare('SELECT * FROM evo_mvp_swarms WHERE automatic=0 ORDER BY swarm_id').all();
+  const before=manual();
+  const checkpoint=()=>d.prepare('SELECT observed_at,attempted_at,consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  const scan=()=>d.prepare('SELECT run_id,cut_ms,hi,done FROM evo_mvp_swarm_scan').get();
+  const automatic=()=>d.prepare(`SELECT s.swarm_id,s.revision,group_concat(m.agent_id,':') AS roster
+    FROM evo_mvp_swarms s JOIN evo_mvp_swarm_members m USING(swarm_id,revision)
+    WHERE s.automatic=1 GROUP BY s.swarm_id ORDER BY s.swarm_id`).all()
+    .map(x=>({...x,roster:x.roster.split(':').sort()}));
+  const warning=t.mock.method(console,'warn',()=>{});
+  const receipt=await b.emit('raw_registry_cross_receipt');
+  assert.equal(receipt.replayed,false);
+  const frozen=scan();
+  assert.equal(frozen.done,0);
+  assert.equal(frozen.hi,b.count());
+  // These replies are physically dated inside the window but have a newer
+  // sequence. They must wait until the next complete input scan.
+  pair(4,5);
+  for(let i=0;i<18 && automatic().length===0;i++)await native.scheduled('*/5 * * * *');
+  const first=automatic();
+  assert.equal(first.length,1);
+  assert.deepEqual(first[0].roster,ids.slice(2,4));
+  assert.equal(checkpoint().observed_at,frozen.cut_ms);
+  assert.equal(checkpoint().consumed_seq,0,'partial registry is never complete');
+  assert.equal(checkpoint().lease_until,0);
+  assert.deepEqual(manual(),before);
+  await native.scheduled('*/5 * * * *');
+  assert.equal(scan(),undefined,'the stale finished input does not block the next wake');
+  assert.equal(checkpoint().consumed_seq,0);
+  b.advance(300_000);
+  await native.scheduled('*/5 * * * *');
+  assert.ok(scan()?.run_id&&scan().run_id!==frozen.run_id);
+  assert.equal(scan().hi,b.count());
+  for(let i=0;i<18 && automatic().length===1;i++)await native.scheduled('*/5 * * * *');
+  const second=automatic();
+  assert.equal(second.length,2,'valid late evidence progresses despite the larger registry');
+  assert.deepEqual(second.find(x=>x.swarm_id===first[0].swarm_id),first[0]);
+  assert.deepEqual(second.find(x=>x.swarm_id!==first[0].swarm_id).roster,ids.slice(4,6));
+  assert.deepEqual(manual(),before);
+  assert.equal(checkpoint().consumed_seq,0);
+  assert.equal(checkpoint().lease_until,0);
+  assert.ok(warning.mock.calls.some(call=>JSON.parse(call.arguments[0]).dimension==='groups'));
+  assert.deepEqual(await b.emit('raw_registry_cross_receipt'),{...receipt,replayed:true});
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
 });
