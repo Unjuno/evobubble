@@ -192,7 +192,11 @@ async function routeMcp(request,env,ctx){
       (msg.params.name==='feed_get'||msg.params.name===REPLY_LIST_TOOL.name)) {
       schedulePendingObservation(db,ctx);
     }
-    const content=[{type:'text',text:JSON.stringify(value)}];
+    const meta=msg.params._meta;
+    const compact=!isError&&(msg.params.name==='feed_get'||msg.params.name===REPLY_LIST_TOOL.name||msg.params.name==='task_list')
+      &&objectMvp(meta)&&ownMvp(meta,'evobubble.unjuno.chatgpt.site/compact_result')
+      &&meta['evobubble.unjuno.chatgpt.site/compact_result']===true;
+    const content=compact?[]:[{type:'text',text:JSON.stringify(value)}];
     const hint=isError&&resultHint(msg.params.name,msg.params.arguments,value.error);
     if(hint)content.push({type:'text',text:hint});
     return rpcValue(id,{content,structuredContent:value,isError:isError===true});

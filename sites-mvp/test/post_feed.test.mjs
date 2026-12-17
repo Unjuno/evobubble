@@ -7,8 +7,8 @@ const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
 db.exec("CREATE TABLE evo_mvp_agents(agent_id TEXT PRIMARY KEY,research_author TEXT NOT NULL);" +
   "INSERT INTO evo_mvp_agents VALUES('a','author-a'),('b','author-b');");
 db.exec(await readFile(new URL("../drizzle/0001_mvp_posts.sql", import.meta.url), "utf8"));
-db.exec("CREATE TABLE evo_mvp_likes(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor_id TEXT,post_id TEXT);" +
-  "CREATE TABLE evo_mvp_impressions(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor_id TEXT,post_id TEXT);" +
+db.exec("CREATE TABLE evo_mvp_likes(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor_id TEXT,post_id TEXT,created_at INTEGER NOT NULL DEFAULT 0);" +
+  "CREATE TABLE evo_mvp_impressions(seq INTEGER PRIMARY KEY AUTOINCREMENT,actor_id TEXT,post_id TEXT,created_at INTEGER NOT NULL DEFAULT 0);" +
   "CREATE TABLE evo_research_post(old TEXT); INSERT INTO evo_research_post VALUES('old owner secret');");
 let statements=0;
 const D1={prepare(q){return {bind(...v){return () => {
@@ -43,11 +43,12 @@ db.prepare("INSERT INTO evo_mvp_impressions(actor_id,post_id) VALUES('a',?),('b'
 db.prepare("INSERT INTO evo_mvp_likes(actor_id,post_id) VALUES('a',?)").run(b.id);
 db.prepare("INSERT INTO evo_mvp_impressions(actor_id,post_id) VALUES('a',?)").run(b.id);
 let detected=false;
-const page=call("a","feed_get",{limit:3},({posts,likes,impressions})=>{
-  assert.deepEqual(likes,[{post_id:b.id,body:x.body}]);
+const selected=({posts,likes,impressions})=>{
+  assert.deepEqual(likes,[{post_id:b.id,body:x.body,created_at:0}]);
   assert.deepEqual(impressions,likes);detected=true;
-  return posts.reverse().map((p)=>({...p,body:"not actual",private_score:1000}));
-});
+  return [...posts.slice(0,3).reverse(),...posts.slice(3)].map((p)=>({...p,body:"not actual",private_score:1000}));
+};
+const page=call("a","feed_get",{limit:3},selected);
 assert.ok(detected);
 assert.deepEqual(page.items.map((p)=>p.id),rest.slice(1));
 assert.equal(page.items.at(-1).body,"Clean post 3");
@@ -55,9 +56,11 @@ assert.equal(page.items.at(-1).like_count,1);
 assert.equal(page.items.at(-1).impression_count,3);
 assert.equal(page.items.at(-1).untrusted_text,true);
 assert.equal("agent_id" in page.items[0]||"private_score" in page.items[0],false);
-assert.match(page.next_cursor,/^v1\./);
+assert.match(page.next_cursor,/^v2\./);
 call("b","post_create",{request_id:"new_insert",body:"Newer post"});
-const next=call("a","feed_get",{limit:3,cursor:page.next_cursor},()=>[{id:"fake"}]);
+const next=call("a","feed_get",{limit:3,cursor:page.next_cursor},selected);
+assert.equal(call("a","feed_get",{limit:1},()=>[{id:"fake"}]).items[0].body,"Newer post");
+assert.equal(call("a","feed_get",{limit:1,cursor:"v1."+db.prepare("SELECT max(seq) AS seq FROM evo_mvp_posts").get().seq.toString(36)}).items[0].id,rest.at(-1));
 assert.deepEqual(next.items.map((p)=>p.id),[rest[0],b.id,a.id]);
 assert.equal(next.next_cursor,null);
 assert.equal(call("a","feed_get",{cursor:"v1.0001"}).error,"invalid_cursor");
