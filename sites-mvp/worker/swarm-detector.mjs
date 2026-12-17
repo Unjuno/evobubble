@@ -1,8 +1,7 @@
 // Pure, deterministic candidate detection. An interaction is a trusted adapter's
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
-const MAX_EVENTS = 16_384;
-const MAX_ACTORS = 128;
+export const MVP_SWARM_LIMITS = Object.freeze({events:16_384,actors:128,members:80});
 const DAY_MS = 86_400_000;
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;
 const tooLarge = () => new RangeError('swarm_observation_too_large');
@@ -59,7 +58,7 @@ export function detectSwarmCandidates(interactions, options) {
   if (!Array.isArray(interactions) || !Number.isSafeInteger(observed_at) ||
       !Number.isSafeInteger(window_ms) || window_ms < 1 || window_ms > Math.floor(observed_at/2))
     throw new TypeError('invalid_swarm_observation');
-  if (interactions.length > MAX_EVENTS) throw tooLarge();
+  if (interactions.length > MVP_SWARM_LIMITS.events) throw tooLarge();
 
   const divider = observed_at - window_ms, start = divider - window_ms;
   const observed = new Set(), pairs = new Map();
@@ -73,7 +72,7 @@ export function detectSwarmCandidates(interactions, options) {
     if (row.from === row.to) { ignored.self++; continue; }
 
     observed.add(row.from); observed.add(row.to);
-    if (observed.size > MAX_ACTORS) throw tooLarge();
+    if (observed.size > MVP_SWARM_LIMITS.actors) throw tooLarge();
     usable++;
     const forward = row.from < row.to;
     const a = forward ? row.from : row.to, b = forward ? row.to : row.from;
@@ -102,13 +101,15 @@ export function detectSwarmCandidates(interactions, options) {
     add(a,b); add(b,a); qualified++;
   }
 
-  const blocks = graphBlocks(graph), rejected = {bridges:0,low_density:0}, candidates = [];
+  const blocks = graphBlocks(graph), rejected = {bridges:0,low_density:0,roster_capacity:0}, candidates = [];
   for (const {ids,edgeCount} of blocks) {
     const n = ids.length;
-    if (n > 80) throw tooLarge();
     if (n === 2 && ids.some(id => graph.get(id).size > 1)) { rejected.bridges++; continue; }
     // At least 60% of possible bilateral pairs. Compare integral counts.
     if (n >= 3 && 10*edgeCount < 3*n*(n-1)) { rejected.low_density++; continue; }
+    // A sparse block was already rejected by the density rule. Skipping an
+    // oversized qualified block does not prove that its members are inactive.
+    if (n > MVP_SWARM_LIMITS.members) { rejected.roster_capacity++; continue; }
     candidates.push({label:labelFor(ids),agent_ids:ids});
   }
   candidates.sort((a,b) => lex(a.agent_ids.join('\0'),b.agent_ids.join('\0')));

@@ -3,12 +3,12 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { detectSwarmCandidates } from '../worker/swarm-detector.mjs';
+import { detectSwarmCandidates, MVP_SWARM_LIMITS } from '../worker/swarm-detector.mjs';
 import { planSwarmContinuity } from '../worker/swarm-continuity.mjs';
 import { applySwarmDetection } from '../worker/swarm-registry.mjs';
 import { readSwarmObservations,swarmObservationWindow } from './swarm-observations.mjs';
 
-const GROUPS_MAX=128, MEMBERS_MAX=80;
+const GROUPS_MAX=128, MEMBERS_MAX=MVP_SWARM_LIMITS.members;
 // In-memory watermark also orders empty ticks that never touch a registry row.
 const lastObservation = new WeakMap();
 
@@ -59,6 +59,7 @@ export async function runSwarmDetector(sqlite,options) {
     const current=readCurrent(sqlite);
     const events=readSwarmObservations(sqlite,{observed_at,window_ms});
     const {candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms});
+    if (metrics.rejected_blocks.roster_capacity) throw new RangeError('swarm_snapshot_incomplete');
     const plan=planSwarmContinuity({observed_at,current,candidates});
     if (current.length+plan.creates.length-plan.retirements.length>GROUPS_MAX)
       throw new RangeError('swarm_registry_too_large');

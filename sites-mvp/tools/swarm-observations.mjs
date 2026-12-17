@@ -1,6 +1,8 @@
 // Storage adapter for offline detection. Project only times and IDs from
 // ordinary replies. Task, signal, author-display and content columns are not read.
-const MAX_AGENTS = 128, MAX_EVENTS = 16_384;
+import { MVP_SWARM_LIMITS } from '../worker/swarm-detector.mjs';
+
+const {actors:MAX_AGENTS,events:MAX_EVENTS} = MVP_SWARM_LIMITS;
 const ELIGIBLE = "revoked_at IS NULL AND enrolled_at<=? AND expires_at>?";
 
 export function swarmObservationWindow({observed_at,window_ms=86_400_000}={}) {
