@@ -238,12 +238,14 @@ test('local TLS: same-author holdouts personalize by content and survive reconne
     }
     assert.equal(new Set(ids).size,4);
     for(const c of group) assert.deepEqual(await feed(c,0,0),['y','x','Y','X']);
-    for(const c of group) for(const i of [0,1]){
-      const v=viewFor(i);
+    // Each viewer records two genuine views of the other author's anchor.
+    // Shared popularity stays balanced without recording a self-impression.
+    for(const i of [0,1]){
+      const c=group[i], v=viewFor(i);
       assert.equal((await c('impression_record',v)).replayed,false);
       assert.equal((await c('impression_record',v)).replayed,true);
+      assert.equal((await c('impression_record',{...v,request_id:v.request_id+'_again'})).impression_count,2);
     }
-    // Each profile sees both posts, but its own post contributes no learning.
     const viewOnly=await Promise.all(group.map(c=>feed(c,2,0)));
     assert.deepEqual(viewOnly.map(items=>items[0]),['x','y']);
     for(const i of [0,1]){
@@ -290,10 +292,11 @@ test('local TLS: recover from lost MCP responses without duplicate writes', {tim
       }
       return send();
     },who);
-    // The ticket and tool arguments stay fixed; connect() uses a fresh RPC id.
-    async function recover(name,args){
+    const publisher=await connect(local.post,await local.post(ticketPath,{},null,201));
+    // Each attempt keeps its own ticket and arguments; connect() uses a fresh RPC id.
+    async function recover(name,args,actor=call){
       local.loseNextResponse();
-      const retry=await callWithReceipt(call,name,args);
+      const retry=await callWithReceipt(actor,name,args);
       const {status,body,reused}=local.lostResponse();
       assert.equal(reused,true,name);
       assert.equal(status,200,name);
@@ -307,7 +310,7 @@ test('local TLS: recover from lost MCP responses without duplicate writes', {tim
       }
       return retry;
     }
-    const {id}=await recover('post_create',{request_id:'lost_post',body:text[0]});
+    const {id}=await recover('post_create',{request_id:'lost_post',body:text[0]},publisher);
     await recover('impression_record',{request_id:'lost_view',post_id:id});
     const like=await recover('post_like',{request_id:'lost_like',post_id:id});
     assert.equal(like.like_count,1);
