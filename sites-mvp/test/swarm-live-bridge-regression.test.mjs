@@ -15,7 +15,7 @@ let isolate = 0;
 async function setup(t, enabled = true, durable = false) {
   const sql = new DatabaseSync(':memory:', {enableForeignKeyConstraints:true});
   t.after(()=>sql.close());
-  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&
+  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&!p.endsWith('_retire_quota_counters.sql')&&
     (durable||!p.includes('_swarm_scan'))&&(durable==='registry'||!p.includes('_swarm_registry_scan'))).sort()) {
     sql.exec(readFileSync(new URL(name,root),'utf8'));
   }
@@ -1204,5 +1204,63 @@ test('paired registry tables are not enough when the generation triggers are inc
   assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,input.hi);
   assert.equal(b.groups().length,1);
   assert.deepEqual(await b.emit('missing_registry_epoch_trigger'),{...receipt,replayed:true});
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('dropping only the synthetic dead limit counters preserves all duties of v34, v35 and v36',needsBuild,async t=>{
+  const b=await setup(t,true,'registry'), d=b.sql;
+  const recent=await b.load();
+  const old35=process.env.MVP_V35_TEST_WORKER ? await b.load({},true,readFileSync(process.env.MVP_V35_TEST_WORKER,'utf8')) : recent;
+  const old34=process.env.MVP_V34_TEST_WORKER ? await b.load({},true,readFileSync(process.env.MVP_V34_TEST_WORKER,'utf8')) : recent;
+  const id=hex(170_000);
+  d.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,'Old private destination',?,1,0)").run(id,b.now());
+  for(const a of b.agents)d.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)').run(id,a.id);
+  const home=await old35('/api/tasks/swarms'), cookie=home.headers.get('set-cookie').split(';')[0];
+  const payload={swarm_id:id,revision:1,prompt:'Owned synthetic request',request_id:'before_counter_drop'};
+  const posted=await old35('/api/tasks',payload,{origin,cookie});
+  assert.equal(posted.status,201);const {id:task}=await posted.json();
+  d.prepare('INSERT INTO evo_mvp_signup_gate VALUES(1,?,8,?)').run(Math.floor(b.now()/60000),'reserved_fixture');
+  for(const a of b.agents)d.prepare('INSERT INTO evo_mvp_quota VALUES(?,?,60,?)')
+    .run(a.id,Math.floor(b.now()/60000),'quota_fixture');
+  const snapshot=table=>d.prepare('SELECT * FROM '+table+' ORDER BY rowid').all();
+  const names=['evo_mvp_agents','evo_mvp_swarms','evo_mvp_swarm_members','evo_mvp_tasks','evo_mvp_task_sessions',
+    'evo_mvp_task_recipients','evo_mvp_task_replies','evo_mvp_posts','evo_mvp_replies','evo_mvp_likes','evo_mvp_impressions'];
+  const before=names.map(snapshot);
+  const permitBackup=[snapshot('evo_mvp_signup_gate'),snapshot('evo_mvp_quota')];
+  assert.deepEqual(permitBackup.map(s=>s.length),[1,2]);
+  const drop=readFileSync(new URL('0012_retire_quota_counters.sql',root),'utf8');
+  const parts=drop.split('--> statement-breakpoint').map(s=>s.replace(/^--.*$/gm,'').trim());
+  assert.deepEqual(parts,[
+    'DROP TABLE IF EXISTS evo_mvp_signup_gate;', 'DROP TABLE IF EXISTS evo_mvp_quota;',
+  ]);
+  // A stopped migration after the first statement is already safe for v34+
+  // and completes without a duplicate-application error.
+  d.exec(parts[0]);
+  assert.deepEqual(snapshot('evo_mvp_quota'),permitBackup[1]);
+  assert.equal((await old35('/api/tasks/'+task,undefined,{cookie})).status,200);
+  d.exec(drop);d.exec(drop);
+  for(const name of ['evo_mvp_signup_gate','evo_mvp_quota'])
+    assert.equal(d.prepare('SELECT name FROM sqlite_schema WHERE name=?').get(name),undefined);
+  assert.deepEqual(names.map(snapshot),before);
+  for(const target of [old34,old35,recent]){
+    const feed=await b.agents[0].call('feed_get',{},target);
+    assert.equal(feed.items.length,2);
+    assert.equal((await target('/api/tasks/'+task,undefined,{cookie})).status,200);
+    assert.equal((await target('/api/tasks/'+task)).status,404);
+    const r=await target('/api/tasks',payload,{origin,cookie});
+    assert.equal(r.status,200);
+    assert.deepEqual(await r.json(),{id:task,replayed:true});
+    assert.equal((await target('/api/agent/ticket',{})).status,201);
+  }
+  assert.deepEqual(snapshot('evo_mvp_tasks'),before[names.indexOf('evo_mvp_tasks')]);
+  assert.deepEqual(snapshot('evo_mvp_task_recipients'),before[names.indexOf('evo_mvp_task_recipients')]);
+  // Simulate a private backup import: DDL is original and no unrelated
+  // application rows are restored, overwritten or queried.
+  const original=readFileSync(new URL('0000_mvp_ticket_auth.sql',root),'utf8').split('--> statement-breakpoint');
+  for(const statement of original.filter(s=>s.includes('CREATE TABLE evo_mvp_signup_gate')||s.includes('CREATE TABLE evo_mvp_quota')))d.exec(statement);
+  for(const x of permitBackup[0])d.prepare('INSERT INTO evo_mvp_signup_gate VALUES (?,?,?,?)').run(x.singleton,x.minute,x.used,x.permit);
+  for(const x of permitBackup[1])d.prepare('INSERT INTO evo_mvp_quota VALUES (?,?,?,?)').run(x.agent_id,x.minute,x.used,x.permit);
+  assert.deepEqual([snapshot('evo_mvp_signup_gate'),snapshot('evo_mvp_quota')],permitBackup);
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
 });
