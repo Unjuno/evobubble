@@ -42,6 +42,7 @@ MIGRATIONS = {
  "0005_tasks.sql": "0010_tasks.sql",
  "0006_swarm_ticks.sql": "0011_swarm_ticks.sql",
  "0007_swarm_provenance.sql": "0012_swarm_provenance.sql",
+ "0008_task_reply_corrections.sql": "0013_task_reply_corrections.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
 baseline=importlib.util.module_from_spec(SPEC)

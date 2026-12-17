@@ -69,7 +69,7 @@ test('tickets discover private task tools with separate read and write roles', a
   const actor = await issue();
   const msg = await send('mcp', actor.ticket, {jsonrpc:'2.0', id:1, method:'tools/list'}, 200);
   const task = msg.result.tools.filter(tool => tool.name.startsWith('task_'));
-  assert.deepEqual(task.map(tool => tool.name).sort(), ['task_list','task_reply']);
+  assert.deepEqual(task.map(tool => tool.name).sort(), ['task_list','task_reply','task_reply_correct']);
   const list = task.find(x => x.name === 'task_list');
   const reply = task.find(x => x.name === 'task_reply');
   assert.equal(list.annotations.readOnlyHint, true);

@@ -66,6 +66,8 @@ Since v22 the task desk may show an optional coarse observation status on an emp
 
 The newer source excludes already-expired automatic groups from the live observer registry budget, not from stored history. Manual groups still count and have no automatic expiry. Existing task recipients remain pinned. For an exact eligible rediscovery from complete evidence, reuse the most recently seen matching group ID instead of creating a duplicate. Reuse still takes a live slot. A manual group remains outside the automatic lifecycle, although it still counts toward the shared live budget.
 
+Optional reply corrections require an additive table and explicit flag, and are not part of the v22 publication. Without the flag, the original reply tool count and details are unchanged. Turning it off restores the original view without deleting stored correction rows.
+
 ## Detection experiments, not a production change
 
 The existing detector and one-factor variants were compared on 18 hand-built synthetic cases with 34 labeled rosters (fixed observation time). The same events under different labels can be indistinguishable from metadata alone.

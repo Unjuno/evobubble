@@ -105,32 +105,37 @@ function directoryResult(groups,tasks=[]) {
   return {items,tasks,next_cursor:last.updated_at+'.'+last.swarm_id};
 }
 
-async function emptyDirectoryObservation(db,enabled) {
-  if (!enabled) return 'disabled';
+async function optionalDetailRead(work) {
   let timer;
   try {
-    const read=Promise.resolve().then(()=>db.batch([db.prepare(`
-      SELECT coalesce((SELECT max(seq) FROM evo_mvp_replies),0)>
-        coalesce((SELECT consumed_seq FROM evo_mvp_swarm_ticks WHERE singleton=1),0) AS pending`).bind()
-    ])).then(([result])=>{
-      const pending=result?.success ? result.results?.[0]?.pending : undefined;
-      return pending===1 ? 'pending' : pending===0 ? 'no_destinations' : undefined;
-    });
-    return await Promise.race([read,new Promise(resolve=>{timer=setTimeout(resolve,120);})]);
+    return await Promise.race([Promise.resolve().then(work),
+      new Promise(resolve=>{timer=setTimeout(resolve,120);})]);
   } catch { return undefined; }
   finally { clearTimeout(timer); }
 }
 
-function detail(db,bind,id) {
+async function emptyDirectoryObservation(db,enabled) {
+  if (!enabled) return 'disabled';
+  return optionalDetailRead(async()=>{
+    const [result]=await db.batch([db.prepare(`
+      SELECT coalesce((SELECT max(seq) FROM evo_mvp_replies),0)>
+        coalesce((SELECT consumed_seq FROM evo_mvp_swarm_ticks WHERE singleton=1),0) AS pending`).bind()]);
+    const pending=result?.success ? result.results?.[0]?.pending : undefined;
+    return pending===1 ? 'pending' : pending===0 ? 'no_destinations' : undefined;
+  });
+}
+
+function detail(db,bind,id,corrections) {
   const owned = BROWSER+`, owned AS (
     SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
     FROM evo_mvp_tasks t JOIN browser b ON b.browser_hash=t.browser_hash WHERE t.id=?
   ) `;
   return [
     db.prepare(owned+'SELECT * FROM owned').bind(...bind,id),
-    db.prepare(owned+`SELECT r.id,a.research_author AS author,r.body,r.created_at
+    db.prepare(owned+`SELECT r.id,a.research_author AS author,${corrections ? 'COALESCE(c.body,r.body) AS body,r.created_at,COALESCE(c.revision,0) AS correction_revision' : 'r.body,r.created_at'}
       FROM owned t JOIN evo_mvp_task_replies r ON r.task_id=t.id
       JOIN evo_mvp_agents a ON a.agent_id=r.agent_id
+      ${corrections ? 'LEFT JOIN evo_mvp_task_reply_corrections c ON c.reply_id=r.id AND c.revision=(SELECT MAX(x.revision) FROM evo_mvp_task_reply_corrections x WHERE x.reply_id=r.id)' : ''}
       ORDER BY r.created_at,r.id LIMIT ${MAX_SWARM_MEMBERS}`).bind(...bind,id),
   ];
 }
@@ -218,7 +223,7 @@ export async function serveTaskHttp(request,env) {
       RETURNING 1 AS admitted`).bind(bind[1],bind[0],CALLS_PER_MIN);
     const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
       WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
-    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id) : create(db,bind,submission);
+    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,false) : create(db,bind,submission);
     const batch = await db.batch([charge,active,...work]);
     if (!batch.every(r=>r.success)) return unavailable();
     const [gate,state,...results] = batch;
@@ -233,6 +238,18 @@ export async function serveTaskHttp(request,env) {
       }
       return json(200,directory);
     }
-    return first.length ? json(200,{...first[0],replies:second}) : missing();
+    if (!first.length) return missing();
+    let replies=second;
+    if (second.length && env.EVO_TASK_CORRECTIONS_ENABLED==='1') {
+      // Only the owner of an existing thread can get the optional view.
+      // Missing schema, a changed permit, latency, or a concurrent new reply
+      // must not replace the already-authorized, stable original view.
+      const overlay=await optionalDetailRead(async()=>{
+        const [result]=await db.batch([detail(db,bind,id,true)[1]]);
+        return result?.success && Array.isArray(result.results) ? result.results : undefined;
+      });
+      if (overlay?.length===second.length && overlay.every((row,i)=>row.id===second[i].id)) replies=overlay;
+    }
+    return json(200,{...first[0],replies});
   } catch { return unavailable(); }
 }

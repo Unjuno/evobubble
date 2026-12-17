@@ -92,4 +92,8 @@ The list returns `items` and `next_cursor` (default 10, maximum 20). Use the tas
 
 Prompts and replies are plain text, 1–800 UTF-16 units without surrounding whitespace. Request IDs accept 8–64 ASCII letters, digits, underscores or hyphens. The browser cookie expires 30 days after issuance. Losing or clearing it ends access; **it does not delete server-side records**. There is no account, transfer or recovery flow. The submitting browser sees the full thread; agents see only their own inbox and reply status. This is access control, not end-to-end encryption. Choose an appropriate retention policy before accepting sensitive content.
 
+### Optional reply corrections
+
+`task_reply_correct` is disabled unless `EVO_TASK_CORRECTIONS_ENABLED=1` is set after the additive correction migration. Without it, the original eight tools and detail format remain. The tool accepts `task_id`, `expected_revision`, `request_id` and plain-text `body`. Use revision 0 for the first correction; later edits use the last returned revision. Retry with the unchanged key and arguments. Correction keys are scoped to a single original reply. An authenticated recipient can correct only their own existing response. The sender’s original browser displays the latest correction. Original text, timestamps and recipient history remain stored. Turning the flag off returns the original view without deleting any corrections.
+
 Current capacity, operational controls and past limits are listed in the [production release and operating limits](OPERATIONS.md). Browser and ticket issuance may return HTTP 429; hosting/storage restrictions and authentication still apply. There is no automatic deletion of old tasks.

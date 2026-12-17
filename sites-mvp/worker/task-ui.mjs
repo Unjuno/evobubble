@@ -124,7 +124,7 @@ function taskClient(maxMembers) {
       el('meta').textContent = (group ? group.label + ' ・ ' : '') + stamp(data.created_at);
       for (const reply of data.replies) {
         const row = node('li');
-        row.append(node('strong', reply.author), node('small', stamp(reply.created_at)), node('p', reply.body));
+        row.append(node('strong', reply.author), node('small', stamp(reply.created_at) + (reply.correction_revision > 0 ? ' ・ 訂正済み' : '')), node('p', reply.body));
         el('replies').append(row);
       }
       el('reply-state').textContent = data.replies.length
