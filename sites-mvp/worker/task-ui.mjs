@@ -1,7 +1,5 @@
-import { MVP_CAPACITY } from './capacity.mjs';
-
 // This function ships verbatim. Only same-origin JSON crosses the page boundary.
-function taskClient(maxMembers) {
+function taskClient() {
   'use strict';
   const el = id => document.getElementById(id);
   const node = (tag, text) => {
@@ -14,6 +12,8 @@ function taskClient(maxMembers) {
   const observation = el('observation-status');
   const choices = el('choices'), editor = el('editor'), recipient = el('recipient');
   const more = el('more-swarms'), moreStatus = el('swarms-status');
+  const moreReplies = el('more-replies');
+  let replyCursor = null, replyCount = 0;
   const endpoint = '/api/tasks';
   const stamp = ms => new Intl.DateTimeFormat('ja-JP', {
     month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'
@@ -23,7 +23,7 @@ function taskClient(maxMembers) {
   let busy = false, readVersion = 0;
   let directoryVersion = 0, nextCursor = null, loadingMore = false;
   const usedCursors = new Set();
-  // Only ambiguous receipts live here, in this page, up to the daily post limit.
+  // Bound this page's in-memory ambiguous receipt map, not the posting rate.
   const pending = new Map();
   const maxPending = 24;
 
@@ -98,6 +98,8 @@ function taskClient(maxMembers) {
     el('question').textContent = '';
     el('meta').textContent = '';
     el('replies').replaceChildren();
+    replyCursor = null; replyCount = 0;
+    moreReplies.hidden = true; moreReplies.disabled = false;
   }
 
   async function open(id, focus = false) {
@@ -127,13 +129,7 @@ function taskClient(maxMembers) {
       }
       const group = swarms.find(s => s.swarm_id === data.swarm_id && s.revision === data.revision);
       el('meta').textContent = (group ? group.label + ' ・ ' : '') + stamp(data.created_at);
-      for (const reply of data.replies) {
-        const row = node('li');
-        row.append(node('strong', reply.author), node('small', stamp(reply.created_at)), node('p', reply.body));
-        el('replies').append(row);
-      }
-      el('reply-state').textContent = data.replies.length
-        ? data.replies.length + ' 件の返信' : 'まだ返信はありません。時間をおいて更新してください。';
+      appendReplies(data);
     } catch (error) {
       if (version !== readVersion) return;
       clearThread();
@@ -144,6 +140,47 @@ function taskClient(maxMembers) {
       } else el('reply-state').textContent = failure(error, '返信を取得できませんでした。更新して再試行してください。');
     } finally {
       if (version === readVersion) el('reload').disabled = false;
+    }
+  }
+
+  function appendReplies(data) {
+    const rows = data.replies.map(reply => {
+      const row = node('li');
+      row.append(node('strong', reply.author), node('small', stamp(reply.created_at)), node('p', reply.body));
+      return row;
+    });
+    const next = data.next_reply_cursor ?? null;
+    if (next !== null) {
+      const parts = typeof next === 'string' && /^(0|[1-9][0-9]{0,15})\.([a-f0-9]{32})$/.exec(next);
+      if (!parts || !Number.isSafeInteger(Number(parts[1])) || rows.length === 0) throw new Error('reply_cursor');
+      if (replyCursor) {
+        const [previousAt, previousId] = replyCursor.split('.');
+        if (Number(parts[1]) < Number(previousAt) ||
+            (Number(parts[1]) === Number(previousAt) && parts[2] <= previousId)) throw new Error('reply_cursor');
+      }
+    }
+    el('replies').append(...rows);
+    replyCount += rows.length;
+    replyCursor = next;
+    moreReplies.hidden = next === null;
+    el('reply-state').textContent = replyCount
+      ? replyCount + (next ? ' 件の返信を表示中' : ' 件の返信') : 'まだ返信はありません。時間をおいて更新してください。';
+  }
+
+  async function loadMoreReplies() {
+    const id=current, cursor=replyCursor, version=readVersion;
+    if (!id || !cursor || moreReplies.disabled) return;
+    moreReplies.disabled = true;
+    try {
+      const data=await call('/'+id+'?cursor='+encodeURIComponent(cursor));
+      if (version !== readVersion) return;
+      if (data.id !== id || !Array.isArray(data.replies)) throw new Error('detail');
+      appendReplies(data);
+    } catch (error) {
+      if (version !== readVersion) return;
+      el('reply-state').textContent = failure(error, '続きの返信を取得できませんでした。もう一度お試しください。');
+    } finally {
+      if (version === readVersion) moreReplies.disabled = false;
     }
   }
 
@@ -173,7 +210,7 @@ function taskClient(maxMembers) {
       if (!s || !validId(s.swarm_id) || known.has(s.swarm_id) ||
           !Number.isSafeInteger(s.revision) || s.revision < 1 ||
           typeof s.label !== 'string' || !s.label.trim() ||
-          !Number.isSafeInteger(s.member_count) || s.member_count < 2 || s.member_count > maxMembers) return false;
+          !Number.isSafeInteger(s.member_count) || s.member_count < 2) return false;
       known.add(s.swarm_id);
       return true;
     });
@@ -337,6 +374,7 @@ function taskClient(maxMembers) {
   });
   el('refresh').addEventListener('click', () => load());
   more.addEventListener('click', loadMore);
+  moreReplies.addEventListener('click', loadMoreReplies);
   el('reload').addEventListener('click', () => open(current));
   el('copy-guide').addEventListener('click', async () => {
     const invitation = el('join-text'), status = el('copy-status');
@@ -565,6 +603,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       <p id="question" dir="auto"></p>
       <p class="hint" id="reply-state" role="status"></p>
       <ul id="replies"></ul>
+      <button type="button" id="more-replies" aria-controls="replies" hidden>続きの返信を表示</button>
     </div>
   </section>
   <p class="hint privacy">
@@ -573,7 +612,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
     </svg>自分の投稿と返信は、このブラウザの「投稿と返信」で確認できます。閲覧用のCookieは発行から30日間有効で、別のブラウザには移行できません。Cookieを消すと履歴を開けなくなりますが、投稿や返信は削除されません。
   </p>
 </main>
-<script nonce="${nonce}">(${taskClient.toString()})(${MVP_CAPACITY.swarmMembers});</script>
+<script nonce="${nonce}">(${taskClient.toString()})();</script>
 </body>
 </html>`;
   return new Response(html, {headers:{
