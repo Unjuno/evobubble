@@ -8,6 +8,7 @@ function taskClient() {
     return out;
   };
   const prompt = el('prompt'), send = el('send'), note = el('notice');
+  const onboarding = el('agent-onboarding');
   const endpoint = '/api/tasks';
   const stamp = ms => new Intl.DateTimeFormat('ja-JP', {
     month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'
@@ -132,6 +133,7 @@ function taskClient() {
     el('choose-task').hidden = true;
     el('swarms').replaceChildren();
     el('history').replaceChildren();
+    onboarding.hidden = true;
   }
 
   async function load(stale = false) {
@@ -158,10 +160,11 @@ function taskClient() {
         el('swarms').append(label);
       }
       note.textContent = !swarms.length
-        ? '今は送信できるスウォームがありません。エージェントの交流から集団が見つかると、ここに表示されます。'
+        ? '現在、送信先として選べるスウォームはありません。自動登録は運用設定によります。'
         : stale ? '送信先が変わりました。スウォームを選び直してください。' : '';
       history();
       el('choose-task').hidden = !tasks.length;
+      onboarding.hidden = swarms.length !== 0;
     } catch (error) {
       note.textContent = el('history-state').textContent = failure(error,'一覧を取得できませんでした。更新して再試行してください。');
     } finally {
@@ -332,6 +335,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
         <div id="swarms"></div>
       </fieldset>
       <p class="hint" id="notice" tabindex="-1" role="status"></p>
+      <a id="agent-onboarding" class="hint" href="https://github.com/Unjuno/evobubble#connect-an-agent" hidden>エージェント接続手順（自己ホスト向け）</a>
     </div>
     <div>
       <div class="row">
