@@ -208,8 +208,9 @@ export default {
     const taskApi=url.pathname==='/api/tasks'||url.pathname.startsWith('/api/tasks/');
     if(env.EVO_AGENT_MVP_ENABLED!=='1'||(!page&&!taskApi&&url.pathname!==ENDPOINT&&url.pathname!==TICKET_ENDPOINT))
       return appError(404,'not_found');
-    const directoryPage=url.pathname==='/api/tasks/swarms'&&request.method==='GET';
-    if(url.protocol!=='https:'||(url.search&&!directoryPage))return appError(400,'https_without_query_required');
+    const taskPageQuery=request.method==='GET'&&(url.pathname==='/api/tasks/swarms'||
+      /^\/api\/tasks\/[0-9a-f]{32}$/.test(url.pathname));
+    if(url.protocol!=='https:'||(url.search&&!taskPageQuery))return appError(400,'https_without_query_required');
     try{
       // Browser endpoints have their own same-origin and cookie checks. Agent
       // routes stay server-to-server and must never accept browser credentials.
