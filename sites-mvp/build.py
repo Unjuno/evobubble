@@ -27,7 +27,7 @@ MODS = {
 PRIVATE_DEPS = {"capacity.mjs","swarm-detector.mjs","swarm-continuity.mjs"}
 COMPONENT_DEPS = {
     name: {"capacity.mjs"} for name in (
-        "task-http.mjs","task-ui.mjs","swarm-detector.mjs","swarm-continuity.mjs"
+        "task-http.mjs","swarm-detector.mjs","swarm-continuity.mjs"
     )
 }
 COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs"}

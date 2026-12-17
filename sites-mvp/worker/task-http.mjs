@@ -4,7 +4,9 @@ import { MVP_CAPACITY } from './capacity.mjs';
 const COOKIE = '__Host-evobubble_tasks';
 const DAY = 86_400_000, TTL = 30 * DAY, MAX_BYTES = 8192;
 const AUTOMATIC_FRESH_MS = MVP_CAPACITY.swarmFreshMs;
-const {directoryPage:DIRECTORY_PAGE,swarmMembers:MAX_SWARM_MEMBERS}=MVP_CAPACITY;
+const {directoryPage:DIRECTORY_PAGE}=MVP_CAPACITY;
+// A response page is bounded, not the number of recipients or saved replies.
+const REPLY_PAGE = 80;
 const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const MINUTE = 'CAST(' + NOW + '/60000 AS INTEGER)';
 const HEX_ID = /^[0-9a-f]{32}$/;
@@ -71,23 +73,23 @@ function live(one=false) {
     LEFT JOIN evo_mvp_agents a ON a.agent_id=m.agent_id AND a.revoked_at IS NULL AND a.expires_at>${NOW}
     WHERE s.active=1 AND (s.automatic=0 OR s.updated_at>${NOW}-${AUTOMATIC_FRESH_MS}) ${one ? 'AND s.swarm_id=? AND s.revision=?' : ''}
     GROUP BY s.swarm_id,s.revision,s.label,s.updated_at
-    HAVING count(*) BETWEEN 2 AND ${MAX_SWARM_MEMBERS} AND count(a.agent_id)=count(*)
+    HAVING count(*)>=2 AND count(a.agent_id)=count(*)
   ) `;
 }
 
-function readDirectoryCursor(url) {
+function readCursor(url) {
   if (!url.search) return null;
   const value=url.searchParams.get('cursor');
   const parts=/^(0|[1-9][0-9]{0,15})\.([a-f0-9]{32})$/.exec(value??'');
   const time=Number(parts?.[1]);
   if(url.searchParams.size!==1||!parts||!Number.isSafeInteger(time))return false;
-  return [time,time,parts[2]];
+  return [time,parts[2]];
 }
 
 function directory(db,bind,cursor=null,{fresh=false}={}) {
   const page=db.prepare(BROWSER+live()+`SELECT swarm_id,revision,label,updated_at,member_count FROM live,browser
     ${cursor?'WHERE updated_at<? OR (updated_at=? AND swarm_id>?)':''}
-    ORDER BY updated_at DESC,swarm_id LIMIT ?`).bind(...bind,...(cursor??[]),DIRECTORY_PAGE+1);
+    ORDER BY updated_at DESC,swarm_id LIMIT ?`).bind(...bind,...(cursor ? [cursor[0],...cursor] : []),DIRECTORY_PAGE+1);
   // Pagination looks up groups only. The first page still includes the caller's history.
   if(cursor||fresh)return [page];
   return [page,db.prepare(BROWSER+`SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
@@ -123,7 +125,7 @@ async function emptyDirectoryObservation(db,enabled) {
   });
 }
 
-function detail(db,bind,id,corrections) {
+function detail(db,bind,id,cursor,corrections) {
   const owned = BROWSER+`, owned AS (
     SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
     FROM evo_mvp_tasks t JOIN browser b ON b.browser_hash=t.browser_hash WHERE t.id=?
@@ -134,7 +136,8 @@ function detail(db,bind,id,corrections) {
       FROM owned t JOIN evo_mvp_task_replies r ON r.task_id=t.id
       JOIN evo_mvp_agents a ON a.agent_id=r.agent_id
       ${corrections ? 'LEFT JOIN evo_mvp_task_reply_corrections c ON c.reply_id=r.id AND c.revision=(SELECT MAX(x.revision) FROM evo_mvp_task_reply_corrections x WHERE x.reply_id=r.id)' : ''}
-      ORDER BY r.created_at,r.id LIMIT ${MAX_SWARM_MEMBERS}`).bind(...bind,id),
+      ${cursor?'WHERE (r.created_at,r.id)>(?,?)':''}
+      ORDER BY r.created_at,r.id LIMIT ?`).bind(...bind,id,...(cursor??[]),REPLY_PAGE+1),
   ];
 }
 
@@ -195,13 +198,13 @@ export async function serveTaskHttp(request,env) {
   const list = path==='/api/tasks/swarms', post = path==='/api/tasks';
   const id = /^\/api\/tasks\/([0-9a-f]{32})$/.exec(path)?.[1];
   if (!list && !post && !id) return missing();
-  if (url.protocol!=='https:' || (url.search && !list)) return fail(400,'https_without_query_required');
+  if (url.protocol!=='https:' || (url.search && !list && !id)) return fail(400,'https_without_query_required');
   const method = post ? 'POST' : 'GET';
   if (request.method!==method) return fail(405,'method_not_allowed',{allow:method});
   const origin = request.headers.get('origin'), site = request.headers.get('sec-fetch-site');
   if (((post || origin!==null) && origin!==url.origin) || (site!==null && site!=='same-origin'))
     return fail(403,'origin_not_allowed');
-  const cursor = list ? readDirectoryCursor(url) : null;
+  const cursor = list || id ? readCursor(url) : null;
   if (cursor===false) return fail(400,'invalid_cursor');
   const db = env.DB;
   if (!db) return unavailable();
@@ -214,7 +217,7 @@ export async function serveTaskHttp(request,env) {
     const bind = [await hash(raw)];
     const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
       WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
-    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,false) : create(db,bind,submission);
+    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,cursor,false) : create(db,bind,submission);
     const batch = await db.batch([active,...work]);
     if (!batch.every(r=>r.success)) return unavailable();
     const [state,...results] = batch;
@@ -236,11 +239,17 @@ export async function serveTaskHttp(request,env) {
       // Missing schema, a changed permit, latency, or a concurrent new reply
       // must not replace the already-authorized, stable original view.
       const overlay=await optionalDetailRead(async()=>{
-        const [result]=await db.batch([detail(db,bind,id,true)[1]]);
+        const [result]=await db.batch([detail(db,bind,id,cursor,true)[1]]);
         return result?.success && Array.isArray(result.results) ? result.results : undefined;
       });
       if (overlay?.length===second.length && overlay.every((row,i)=>row.id===second[i].id)) replies=overlay;
     }
-    return json(200,{...first[0],replies});
+    const page=replies.slice(0,REPLY_PAGE);
+    const result={...first[0],replies:page};
+    if(replies.length>REPLY_PAGE){
+      const last=page.at(-1);
+      result.next_reply_cursor=last.created_at+'.'+last.id;
+    }
+    return json(200,result);
   } catch { return unavailable(); }
 }

@@ -276,3 +276,59 @@ test('authorized empty directory exposes only a coarse optional observation stat
   assert.deepEqual((await call('/swarms?cursor='+now+'.'+parent,cookie,undefined,{},active)).data,
     {items:[],tasks:[]});
 });
+
+test('81 current recipients are pinned once; keyset returns all replies exactly once to original browser', async t => {
+  const {sql,call,open,assign} = fixture(t), a=await open(), b=await open();
+  const now=Date.now();
+  const put=sql.prepare('INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at) VALUES (?,?,?,?,?)');
+  for(let n=4;n<=81;n++) put.run(agent(n),author(n),n.toString(16).padStart(64,'0'),now-1000,now+86400000);
+  assign(2,...Array.from({length:81},(_,i)=>i+1));
+  assert.equal((await call('/swarms',a)).data.items[0].member_count,81);
+  const draft={...post,revision:2};
+  const submit=await call('',a,draft);
+  assert.equal(submit.status,201);
+  const {id}=submit.data;
+  assert.deepEqual((await call('',a,draft)).data,{id,replayed:true});
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_recipients WHERE task_id=?').get(id).n,81);
+  assign(3,1,2);
+  assert.deepEqual((await call('',a,draft)).data,{id,replayed:true});
+  const answer=sql.prepare('INSERT INTO evo_mvp_task_replies(id,task_id,agent_id,body,request_id,created_at) VALUES (?,?,?,?,?,?)');
+  for(let n=1;n<=81;n++) {
+    answer.run(n.toString(16).padStart(32,'0'),id,agent(n),'reply '+n,'request-'+n,5);
+    if (n===79 || n===80) {
+      const page=await call('/'+id,a);
+      assert.equal(page.data.replies.length,n);
+      assert.equal(page.data.next_reply_cursor,undefined);
+    }
+  }
+  const path='/'+id;
+  const first=await call(path,a);
+  assert.equal(first.status,200);
+  assert.equal(first.data.replies.length,80);
+  const tail=path+'?cursor='+encodeURIComponent(first.data.next_reply_cursor);
+  assert.equal((await call(tail,b)).status,404);
+  assert.equal((await call(tail,'')).status,404);
+  assert.equal((await call(tail,a,undefined,{origin:'https://other.test'})).status,403);
+  assert.equal((await call(tail+'&cursor=2',a)).status,400);
+  const last=await call(tail,a);
+  assert.equal(last.status,200);
+  assert.equal(last.data.replies.length,1);
+  assert.equal(last.data.next_reply_cursor,undefined);
+  // Add optional corrections to the old database after both pages were created.
+  sql.exec(readFileSync(new URL('../drizzle/0008_task_reply_corrections.sql',import.meta.url),'utf8'));
+  const correction=sql.prepare('INSERT INTO evo_mvp_task_reply_corrections(reply_id,revision,request_id,body,created_at) VALUES (?,?,?,?,?)');
+  correction.run(first.data.replies.at(-1).id,1,'correct-080','first page correction',6);
+  correction.run(last.data.replies[0].id,1,'correct-081','last page correction',6);
+  const feature={EVO_TASK_CORRECTIONS_ENABLED:'1'};
+  const correctedFirst=await call(path,a,undefined,{},feature);
+  const correctedLast=await call(tail,a,undefined,{},feature);
+  assert.equal(correctedFirst.data.next_reply_cursor,first.data.next_reply_cursor);
+  assert.equal(correctedFirst.data.replies.at(-1).body,'first page correction');
+  assert.equal(correctedLast.data.replies[0].body,'last page correction');
+  assert.equal(correctedLast.data.replies[0].correction_revision,1);
+  assert.deepEqual((await call(tail,a)).data.replies,last.data.replies);
+  assert.equal((await call(tail,b,undefined,{},feature)).status,404);
+  assert.deepEqual([...first.data.replies,...last.data.replies].map(r=>r.body), Array.from({length:81},(_,i)=>'reply '+(i+1)));
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n,0);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});

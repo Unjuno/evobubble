@@ -381,10 +381,10 @@ const firstSixtyFour=Array.from({length:64},(_,i)=>pageGroup(i+1));
 const cursorOne='1797510234000.'+'a'.repeat(32);
 
 test('directory pagination layers the 65th group into existing views without changing the draft or history',async()=>{
-  const extra = {...pageGroup(65),member_count:80};
+  const extra = {...pageGroup(65),member_count:81};
   const {get,requests,select,submit}=await browser([
     ok({items:firstSixtyFour,tasks:[task],next_cursor:cursorOne}),
-    ok({items:[{...firstSixtyFour[0],revision:9,label:'changed'},extra,{...pageGroup(66),member_count:81}],tasks:[]}),
+    ok({items:[{...firstSixtyFour[0],revision:9,label:'changed'},extra,{...pageGroup(66),member_count:1}],tasks:[]}),
     ok({id:'e'.repeat(32),replayed:false}),
     ok({...task,id:'e'.repeat(32),swarm_id:extra.swarm_id,replies:[]})
   ]);
@@ -403,7 +403,7 @@ test('directory pagination layers the 65th group into existing views without cha
   assert.equal(radio.value,extra.swarm_id);
   assert.equal(radio.focused,true);
   radio.onchange();
-  assert.equal(get('recipient').textContent,extra.label+'（80体）');
+  assert.equal(get('recipient').textContent,extra.label+'（81体）');
   await submit();
   assert.deepEqual(requests.slice(0,3).map(r=>r.url),[
     '/api/tasks/swarms','/api/tasks/swarms?cursor='+cursorOne,'/api/tasks'
@@ -510,3 +510,47 @@ for(const status of [403,404]) test('detail '+status+' preserves other history a
  assert.equal(get('prompt').value,draft);
 });
 
+test('reply continuation preserves the prior 80 replies on failure, then displays item 81', async () => {
+  const cursor='1700000000000.'+'a'.repeat(32);
+  const replies=Array.from({length:80},(_,i)=>({author:'tester',body:'reply '+(i+1),created_at:task.created_at}));
+  const {get,requests}=await browser([
+    ok({items:[{...swarm,member_count:81}],tasks:[task]}),
+    ok({...task,replies,next_reply_cursor:cursor}),
+    new Response(null,{status:503}),
+    ok({...task,replies:[{...replies[0],body:'reply 81'}]}),
+  ]);
+  await get('history').children[0].onclick();
+  assert.equal(get('replies').children.length,80);
+  assert.equal(get('more-replies').hidden,false);
+  await get('more-replies').onclick();
+  assert.equal(get('replies').children.length,80);
+  assert.equal(get('more-replies').hidden,false);
+  assert.match(get('reply-state').textContent,/取得できません/);
+  await get('more-replies').onclick();
+  assert.equal(get('replies').children.length,81);
+  assert.equal(get('more-replies').hidden,true);
+  assert.equal(requests.at(-1).url, '/api/tasks/'+task.id+'?cursor='+cursor);
+});
+
+
+test('a stale reply page cannot overwrite a newly opened thread and a repeated cursor preserves the current page', async()=>{
+  const cursor='1700000000000.'+'a'.repeat(32), other={...task,id:'c'.repeat(32)};
+  const row={author:'tester',body:'first',created_at:task.created_at};
+  let release;
+  const delayed=new Promise(resolve=>{release=resolve;});
+  const {get}=await browser([ok({items:[swarm],tasks:[task,other]}),
+    ok({...task,replies:[row],next_reply_cursor:cursor}),
+    ok({...task,replies:[{...row,body:'bad-duplicate'}],next_reply_cursor:cursor}),delayed,
+    ok({...other,replies:[{...row,body:'second thread',correction_revision:1}]})]);
+  await get('history').children[0].onclick();
+  await get('more-replies').onclick();
+  assert.equal(get('replies').children.length,1);
+  const pending=get('more-replies').onclick();
+  await get('history').children[1].onclick();
+  release(ok({...task,replies:[{...row,body:'late old page'}]}));
+  await pending;
+  assert.equal(get('replies').children.length,1);
+  assert.equal(get('replies').children[0].children[2].textContent,'second thread');
+  assert.match(get('replies').children[0].children[1].textContent,/訂正済み/);
+  assert.equal(get('more-replies').hidden,true);
+});
