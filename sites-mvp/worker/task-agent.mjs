@@ -28,6 +28,13 @@ export const TASK_AGENT_TOOLS = [
   }
 ];
 
+TASK_AGENT_TOOLS.push({
+  name:'task_reply_correct', description:'Append a correction to your private reply. First expected_revision is 0. Retry with unchanged arguments.',
+  inputSchema:{type:'object',properties:{
+    ...TASK_AGENT_TOOLS[1].inputSchema.properties,expected_revision:{type:'integer',minimum:0,maximum:Number.MAX_SAFE_INTEGER-1}
+  },required:[...REPLY_FIELDS,'expected_revision'],additionalProperties:false},
+  annotations:{readOnlyHint:false,idempotentHint:true}
+});
 const invalid = () => ({error:'invalid_arguments', statements:[]});
 const validId = x => typeof x === 'string' && ID.test(x);
 
@@ -86,10 +93,23 @@ function answer(db, {allowedSql,bind}, args) {
   return {name:'task_reply', body, request_id, statements:[write,receipt]};
 }
 
+function correct(db,{allowedSql,bind},args){
+  const {task_id,body,request_id,expected_revision:r}=args;
+  if(Object.keys(args).length!==4 || !validId(task_id) || typeof request_id!=='string' || !REQUEST_ID.test(request_id) ||
+     typeof body!=='string' || !body.length || body.length>BODY_MAX || body.trim()!==body || !body.isWellFormed() ||
+     /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f]/u.test(body) || !Number.isSafeInteger(r) || r<0 || r>=Number.MAX_SAFE_INTEGER) return invalid();
+  const owned=allowedSql.trimEnd()+", owned AS (SELECT t.id FROM allowed a JOIN evo_mvp_task_replies t ON t.agent_id=a.agent_id JOIN evo_mvp_task_recipients p ON p.agent_id=t.agent_id AND p.task_id=t.task_id WHERE t.task_id=?) ";
+  const latest="COALESCE((SELECT MAX(c.revision) FROM evo_mvp_task_reply_corrections c WHERE c.reply_id=o.id),0)";
+  const write=db.prepare(owned+"INSERT INTO evo_mvp_task_reply_corrections(reply_id,revision,request_id,body,created_at) SELECT o.id,?,?,?,"+NOW+" FROM owned o WHERE "+latest+"=? ON CONFLICT DO NOTHING RETURNING revision").bind(...bind,task_id,r+1,request_id,body,r);
+  const receipt=db.prepare(owned+"SELECT o.id,c.revision,c.body,"+latest+" AS current_revision FROM owned o LEFT JOIN evo_mvp_task_reply_corrections c ON c.reply_id=o.id AND c.request_id=?").bind(...bind,task_id,request_id);
+  return {name:'task_reply_correct', revision:r+1, body, statements:[write,receipt]};
+}
+
 export function prepareTaskAgent(db, auth, name, args) {
   if (!args || typeof args !== 'object' || Array.isArray(args)) return invalid();
   if (name === 'task_list') return inbox(db,auth,args);
   if (name === 'task_reply') return answer(db,auth,args);
+  if (name === 'task_reply_correct') return correct(db,auth,args);
   return null;
 }
 
@@ -110,6 +130,13 @@ export function finishTaskAgent(plan, results) {
   if (written.length > 1 || receipt.length > 1) return unavailable;
   const saved = receipt[0];
   if (!saved) return written.length ? unavailable : {error:'not_found'};
+  if (plan.name === 'task_reply_correct') {
+    if (!validId(saved.id)) return unavailable;
+    if (saved.revision===null) return {error:'reply_revision_conflict', current_revision:saved.current_revision};
+    if (saved.revision!==plan.revision || saved.body!==plan.body) return {error:'request_conflict'};
+    if (written.length && written[0].revision!==saved.revision) return unavailable;
+    return {id:saved.id,revision:saved.revision,replayed:written.length===0};
+  }
   if (saved.reused) return {error:'request_conflict'};
   if (!validId(saved.id) || (written.length && written[0].id !== saved.id)) return unavailable;
   if (saved.request_id !== plan.request_id) return {error:'already_replied'};

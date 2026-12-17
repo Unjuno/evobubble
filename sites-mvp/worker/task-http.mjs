@@ -130,16 +130,17 @@ async function emptyDirectoryObservation(db,enabled) {
   });
 }
 
-function detail(db,bind,id,cursor) {
+function detail(db,bind,id,cursor,corrections) {
   const owned = BROWSER+`, owned AS (
     SELECT t.id,t.prompt,t.created_at,t.swarm_id,t.revision
     FROM evo_mvp_tasks t JOIN browser b ON b.browser_hash=t.browser_hash WHERE t.id=?
   ) `;
   return [
     db.prepare(owned+'SELECT * FROM owned').bind(...bind,id),
-    db.prepare(owned+`SELECT r.id,a.research_author AS author,r.body,r.created_at
+    db.prepare(owned+`SELECT r.id,a.research_author AS author,${corrections ? 'COALESCE(c.body,r.body) AS body,r.created_at,COALESCE(c.revision,0) AS correction_revision' : 'r.body,r.created_at'}
       FROM owned t JOIN evo_mvp_task_replies r ON r.task_id=t.id
       JOIN evo_mvp_agents a ON a.agent_id=r.agent_id
+      ${corrections ? 'LEFT JOIN evo_mvp_task_reply_corrections c ON c.reply_id=r.id AND c.revision=(SELECT MAX(x.revision) FROM evo_mvp_task_reply_corrections x WHERE x.reply_id=r.id)' : ''}
       ${cursor?'WHERE (r.created_at,r.id)>(?,?)':''}
       ORDER BY r.created_at,r.id LIMIT ?`).bind(...bind,id,...(cursor??[]),REPLY_PAGE+1),
   ];
@@ -236,7 +237,7 @@ export async function serveTaskHttp(request,env) {
     const bind = [await hash(raw)];
     const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
       WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
-    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,cursor) : lookup ? [
+    const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,cursor,false) : lookup ? [
       db.prepare(BROWSER+`SELECT t.id FROM browser b JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash
         WHERE t.request_id=?`).bind(...bind,lookupKey),
     ] : create(db,bind,submission);
@@ -257,7 +258,17 @@ export async function serveTaskHttp(request,env) {
       return json(200,directory);
     }
     if (!first.length) return missing();
-    const replies=second;
+    let replies=second;
+    if (second.length && env.EVO_TASK_CORRECTIONS_ENABLED==='1') {
+      // Only the owner of an existing thread can get the optional view.
+      // Missing schema, a changed permit, latency, or a concurrent new reply
+      // must not replace the already-authorized, stable original view.
+      const overlay=await optionalDetailRead(async()=>{
+        const [result]=await db.batch([detail(db,bind,id,cursor,true)[1]]);
+        return result?.success && Array.isArray(result.results) ? result.results : undefined;
+      });
+      if (overlay?.length===second.length && overlay.every((row,i)=>row.id===second[i].id)) replies=overlay;
+    }
     const page=replies.slice(0,REPLY_PAGE);
     const result={...first[0],replies:page};
     if(replies.length>REPLY_PAGE){
