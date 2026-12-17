@@ -1,6 +1,6 @@
 {
   "worker/capacity.mjs": {
-    "sha256": "de4f6d675547f3b735a990a4753f03ac28b4dfd7403c2036a7f7db367e4111c4"
+    "sha256": "6f683655f67d65e3a10452d55ea961d00c66ae1e75fb17cfe9f069247c81a8ad"
   },
   "worker/ticket-auth.mjs": {
     "sha256": "97414ef6e8e677818c6f2e01da8fdf1829d468abd6edd9fed2f4967bfd603a31"
