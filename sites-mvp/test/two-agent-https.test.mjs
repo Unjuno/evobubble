@@ -393,10 +393,12 @@ test('local TLS: authenticated MCP traffic is not throttled; admission and ticke
     }
     const ping={jsonrpc:'2.0',id:66,method:'ping'};
     assert.deepEqual(await local.post(mcpPath,ping,null,401),{error:'unauthorized'});
-    local.db.prepare('UPDATE evo_mvp_agents SET expires_at=1 WHERE agent_id=?').run(agent_id);
+    local.db.prepare('UPDATE evo_mvp_agents SET enrolled_at=1,expires_at=2 WHERE agent_id=?').run(agent_id);
     assert.deepEqual(await local.post(mcpPath,ping,ticket,401),{error:'unauthorized'});
     local.db.prepare('UPDATE evo_mvp_agents SET expires_at=?, revoked_at=1 WHERE agent_id=?').run(Date.now()+86400000,agent_id);
     assert.deepEqual(await local.post(mcpPath,ping,ticket,401),{error:'unauthorized'});
+    // Avoid setting a full ticket bucket immediately before the minute rolls over.
+    if(Date.now()%60000>59500) await new Promise(ok=>setTimeout(ok,60000-Date.now()%60000+20));
     local.db.exec("UPDATE evo_mvp_signup_gate SET used=8,minute=CAST(strftime('%s','now') AS INTEGER)/60");
     const ticketRate=await local.post(ticketPath,{},null,429);
     assert.equal(ticketRate.error,'ticket_rate_limit');
