@@ -9,8 +9,7 @@ test('operating documents match the shared admission and observation policy',()=
   const commas=n=>n.toLocaleString('en-US');
   const row=label=>ops.split('\n').find(x=>x.startsWith('| '+label));
   for(const [label,phrases] of [
-    ['Agent issuance: [',[q.activeAgents+' live']],
-    ['Observer:',[q.activeAgents+' eligible',q.swarmGroups+' active groups',commas(q.swarmEvents)+' raw',q.swarmMembers+' members']],
+    ['Observer:',[q.swarmGroups+' active groups',commas(q.swarmEvents)+' raw',q.swarmMembers+' members']],
     ['Recipient directory:',[q.directoryPage+' groups per page','2–'+q.swarmMembers+' recipients']],
   ]) {
     const line=row(label); assert.ok(line,label);

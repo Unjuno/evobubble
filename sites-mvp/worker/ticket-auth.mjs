@@ -1,8 +1,5 @@
-import { MVP_CAPACITY } from './capacity.mjs';
-
 // EvoBubble MVP-only identities; never shares the v9 or native user credential namespace.
 const mvpAuth = (() => {
-  const {activeAgents:MAX_ACTIVE}=MVP_CAPACITY;
   const TTL=30*86_400_000, BODY_LIMIT=512;
   const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
   const LIVE="a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>max(?,"+NOW+")";
@@ -67,18 +64,13 @@ const mvpAuth = (() => {
       // The plaintext ticket is returned once; never persisted, logged, or accepted from the caller.
       const ticket=newTicket(), hash=await digest(ticket);
       const agent="agent-"+crypto.randomUUID(),author=pseudonym();
-      const active=`(SELECT count(*) FROM evo_mvp_agents WHERE revoked_at IS NULL AND expires_at>${NOW})`;
       const issue=db.prepare(`INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at)
-        SELECT ?,?,?,${NOW},${NOW}+? WHERE ${active}<?
-        RETURNING agent_id,research_author,expires_at`).bind(agent,author,hash,TTL,MAX_ACTIVE);
-      const capacity=db.prepare(`SELECT ${active} AS active`).bind();
-      const records=await db.batch([issue,capacity]);
+        VALUES (?,?,?,${NOW},${NOW}+?)
+        RETURNING agent_id,research_author,expires_at`).bind(agent,author,hash,TTL);
+      const records=await db.batch([issue]);
       if(!records.every((s)=>s.success))return fail(503,"temporarily_unavailable");
       const result=records[0].results[0];
       if(result)return reply(201,{ticket,token_type:"Bearer",...result});
-      const occupancy=records[1].results[0];
-      if(!occupancy)return fail(503,"temporarily_unavailable");
-      if(occupancy.active>=MAX_ACTIVE)return fail(409,"ticket_capacity");
       return fail(503,"temporarily_unavailable");
     }catch{return fail(503,"temporarily_unavailable");}
   }
