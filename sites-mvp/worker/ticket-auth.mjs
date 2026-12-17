@@ -2,7 +2,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 
 // EvoBubble MVP-only identities; never shares the v9 or native user credential namespace.
 const mvpAuth = (() => {
-  const {activeAgents:MAX_ACTIVE,agentIssuancePerCalendarMinute:NEW_PER_MIN}=MVP_CAPACITY;
+  const {activeAgents:MAX_ACTIVE}=MVP_CAPACITY;
   const TTL=30*86_400_000, BODY_LIMIT=512;
   const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
   const LIVE="a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>max(?,"+NOW+")";
@@ -10,7 +10,6 @@ const mvpAuth = (() => {
   const headers={"cache-control":"no-store","content-type":"application/json","x-content-type-options":"nosniff"};
   const reply=(status,payload,extra={})=>new Response(JSON.stringify(payload),{status,headers:{...headers,...extra}});
   const fail=(status,error,extra,message)=>reply(status,message?{error,message}:{error},extra);
-  const pause=()=>({"retry-after":String(60-Math.floor(Date.now()/1000)%60)});
   const encoder=new TextEncoder();
   const digest=async(value)=>[...new Uint8Array(await crypto.subtle.digest("SHA-256",encoder.encode(value)))]
     .map((v)=>v.toString(16).padStart(2,"0")).join("");
@@ -67,28 +66,20 @@ const mvpAuth = (() => {
     try {
       // The plaintext ticket is returned once; never persisted, logged, or accepted from the caller.
       const ticket=newTicket(), hash=await digest(ticket);
-      const agent="agent-"+crypto.randomUUID(),author=pseudonym(),permit=crypto.randomUUID();
+      const agent="agent-"+crypto.randomUUID(),author=pseudonym();
       const active=`(SELECT count(*) FROM evo_mvp_agents WHERE revoked_at IS NULL AND expires_at>${NOW})`;
-      const gate=db.prepare(`INSERT INTO evo_mvp_signup_gate(singleton,minute,used,permit)
-        SELECT 1,CAST(${NOW}/60000 AS INTEGER),1,? WHERE ${active}<?
-        ON CONFLICT(singleton) DO UPDATE SET minute=excluded.minute,
-          used=CASE WHEN evo_mvp_signup_gate.minute<excluded.minute THEN 1 ELSE evo_mvp_signup_gate.used+1 END,
-          permit=excluded.permit
-        WHERE evo_mvp_signup_gate.minute<excluded.minute
-          OR (evo_mvp_signup_gate.minute=excluded.minute AND evo_mvp_signup_gate.used<?)`)
-        .bind(permit,MAX_ACTIVE,NEW_PER_MIN);
       const issue=db.prepare(`INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at)
-        SELECT ?,?,?,${NOW},${NOW}+? WHERE EXISTS (SELECT 1 FROM evo_mvp_signup_gate WHERE singleton=1 AND permit=?)
-        RETURNING agent_id,research_author,expires_at`).bind(agent,author,hash,TTL,permit);
+        SELECT ?,?,?,${NOW},${NOW}+? WHERE ${active}<?
+        RETURNING agent_id,research_author,expires_at`).bind(agent,author,hash,TTL,MAX_ACTIVE);
       const capacity=db.prepare(`SELECT ${active} AS active`).bind();
-      const records=await db.batch([gate,issue,capacity]);
+      const records=await db.batch([issue,capacity]);
       if(!records.every((s)=>s.success))return fail(503,"temporarily_unavailable");
-      const result=records[1].results[0];
+      const result=records[0].results[0];
       if(result)return reply(201,{ticket,token_type:"Bearer",...result});
-      const occupancy=records[2].results[0];
-      if(!occupancy||records[0].meta.changes===1)return fail(503,"temporarily_unavailable");
+      const occupancy=records[1].results[0];
+      if(!occupancy)return fail(503,"temporarily_unavailable");
       if(occupancy.active>=MAX_ACTIVE)return fail(409,"ticket_capacity");
-      return fail(429,"ticket_rate_limit",pause(),"Wait for Retry-After seconds before requesting another ticket.");
+      return fail(503,"temporarily_unavailable");
     }catch{return fail(503,"temporarily_unavailable");}
   }
   return {mvpIssueTicket,mvpTokenHash,mvpAllowedCte};

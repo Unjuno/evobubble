@@ -183,17 +183,26 @@ test('a failed recipient insertion rolls the entire task back', async t => {
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,0);
 });
 
-test('history remains bounded and browser call and issuance ceilings still apply', async t => {
+test('browser access and issuance exceed 60 and 4096 while preserving ownership and legacy rows', async t => {
   const {sql,call,open} = fixture(t), c=await open();
-  for (let i=0; i<25; i++)
-    assert.equal((await call('',c,{...post,request_id:'request-'+i})).status,201);
-  assert.equal((await call('',c,{...post,request_id:'request-0'})).status,200);
-  assert.equal((await call('/swarms',c)).data.tasks.length,20);
-  // Set the counter directly so the test cannot flake at a minute boundary.
-  sql.exec("UPDATE evo_mvp_task_sessions SET used=60,minute=CAST(strftime('%s','now')/60 AS INTEGER)+1");
-  assert.equal((await call('/swarms',c)).status,429);
-  for(let n=1;n<60;n++) await open();
-  assert.equal((await call('/swarms')).status,429);
+  const result=await call('',c,post);
+  assert.equal(result.status,201);
+  const {id}=result.data;
+  sql.exec("UPDATE evo_mvp_task_sessions SET used=60,minute=CAST(strftime('%s','now')/60 AS INTEGER)+1,permit='legacy'");
+  const before=sql.prepare('SELECT * FROM evo_mvp_task_sessions').get();
+  for(let n=0;n<65;n++) assert.equal((await call('/'+id,c)).status,200);
+  assert.deepEqual(sql.prepare('SELECT * FROM evo_mvp_task_sessions').get(),before);
+  const create=sql.prepare('INSERT INTO evo_mvp_task_sessions VALUES (?,?,?,?,?)');
+  sql.exec('BEGIN');
+  for(let n=0;n<4096;n++) create.run(n.toString(16).padStart(64,'0'),before.expires_at,before.minute,1,'legacy');
+  sql.exec('COMMIT');
+  for(let n=0;n<65;n++) await open();
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_sessions').get().n,4162);
+  const b=await open();
+  assert.equal((await call('/'+id,b)).status,404);
+  assert.deepEqual((await call('/swarms',b)).data.tasks,[]);
+  assert.deepEqual((await call('',c,post)).data,{id,replayed:true});
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
 
 test('an expired browser cannot recover prior tasks; its next directory read creates a new empty session', async t => {

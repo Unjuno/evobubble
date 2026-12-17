@@ -421,13 +421,15 @@ test('local TLS: MCP checks live credentials without writes to the old per-agent
     assert.deepEqual(await local.post(mcpPath,ping,ticket,401),{error:'unauthorized'});
     local.db.prepare('UPDATE evo_mvp_agents SET expires_at=?, revoked_at=1 WHERE agent_id=?').run(Date.now()+86400000,agent_id);
     assert.deepEqual(await local.post(mcpPath,ping,ticket,401),{error:'unauthorized'});
-    // Avoid setting a full ticket bucket immediately before the minute rolls over.
-    if(Date.now()%60000>59500) await new Promise(ok=>setTimeout(ok,60000-Date.now()%60000+20));
-    local.db.exec("UPDATE evo_mvp_signup_gate SET used=8,minute=CAST(strftime('%s','now') AS INTEGER)/60");
-    const ticketRate=await local.post(ticketPath,{},null,429);
-    assert.equal(ticketRate.error,'ticket_rate_limit');
-    assert.match(ticketRate.message,/Retry-After/);
-    assert.equal(local.db.prepare('SELECT count(*) AS n FROM evo_mvp_agents').get().n,1);
+
+    const signup=local.db.prepare('SELECT * FROM evo_mvp_signup_gate');
+    local.db.prepare('INSERT INTO evo_mvp_signup_gate VALUES(1,?,8,?)').run(Math.floor(Date.now()/60000),'retained-gate');
+    const oldGate=signup.all();
+    const next=await local.post(ticketPath,{},null,201);
+    assert.ok(next.agent_id);
+    assert.notEqual(next.agent_id,agent_id);
+    assert.deepEqual(signup.all(),oldGate);
+    assert.equal(local.db.prepare('SELECT count(*) AS n FROM evo_mvp_agents').get().n,2);
   }finally{await local.close();}
 });
 
