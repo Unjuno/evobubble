@@ -175,7 +175,7 @@ function receipt(submission,results) {
   return json(replayed?200:201,{id:saved.id,replayed});
 }
 
-async function openBrowser(db) {
+async function openBrowser(db,enabled) {
   const raw = hex(crypto.getRandomValues(new Uint8Array(32)));
   const bind = [await hash(raw)];
   const batch = await db.batch([
@@ -187,7 +187,9 @@ async function openBrowser(db) {
     ...directory(db,bind,null,{fresh:true}),
   ]);
   if (!batch.every(r=>r.success)) return unavailable();
-  return json(200,directoryResult(batch[2].results),{
+  const result=directoryResult(batch[2].results);
+  if (!enabled) result.observation_state='disabled';
+  return json(200,result,{
     'set-cookie':`${COOKIE}=${raw}; Secure; HttpOnly; Path=/; SameSite=Strict; Max-Age=${TTL/1000}`,
   });
 }
@@ -209,7 +211,7 @@ export async function serveTaskHttp(request,env) {
   if (!db) return unavailable();
   try {
     const raw = readCookie(request);
-    const denied = () => list && !cursor ? openBrowser(db) : id ? missing() : fail(403,'browser_required');
+    const denied = () => list && !cursor ? openBrowser(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1') : id ? missing() : fail(403,'browser_required');
     if (!raw) return await denied();
     const submission = post ? await readSubmission(request) : null;
     if (submission instanceof Response) return submission;
@@ -227,7 +229,7 @@ export async function serveTaskHttp(request,env) {
       const directory=directoryResult(first,second);
       if (!cursor) {
         const state=await emptyDirectoryObservation(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1');
-        if (state&&(!directory.items.length||state==='pending')) directory.observation_state=state;
+        if (state&&(!directory.items.length||state==='pending'||state==='disabled')) directory.observation_state=state;
       }
       return json(200,directory);
     }

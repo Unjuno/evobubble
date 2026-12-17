@@ -201,6 +201,14 @@ async function routeMcp(request,env,ctx){
 }
 
 export default {
+  // Only a host-delivered Cron Trigger can reach this handler. The fetch
+  // dispatcher does not expose an observation route.
+  async scheduled(controller,env) {
+    if(controller.cron!=='*/5 * * * *'||env.EVO_AGENT_MVP_ENABLED!=='1'||
+       env.EVO_AGENT_MVP_SWARMS_ENABLED!=='1'||!env.DB)return;
+    try{await observePendingSwarm(env.DB);}
+    catch{throw new Error('swarm_schedule_failed');}
+  },
   async fetch(request,env,ctx){
     const url=new URL(request.url);
     const page=url.pathname==='/tasks';

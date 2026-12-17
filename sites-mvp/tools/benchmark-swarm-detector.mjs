@@ -127,14 +127,14 @@ async function runCase(history,method) {
       let groups, eventsRead;
       if(method==='guarded-atomic') {
         // Advance the snapshot by 1 ms without changing which rows qualify.
-        const tick=await runSwarmDetector(db,{observed_at:observed_at+i,window_ms:WINDOW});
+        const tick=await runSwarmDetector(db,{observed_at:observed_at+i,window_ms:2*WINDOW,min_span_ms:WINDOW/2});
         assert.equal(tick.stale,false);
         groups=tick.candidates.map(c=>c.agent_ids);
         eventsRead=tick.events_read;
       } else {
-        const events=readSwarmObservations(db,{observed_at,window_ms:WINDOW});
+        const events=readSwarmObservations(db,{observed_at,window_ms:2*WINDOW,min_span_ms:WINDOW/2});
         groups=method==='reciprocal-components' ? reciprocalComponents(events,observed_at)
-          : (await detectSwarmCandidates(events,{observed_at,window_ms:WINDOW})).candidates.map(c=>c.agent_ids);
+          : (await detectSwarmCandidates(events,{observed_at,window_ms:2*WINDOW,min_span_ms:WINDOW/2})).candidates.map(c=>c.agent_ids);
         eventsRead=events.length;
       }
       const ms=performance.now()-start;
