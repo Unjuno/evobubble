@@ -7,7 +7,7 @@ import { readSwarmObservations } from '../tools/swarm-observations.mjs';
 const W = 10_000;
 const AT = Math.floor(Date.now()/W)*W - W;
 const pair = id => 'agent-' + id.toString(16).padStart(36,'0');
-const fields = {observed_at:AT,window_ms:W};
+const fields = {observed_at:AT,window_ms:2*W,min_span_ms:W/2};
 const key = n => n.toString(16).padStart(32,'0');
 
 function fixture(t) {
@@ -38,7 +38,7 @@ function fixture(t) {
   return {db,actor,event,clique};
 }
 
-test('ordinary live cross-agent reply projection contains only endpoints and time over exactly two half-open windows',t=>{
+test('ordinary live cross-agent reply projection contains only endpoints and time over exactly one half-open window',t=>{
   const {db,actor,event} = fixture(t);
   actor(1); actor(2); actor(3,{expires:AT-1});
   actor(4,{revoked:AT+1}); actor(5,{enrolled:AT});

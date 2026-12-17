@@ -292,7 +292,7 @@ function taskClient() {
       if (observation) {
         const state=data.observation_state;
         observation.textContent=state==='pending'?'観測待ちの返信があります。集団が登録されるとは限りません。'
-          :!swarms.length&&state==='disabled'?'集団の自動検知は停止中です。'
+          :state==='disabled'?'集団の自動検知は停止中です。'
           :!swarms.length&&state==='no_destinations'?'今は選べる投稿先がありません。':'';
       }
       nextCursor = directoryCursor(data.next_cursor);

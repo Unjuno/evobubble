@@ -4,8 +4,9 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
 export const MVP_SWARM_LIMITS = Object.freeze({events:MVP_CAPACITY.swarmEvents,
-  members:MVP_CAPACITY.swarmMembers,groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs});
-const DAY_MS = 86_400_000;
+  members:MVP_CAPACITY.swarmMembers,groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs,
+  windowMs:MVP_CAPACITY.swarmWindowMs,minSpanMs:MVP_CAPACITY.swarmMinDirectionSpanMs,
+  attemptMs:MVP_CAPACITY.swarmAttemptIntervalMs});
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;
 const tooLarge = () => new RangeError('swarm_observation_too_large');
 const actorId = id => typeof id === 'string' && ACTOR.test(id);
@@ -69,13 +70,14 @@ function graphBlocks(graph) {
 }
 
 export function detectSwarmCandidates(interactions, options) {
-  const {observed_at,window_ms=DAY_MS} = options ?? {};
+  const {observed_at,window_ms=MVP_SWARM_LIMITS.windowMs,min_span_ms=MVP_SWARM_LIMITS.minSpanMs} = options ?? {};
   if (!Array.isArray(interactions) || !Number.isSafeInteger(observed_at) ||
-      !Number.isSafeInteger(window_ms) || window_ms < 1 || window_ms > Math.floor(observed_at/2))
+      !Number.isSafeInteger(window_ms) || window_ms < 1 || window_ms > observed_at ||
+      !Number.isSafeInteger(min_span_ms) || min_span_ms < 1 || min_span_ms >= window_ms)
     throw new TypeError('invalid_swarm_observation');
   if (interactions.length > MVP_SWARM_LIMITS.events) throw tooLarge();
 
-  const divider = observed_at - window_ms, start = divider - window_ms;
+  const start = observed_at - window_ms;
   const observed = new Set(), pairs = new Map();
   const ignored = {malformed:0,window:0,self:0,nonordinary:0};
   let usable = 0;
@@ -93,11 +95,10 @@ export function detectSwarmCandidates(interactions, options) {
     const key = a + '\0' + b;
     let pair = pairs.get(key);
     if (!pair) pairs.set(key,pair={a,b,times:[Infinity,Infinity,-Infinity,-Infinity]});
-    // Oldest from window 1 and newest from window 2, separately per direction.
-    // The extrema make duplicates irrelevant and reject bursts near the cut.
+    // In one window, the extrema of each direction make duplicate rows irrelevant.
     const direction = forward ? 0 : 1;
-    if (row.at < divider) pair.times[direction] = Math.min(pair.times[direction],row.at);
-    else pair.times[2+direction] = Math.max(pair.times[2+direction],row.at);
+    pair.times[direction] = Math.min(pair.times[direction],row.at);
+    pair.times[2+direction] = Math.max(pair.times[2+direction],row.at);
   }
 
   const graph = new Map();
@@ -105,22 +106,23 @@ export function detectSwarmCandidates(interactions, options) {
     if (!graph.has(a)) graph.set(a,new Set());
     graph.get(a).add(b);
   }
-  const minSpan = Math.floor(window_ms/2);
   let qualified = 0, shortSpan = 0;
   for (const {a,b,times} of pairs.values()) {
     if (!times.every(Number.isFinite)) continue;
-    if (times[2]-times[0] < minSpan || times[3]-times[1] < minSpan) {
+    if (times[2]-times[0] < min_span_ms || times[3]-times[1] < min_span_ms) {
       shortSpan++; continue;
     }
     add(a,b); add(b,a); qualified++;
   }
 
   const blocks = graphBlocks(graph), rejected = {bridges:0,low_density:0,roster_capacity:0}, candidates = [];
+  let bridgeCandidates=0;
   for (const {ids,edgeCount} of blocks) {
     const n = ids.length;
-    if (n === 2 && ids.some(id => graph.get(id).size > 1)) { rejected.bridges++; continue; }
-    // At least 60% of possible bilateral pairs. Compare integral counts.
-    if (n >= 3 && 10*edgeCount < 3*n*(n-1)) { rejected.low_density++; continue; }
+    if (n === 2 && ids.some(id => graph.get(id).size > 1)) bridgeCandidates++;
+    // A qualifying bridge may form a dyad without merging the blocks it connects.
+    // At least 40% of possible bilateral pairs. Compare integral counts.
+    if (n >= 3 && 5*edgeCount < n*(n-1)) { rejected.low_density++; continue; }
     // A sparse block was already rejected by the density rule. Skipping an
     // oversized qualified block does not prove that its members are inactive.
     if (n > MVP_SWARM_LIMITS.members) { rejected.roster_capacity++; continue; }
@@ -130,6 +132,6 @@ export function detectSwarmCandidates(interactions, options) {
   return {candidates, metrics:{
     event_count:interactions.length, usable_events:usable, ignored_events:ignored,
     agent_count:observed.size, qualified_edge_count:qualified, rejected_short_span_pairs:shortSpan, block_count:blocks.length,
-    rejected_blocks:rejected, candidate_count:candidates.length
+    rejected_blocks:rejected, bridge_candidate_count:bridgeCandidates, candidate_count:candidates.length
   }};
 }

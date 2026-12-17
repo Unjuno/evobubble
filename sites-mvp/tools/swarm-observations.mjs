@@ -7,13 +7,13 @@ const {events:MAX_EVENTS} = MVP_SWARM_LIMITS;
 const MAX_AGENTS = 128;
 const ELIGIBLE = "revoked_at IS NULL AND enrolled_at<=? AND expires_at>?";
 
-export function swarmObservationWindow({observed_at,window_ms=86_400_000}={}) {
+export function swarmObservationWindow({observed_at,window_ms=MVP_SWARM_LIMITS.windowMs}={}) {
   const now=Date.now();
   if (!Number.isSafeInteger(observed_at) || observed_at>now ||
-      !Number.isSafeInteger(window_ms) || window_ms<1 || window_ms>Math.floor(observed_at/2)) {
+      !Number.isSafeInteger(window_ms) || window_ms<1 || window_ms>observed_at) {
     throw new RangeError('invalid_swarm_window');
   }
-  return {observed_at,window_ms,since:observed_at-2*window_ms,now};
+  return {observed_at,window_ms,since:observed_at-window_ms,now};
 }
 
 export function readSwarmObservations(db,options) {

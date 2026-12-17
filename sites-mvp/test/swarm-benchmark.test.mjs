@@ -27,9 +27,9 @@ test('64-agent synthetic comparison has exact known controls, measures rows, and
   assert.equal(naive.ordinary_rows_returned,4064);
   assert.equal(naive.ordinary_rows_returned,guarded.ordinary_rows_returned);
   assert.deepEqual(naive.pairs,{tp:224,fp:1792,fn:0});
-  assert.deepEqual(guarded.pairs,{tp:224,fp:0,fn:0});
+  assert.deepEqual(guarded.pairs,{tp:224,fp:7,fn:0},'only seven qualifying bridge pairs are added');
   assert.equal(naive.groups,1);
-  assert.equal(guarded.groups,8);
+  assert.equal(guarded.groups,15,'eight cohorts plus seven bridge dyads');
   for(const history of ['sparse','dense']) {
     const atomic=lookup(history,'guarded-atomic'), graph=lookup(history,'guarded-blocks');
     assert.equal(atomic.partition_sha256,graph.partition_sha256);

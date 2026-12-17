@@ -14,7 +14,7 @@ const burst=['m','n','o','p'];
 const newcomer='q';
 const coreA=groupA.slice(0,3);
 const nextA=[...coreA,newcomer];
-const truth=[groupA,groupB];
+const truth=[groupA,groupB], bridge=[groupA[0],groupB[0]];
 const hex=(n,size)=>n.toString(16).padStart(size,'0');
 const rosterKey=r=>[...r].sort().join('');
 const canonical=groups=>groups.map(rosterKey).sort();
@@ -63,7 +63,7 @@ function fixture(t,permutation=0) {
     for(const [i,leaf] of star.slice(1).entries()) {
       for(let j=0;j<20;j++) ordinary(leaf,star[0],at+1000*(20*i+j));
     }
-    // One reciprocal cross-group link is not a third durable community.
+    // The sustained reciprocal bridge is a separate dyad, not a collapse of groups.
     ordinary(groupA[0],groupB[0],at+200_000);
     ordinary(groupB[0],groupA[0],at+210_000);
   }
@@ -121,7 +121,7 @@ function fixture(t,permutation=0) {
       return constants.SQLITE_OK;
     });
     try {
-      const receipt=await runSwarmDetector(db,{observed_at:at,window_ms:W});
+      const receipt=await runSwarmDetector(db,{observed_at:at,window_ms:2*W});
       assert.deepEqual([...privateReads],[],'detector must never read addressed task storage');
       return receipt;
     } finally {db.setAuthorizer(null);}
@@ -159,15 +159,15 @@ test('unsupervised reciprocal communities against two distractors and permuted p
     const receipt=await f.run(T);
     assert.equal(receipt.stale,false);
     const groups=candidateMemberships(receipt,f);
-    assert.deepEqual(groups,canonical(truth));
+    assert.deepEqual(groups,canonical([...truth,bridge]));
     const out=f.snapshot();
-    assert.deepEqual(memberships(out),canonical(truth));
+    assert.deepEqual(memberships(out),canonical([...truth,bridge]));
     assert.equal(identity(out,groupA).revision,1);
     assert.equal(identity(out,groupB).revision,1);
     const metric=pairScores(Object.values(out).map(x=>x.members),truth);
-    assert.deepEqual(metric,{correctPairs:12,falsePositive:0,falseNegative:0});
+    assert.deepEqual(metric,{correctPairs:12,falsePositive:1,falseNegative:0});
     t.diagnostic(JSON.stringify({permutation,events:receipt.events_read,groups:groups.length,...metric,
-      popularityStarIncluded:false,oneWindowBurstIncluded:false}));
+      popularityStarIncluded:false,briefBurstIncluded:false,bridgeDyadIncluded:true}));
   }
 });
 
@@ -178,7 +178,7 @@ test('only private replies change: IDs and revisions are invariant, private-only
     const reply=f.oldPrivateTasks();
     const before=await f.run(T);
     const anchor=f.snapshot();
-    assert.deepEqual(memberships(anchor),ordinary?canonical(truth):[]);
+    assert.deepEqual(memberships(anchor),ordinary?canonical([...truth,bridge]):[]);
     assert.equal(reply(),128); // Values changed only in evo_mvp_task_replies.
     const after=await f.run(T+1);
     assert.equal(after.stale,false);
@@ -194,7 +194,7 @@ test('only private replies change: IDs and revisions are invariant, private-only
   }
 });
 
-test('roster recovery: retained core now, expanded roster only after two supported windows',async t=>{
+test('roster recovery: retained core now, expanded roster only after sustained evidence',async t=>{
   const f=fixture(t);
   f.initial();
   await f.run(T);
@@ -209,26 +209,26 @@ test('roster recovery: retained core now, expanded roster only after two support
   // observation. The second future window must not influence the first read.
   await f.run(T+W);
   const first=f.snapshot();
-  assert.deepEqual(memberships(first),canonical([coreA,groupB]));
+  assert.deepEqual(memberships(first),canonical([coreA,groupB,bridge]));
   assert.equal(identity(first,coreA).id,a.id);
   assert.equal(identity(first,coreA).revision,a.revision+1);
   assert.equal(identity(first,groupB).id,b.id);
   assert.equal(identity(first,groupB).revision,b.revision);
   await f.run(T+2*W);
   const recovered=f.snapshot();
-  assert.deepEqual(memberships(recovered),canonical([nextA,groupB]));
+  assert.deepEqual(memberships(recovered),canonical([nextA,groupB,bridge]));
   assert.equal(identity(recovered,nextA).id,a.id);
   assert.equal(identity(recovered,nextA).revision,a.revision+2);
   assert.equal(identity(recovered,groupB).id,b.id);
   assert.equal(identity(recovered,groupB).revision,b.revision);
   const evidence=pairScores(Object.values(recovered).map(x=>x.members),[nextA,groupB]);
-  assert.deepEqual(evidence,{correctPairs:12,falsePositive:0,falseNegative:0});
-  t.diagnostic(JSON.stringify({windowsToRecovery:2,originalIdRetained:true,
+  assert.deepEqual(evidence,{correctPairs:12,falsePositive:1,falseNegative:0});
+  t.diagnostic(JSON.stringify({observationRoundsToRecovery:2,originalIdRetained:true,
     changedRevision:identity(recovered,nextA).revision,quietRevision:identity(recovered,groupB).revision,...evidence}));
 });
 
-test('a short burst across the window boundary still does not produce a swarm',async t=>{
-  for(const [span,accepted] of [[180_000,false],[W/2-1,false],[W/2,true]]){
+test('a burst shorter than one hour inside the observation must not produce a swarm',async t=>{
+  for(const [span,accepted] of [[180_000,false],[3_600_000-1,false],[3_600_000,true]]){
     const f=fixture(t);
     const start=T-W-90_000;
     f.reciprocal(coreA,start);
@@ -238,5 +238,5 @@ test('a short burst across the window boundary still does not produce a swarm',a
     assert.deepEqual(candidateMemberships(receipt,f),accepted?canonical([coreA]):[]);
     assert.deepEqual(memberships(f.snapshot()),accepted?canonical([coreA]):[]);
   }
-  t.diagnostic('both windows contain reciprocal events; a half-window separation is necessary');
+  t.diagnostic('all reciprocal events are in the single window; each direction independently needs one hour');
 });

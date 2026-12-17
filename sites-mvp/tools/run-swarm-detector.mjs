@@ -58,7 +58,7 @@ export async function runSwarmDetector(sqlite,options) {
     }
     const current=readCurrent(sqlite);
     const events=readSwarmObservations(sqlite,{observed_at,window_ms});
-    const {candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms});
+    const {candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms,...(options.min_span_ms === undefined ? {} : {min_span_ms:options.min_span_ms})});
     if (metrics.rejected_blocks.roster_capacity) throw new RangeError('swarm_snapshot_incomplete');
     const plan=planSwarmContinuity({observed_at,current,candidates});
     if (current.length+plan.creates.length-plan.retirements.length>GROUPS_MAX)
@@ -86,8 +86,9 @@ async function syntheticExample() {
     for (const f of ['0000_mvp_ticket_auth','0001_mvp_posts','0003_mvp_replies','0004_swarms']) {
       sqlite.exec(readFileSync(new URL('../drizzle/'+f+'.sql',import.meta.url),'utf8'));
     }
-    const window_ms=60_000, finalAt=Math.floor(Date.now()/window_ms)*window_ms;
-    const firstAt=finalAt-window_ms, firstEvent=firstAt-2*window_ms+1, middleEvent=firstAt-window_ms+1;
+    const step_ms=60_000, window_ms=2*step_ms, min_span_ms=step_ms/2;
+    const finalAt=Math.floor(Date.now()/step_ms)*step_ms;
+    const firstAt=finalAt-step_ms, firstEvent=firstAt-2*step_ms+1, middleEvent=firstAt-step_ms+1;
     const agent=n=>'agent-'+String(n).padStart(36,'0');
     const id=n=>n.toString(16).padStart(32,'0');
     const addAgent=sqlite.prepare(`INSERT INTO evo_mvp_agents
@@ -112,9 +113,9 @@ async function syntheticExample() {
       seedReciprocity([1,2,3],at);
       seedReciprocity([4,5,6],at);
     }
-    const first=await runSwarmDetector(sqlite,{observed_at:firstAt,window_ms});
+    const first=await runSwarmDetector(sqlite,{observed_at:firstAt,window_ms,min_span_ms});
     seedReciprocity([1,2,3],firstAt+1);
-    const second=await runSwarmDetector(sqlite,{observed_at:finalAt,window_ms});
+    const second=await runSwarmDetector(sqlite,{observed_at:finalAt,window_ms,min_span_ms});
     if (first.events_read!==24 || first.candidates.length!==2 || first.committed.created.length!==2 ||
         second.events_read!==18 || second.candidates.length!==1 || second.committed.updated.length!==1)
       throw new Error('synthetic_detector_invariant_failed');
