@@ -118,19 +118,14 @@ export async function observeOrdinaryReply(db) {
       plan.retirements=[];
       plan.updates=plan.updates.filter(c=>rosterKey(c.agent_ids)===rosterKey(currentMap.get(c.swarm_id).agent_ids))
         .map(c=>({...c,label:currentMap.get(c.swarm_id).label}));
-      plan.creates=registryOverflow||mayHaveUnseenMembers ? [] : plan.creates
-        .filter(c=>!current.some(before=>sharesMultipleMembers(c.agent_ids,before.agent_ids)))
-        .slice(0,GROUP_CAP-current.length);
-      if (!plan.updates.length&&!plan.creates.length) {
-        observationWarning('swarm_observation_partial','incomplete_snapshot',degraded);
-        return false;
-      }
+      plan.creates=registryOverflow||mayHaveUnseenMembers||current.length>=GROUP_CAP ? [] : plan.creates
+        .filter(c=>!current.some(before=>sharesMultipleMembers(c.agent_ids,before.agent_ids)));
     }
     // An expired exact roster no longer owns a live slot, but an eligible
     // rediscovery can renew its stable ID instead of making a duplicate row.
-    // Choose only from complete evidence; a revival costs one live slot.
+    // In a partial tick, defer a stale exact roster but keep safe new ones.
     const revived=[];
-    if (!degraded && plan.creates.length) {
+    if (plan.creates.length) {
       const keys=plan.creates.map(c=>rosterKey(c.agent_ids));
       const [rows]=await getBatch(db,[stmt(`WITH requested AS MATERIALIZED (
         SELECT value AS roster FROM json_each(?)
@@ -148,6 +143,7 @@ export async function observeOrdinaryReply(db) {
       plan.creates=plan.creates.filter(candidate=>{
         const prior=byRoster.get(rosterKey(candidate.agent_ids));
         if (!prior) return true;
+        if (degraded) return false;
         revived.push(prior);
         currentMap.set(prior.swarm_id,prior);
         plan.updates.push({
@@ -156,6 +152,13 @@ export async function observeOrdinaryReply(db) {
         });
         return false;
       });
+    }
+    if (degraded) {
+      plan.creates=plan.creates.slice(0,GROUP_CAP-current.length);
+      if (!plan.updates.length&&!plan.creates.length) {
+        observationWarning('swarm_observation_partial','incomplete_snapshot',degraded);
+        return false;
+      }
     }
     const creates=plan.creates.map(c=>({...c,swarm_id:crypto.randomUUID().replaceAll('-',''),revision:1}));
     const updates=plan.updates.map(c=>{
