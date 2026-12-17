@@ -16,7 +16,7 @@ function members(input, active = true) {
 
 export function planSwarmContinuity({observed_at,current,candidates}) {
   if (!ms(observed_at) || !Array.isArray(current) || !Array.isArray(candidates) ||
-      current.length > CONTINUITY_LIMIT || candidates.length > 64) invalid();
+      current.length > CONTINUITY_LIMIT) invalid();
   const ids = new Set();
   let watermark = -1;
   const prior = Array.from(current, row => {
@@ -38,16 +38,32 @@ export function planSwarmContinuity({observed_at,current,candidates}) {
     const key = JSON.stringify(sorted);
     if (seen.has(key)) invalid();
     seen.add(key);
-    return {label:label.trim(),agent_ids:sorted,key,roster:new Set(sorted)};
+    return {label:label.trim(),agent_ids:sorted,key};
   }).sort((a,b) => compare(a.key,b.key));
 
   const plan = {observed_at,creates:[],updates:[],retirements:[]};
   if (observed_at <= watermark) return plan;
 
+  // Compare only candidates that actually share a member with this roster.
+  // The observer owns the snapshot's resource limits; don't repeat a cohort
+  // count here that can reject a complete otherwise-valid observation.
+  const byMember = new Map();
+  for (const candidate of next) {
+    for (const id of candidate.agent_ids) {
+      let matches = byMember.get(id);
+      if (!matches) byMember.set(id,matches = []);
+      matches.push(candidate);
+    }
+  }
   const edges=[];
   for (const before of prior) {
-    for (const candidate of next) {
-      const shared = before.agent_ids.reduce((n,id) => n + Number(candidate.roster.has(id)),0);
+    const overlaps = new Map();
+    for (const id of before.agent_ids) {
+      for (const candidate of byMember.get(id) ?? []) {
+        overlaps.set(candidate,(overlaps.get(candidate) ?? 0) + 1);
+      }
+    }
+    for (const [candidate,shared] of overlaps) {
       const union = before.agent_ids.length + candidate.agent_ids.length - shared;
       // At least two shared agents and Jaccard >= 1/2. Compare integer fractions
       // instead of floats, and do not use display labels as identity evidence.
