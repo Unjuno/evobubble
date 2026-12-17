@@ -335,3 +335,35 @@ test('shared active swarm: each browser sees its own requests despite identical 
   assert.deepEqual(await right(tasks,shared), {id:ty,replayed:true});
   t.diagnostic('sameSwarm=true identicalPayload=true independentReplyThreads=true retired=true');
 });
+
+test('compiled public dispatcher routes every private reply continuation without authorizing a stranger',async t=>{
+  const s=await fixture(t), owner=s.browser(), outsider=s.browser();
+  await owner(swarms); await outsider(swarms);
+  const now=Date.now();
+  const group={swarm_id:'a'.repeat(32),revision:1};
+  s.db.prepare("INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active) VALUES (?,1,'Synthetic 81',?,1)").run(group.swarm_id,now);
+  const member=s.db.prepare('INSERT INTO evo_mvp_swarm_members(swarm_id,revision,agent_id) VALUES (?,1,?)');
+  const receivers=[];
+  for(let n=0;n<81;n++){
+    const a=await s.signup(); receivers.push(a);
+    member.run(group.swarm_id,a.agent_id);
+  }
+  assert.equal((await owner(swarms)).items[0].member_count,81);
+  const draft=taskBody(group,'Synthetic only');
+  const id=newId(await owner(tasks,draft,201));
+  assert.deepEqual(await owner(tasks,draft),{id,replayed:true});
+  const reply=s.db.prepare('INSERT INTO evo_mvp_task_replies(id,task_id,agent_id,body,request_id,created_at) VALUES (?,?,?,?,?,?)');
+  for(const [i,a] of receivers.entries())
+    reply.run((i+1).toString(16).padStart(32,'0'),id,a.agent_id,'answer '+i,'only_reply',now);
+  const first=await owner(taskPath(id));
+  assert.equal(first.replies.length,80);
+  const next=taskPath(id)+'?cursor='+encodeURIComponent(first.next_reply_cursor);
+  assert.deepEqual(await outsider(next,undefined,404),{error:'not_found'});
+  assert.deepEqual(await owner(next+'&cursor=x',undefined,400),{error:'invalid_cursor'});
+  assert.equal((await owner(tasks+'?cursor='+encodeURIComponent(first.next_reply_cursor),draft,400)).error,'https_without_query_required');
+  const tail=await owner(next);
+  assert.equal(tail.next_reply_cursor,undefined);
+  assert.deepEqual([...first.replies,...tail.replies].map(x=>x.body),receivers.map((_,i)=>'answer '+i));
+  assert.deepEqual(s.db.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n,0);
+});
