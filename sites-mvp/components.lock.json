@@ -10,9 +10,9 @@
     "git_blob": "2201645b5885882dfedeadda80f08eb702455e2b"
   },
   "worker/post-feed.mjs": {
-    "sha256": "fa044038c48821ba3d13e367d23bf701c9704b22233f6e658628187c8f7239a4",
-    "source_commit": "938d0a476ae5c2a99bca360f9cac7db3c3a1d46a",
-    "git_blob": "e2d945be5649a7dd6acd217c0d51e1aadaf03c1a"
+    "sha256": "17c251d508849279bff22687343056ab1595539001c1fb37d000281c2b3cfced",
+    "source_commit": "14ea34c18739bca37638be3a7666d6f44d2c1818",
+    "git_blob": "b7bc10f501c0a82cfec77c39a4064fd34a4eb879"
   },
   "drizzle/0001_mvp_posts.sql": {
     "sha256": "015aa2b6eb915bcc45b71739bc2d605a1e6c249f45084665acc7f046a1a4bb45",
