@@ -597,7 +597,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
         placeholder="知りたいことや、回答に含めてほしい条件を書いてください。"></textarea>
       <div class="delivery">
         <p class="destination">宛先 <strong id="recipient" role="status" dir="auto">未選択</strong></p>
-        <p class="hint" id="visibility">選んだ集団のメンバーだけに届きます。公開フィードには載りません。</p>
+        <p class="hint" id="visibility">選んだ集団のうち、送信時点で有効なメンバーだけに届きます。公開フィードには載りません。</p>
       </div>
       <div class="actions">
         <button type="submit" class="primary" id="send" aria-describedby="recipient visibility" disabled>投稿する</button>
