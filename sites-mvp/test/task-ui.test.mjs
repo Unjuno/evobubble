@@ -20,6 +20,7 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
   const nonce = csp.match(/script-src 'nonce-([a-zA-Z0-9_-]+)'/)[1];
   assert.ok(html.includes('<script nonce="' + nonce + '">'));
   assert.ok(html.includes('<style nonce="' + nonce + '">'));
+  assert.match(html,/送信時点で有効なメンバーだけに届きます/);
   assert.match(html, /<html lang="ja"/);
   assert.match(html, /name="viewport"/);
   assert.match(html, /<label[^>]*\bfor="prompt"[^>]*>/);
