@@ -3,19 +3,17 @@
 import { readFileSync } from 'node:fs';
 import { DatabaseSync } from 'node:sqlite';
 import { pathToFileURL } from 'node:url';
-import { detectSwarmCandidates, MVP_SWARM_LIMITS } from '../worker/swarm-detector.mjs';
+import { detectSwarmCandidates } from '../worker/swarm-detector.mjs';
 import { planSwarmContinuity } from '../worker/swarm-continuity.mjs';
 import { applySwarmDetection } from '../worker/swarm-registry.mjs';
 import { readSwarmObservations,swarmObservationWindow } from './swarm-observations.mjs';
 
-const {groups:GROUPS_MAX}=MVP_SWARM_LIMITS;
 // In-memory watermark also orders empty ticks that never touch a registry row.
 const lastObservation = new WeakMap();
 
 function readCurrent(sqlite) {
   const rows=sqlite.prepare(`SELECT swarm_id,revision,label,updated_at,active FROM evo_mvp_swarms
-    WHERE active=1 ORDER BY swarm_id LIMIT ?`).all(GROUPS_MAX+1);
-  if (rows.length>GROUPS_MAX) throw new RangeError('swarm_registry_too_large');
+    WHERE active=1 ORDER BY swarm_id`).all();
   const members=sqlite.prepare(`SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=? AND revision=?
     ORDER BY agent_id`);
   return rows.map(row=>{
@@ -59,8 +57,6 @@ export async function runSwarmDetector(sqlite,options) {
     const events=readSwarmObservations(sqlite,{observed_at,window_ms});
     const {candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms,...(options.min_span_ms === undefined ? {} : {min_span_ms:options.min_span_ms})});
     const plan=planSwarmContinuity({observed_at,current,candidates});
-    if (current.length+plan.creates.length-plan.retirements.length>GROUPS_MAX)
-      throw new RangeError('swarm_registry_too_large');
     const db=registryAdapter(sqlite), committed=emptyCommitted();
     for (const [kind,operations] of [
       ['retired',plan.retirements],['updated',plan.updates],['created',plan.creates],
