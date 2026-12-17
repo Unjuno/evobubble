@@ -4,7 +4,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
 export const MVP_SWARM_LIMITS = Object.freeze({events:MVP_CAPACITY.swarmEvents,
-  members:MVP_CAPACITY.swarmMembers,groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs,
+  groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs,
   windowMs:MVP_CAPACITY.swarmWindowMs,minSpanMs:MVP_CAPACITY.swarmMinDirectionSpanMs,
   attemptMs:MVP_CAPACITY.swarmAttemptIntervalMs});
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;
@@ -115,7 +115,7 @@ export function detectSwarmCandidates(interactions, options) {
     add(a,b); add(b,a); qualified++;
   }
 
-  const blocks = graphBlocks(graph), rejected = {bridges:0,low_density:0,roster_capacity:0}, candidates = [];
+  const blocks = graphBlocks(graph), rejected = {bridges:0,low_density:0}, candidates = [];
   let bridgeCandidates=0;
   for (const {ids,edgeCount} of blocks) {
     const n = ids.length;
@@ -123,9 +123,6 @@ export function detectSwarmCandidates(interactions, options) {
     // A qualifying bridge may form a dyad without merging the blocks it connects.
     // At least 40% of possible bilateral pairs. Compare integral counts.
     if (n >= 3 && 5*edgeCount < n*(n-1)) { rejected.low_density++; continue; }
-    // A sparse block was already rejected by the density rule. Skipping an
-    // oversized qualified block does not prove that its members are inactive.
-    if (n > MVP_SWARM_LIMITS.members) { rejected.roster_capacity++; continue; }
     candidates.push({label:labelFor(ids),agent_ids:ids});
   }
   candidates.sort((a,b) => lex(a.agent_ids.join('\0'),b.agent_ids.join('\0')));

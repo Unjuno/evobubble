@@ -108,7 +108,6 @@ test('malformed observations throw instead of retiring current groups', () => {
     () => run([row(1,[a,b])],[candidate([a])]),
     () => run([row(1,[a,b])],[candidate([a,b]),candidate([b,a],'duplicate')]),
     () => run([row(1,[a,b])],[candidate([a,b],'\u0000')]),
-    () => run([row(1,[a,b])],[candidate(ids.slice(0,81))]),
     () => run([row(1,[a,b]),row(1,[c,d])],[]),
     () => run([row(1,[a,b],{revision:0})],[]),
     () => run([row(1,[a,b],{swarm_id:null})],[]),
@@ -154,4 +153,15 @@ test('real registry preserves historical recipients when continuity retires a me
   assert.deepEqual([updated.revision,retired.revision],[2,2]);
   assert.deepEqual(historical(),before);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('an 81-member roster change continues the same group with full inputs',()=>{
+  const initial=ids.slice(0,81), next=ids.slice(1);
+  const plan=run([row(1,initial,{revision:7})],[candidate([...next].reverse())]);
+  assert.deepEqual(plan.creates,[]);
+  assert.deepEqual(plan.retirements,[]);
+  assert.equal(plan.updates[0].swarm_id,key(1));
+  assert.equal(plan.updates[0].revision,7);
+  assert.deepEqual(plan.updates[0].agent_ids,next);
 });

@@ -59,7 +59,6 @@ export async function runSwarmDetector(sqlite,options) {
     const current=readCurrent(sqlite);
     const events=readSwarmObservations(sqlite,{observed_at,window_ms});
     const {candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms,...(options.min_span_ms === undefined ? {} : {min_span_ms:options.min_span_ms})});
-    if (metrics.rejected_blocks.roster_capacity) throw new RangeError('swarm_snapshot_incomplete');
     const plan=planSwarmContinuity({observed_at,current,candidates});
     if (current.length+plan.creates.length-plan.retirements.length>GROUPS_MAX)
       throw new RangeError('swarm_registry_too_large');
