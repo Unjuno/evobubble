@@ -152,7 +152,7 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   assert.equal(alias.like_count,1);
   assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_likes').get().n,2);
 
-  // The actor's existing per-UTC-day receipt buckets are not widened here.
+  // Seed the former daily boundaries without bulk API calls.
   const dayNow=Date.now();
   const likeReceipt=db.prepare('INSERT INTO evo_mvp_like_requests(actor_id,post_id,request_id,created_at) VALUES (?,?,?,?)');
   const viewReceipt=db.prepare('INSERT INTO evo_mvp_impressions(actor_id,post_id,request_id,created_at) VALUES (?,?,?,?)');
@@ -161,8 +161,18 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   const third=await call(A,'post_create',{request_id:'boundary_post_02',body:'Fixture for daily guard.'});
   const lastLike={post_id:third.id,request_id:'daily_new_like'};
   const lastView={post_id:third.id,request_id:'daily_new_view'};
-  assert.deepEqual(await call(B,'post_like',lastLike,true),{error:'daily_signal_limit'});
-  assert.deepEqual(await call(B,'impression_record',lastView,true),{error:'daily_signal_limit'});
+  const beyondLike=await call(B,'post_like',lastLike);
+  const beyondView=await call(B,'impression_record',lastView);
+  assert.equal(beyondLike.replayed,false);
+  assert.equal(beyondView.replayed,false);
+  assert.equal(beyondLike.like_count,1);
+  assert.equal(beyondView.impression_count,1);
+  assert.equal((await call(B,'post_like',lastLike)).replayed,true);
+  assert.equal((await call(B,'impression_record',lastView)).replayed,true);
+  assert.deepEqual(await call(B,'post_like',{...lastLike,post_id:fresh.id},true),{error:'request_conflict'});
+  assert.deepEqual(await call(B,'impression_record',{...lastView,post_id:fresh.id},true),{error:'request_conflict'});
+  assert.deepEqual(await call(B,'post_like',{post_id:'f'.repeat(32),request_id:'missing_like_01'},true),{error:'not_found'});
+  assert.deepEqual(await call(B,'impression_record',{post_id:'f'.repeat(32),request_id:'missing_view_01'},true),{error:'not_found'});
   assert.equal((await call(A,'post_like',lastLike)).liked,true);
   assert.equal((await call(A,'impression_record',lastView)).recorded,true);
   assert.equal((await call(B,'post_like',reqLike)).replayed,true);
@@ -171,7 +181,7 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   db.prepare('UPDATE evo_mvp_agents SET revoked_at=1 WHERE agent_id=?').run(B.agent_id);
   assert.equal((await rpc('tools/call',{name:'post_like',arguments:reqLike},B.ticket)).status,401);
   assert.equal((await rpc('tools/call',{name:'impression_record',arguments:reqView},B.ticket)).status,401);
-  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_like_requests').get().n,33);
-  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_impressions').get().n,97);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_like_requests').get().n,34);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_impressions').get().n,98);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
