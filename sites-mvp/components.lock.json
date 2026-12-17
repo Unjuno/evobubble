@@ -105,6 +105,6 @@
     "sha256": "c97ad2bf1d8e9e5c1486ce3544bbf29ea1b68e405b698c129ff6d1e4000da624"
   },
   "worker/swarm-scan.mjs": {
-    "sha256": "02f29c4db63cbb777d1d6ac75b62b67c1d1448fea9443f6ca8092557633ac474"
+    "sha256": "663abadd8df1b3c835cd6ff95202b397fb723b92472de211d794448a39a56c01"
   }
 }
