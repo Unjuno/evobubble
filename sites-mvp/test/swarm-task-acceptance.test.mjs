@@ -356,6 +356,7 @@ test('opt-in correction upgrades an old database without changing the original r
   assert.deepEqual((await owner(taskPath(task))).replies,[first],'old schema keeps the authorized detail');
   assert.deepEqual(await other(taskPath(task),undefined,404),{error:'not_found'});
   s.addCorrectionSchema();
+  s.addCorrectionSchema(); // Repeating the as-yet unpublished additive migration is harmless.
   const write=(body,expected_revision,request_id)=>({task_id:task,body,expected_revision,request_id});
   const p=write('First corrected answer',0,'private_correct_01'), q=write('Second corrected answer',1,'private_correct_02');
   const author=await s.connect(A), recipientWithNoAnswer=await s.connect(B), outsider=await s.connect(C);
@@ -376,5 +377,9 @@ test('opt-in correction upgrades an old database without changing the original r
   s.setCorrections(false);
   await s.connect(A);
   assert.deepEqual((await owner(taskPath(task))).replies,[first]);
+  s.addCorrectionSchema();
+  assert.equal(s.db.prepare('SELECT count(*) AS n FROM evo_mvp_task_reply_corrections').get().n,2);
+  s.setCorrections(true);
+  assert.deepEqual((await owner(taskPath(task))).replies,[latest]);
   assert.deepEqual(s.db.prepare('PRAGMA foreign_key_check').all(),[]);
 });

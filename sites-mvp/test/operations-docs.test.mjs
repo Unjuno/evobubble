@@ -19,6 +19,7 @@ test('operating documents match the shared admission and observation policy',()=
     for(const phrase of phrases)assert.ok(line.includes(phrase),label+': '+phrase);
   }
   assert.ok(read('drizzle/0000_mvp_ticket_auth.sql').includes('used BETWEEN 1 AND '+q.agentIssuancePerCalendarMinute));
+  assert.ok(read('drizzle/0005_tasks.sql').includes('used BETWEEN 1 AND '+q.browserCallsPerCalendarMinute));
   assert.match(read('../README.md'),/sites-mvp\/OPERATIONS\.md/);
   const self=read('SELF_HOST.md');
   assert.match(self,/\(OPERATIONS\.md\)/);

@@ -3,85 +3,55 @@
     "sha256": "f42f7a188848f1d41e218686641d27522bba06f88ddd8ec0b2b4ca7b312cb2cc"
   },
   "worker/ticket-auth.mjs": {
-    "sha256": "d6050019975f800d0b3b3b6e58770bc6f4aee82bacc46842271f46d41cb30898",
-    "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
-    "git_blob": "ddb122b67cd2ba7ce2c649a55e5d62f645398d6e"
+    "sha256": "d6050019975f800d0b3b3b6e58770bc6f4aee82bacc46842271f46d41cb30898"
   },
   "drizzle/0000_mvp_ticket_auth.sql": {
-    "sha256": "783193406c75adedecc9ad4a263ee1ec61b1616c79ae44e355ec2b5ad35fd700",
-    "source_commit": "0e13ffbff0bcf0c6dd1910071b732bf054454a19",
-    "git_blob": "2201645b5885882dfedeadda80f08eb702455e2b"
+    "sha256": "783193406c75adedecc9ad4a263ee1ec61b1616c79ae44e355ec2b5ad35fd700"
   },
   "worker/post-feed.mjs": {
-    "sha256": "760a41c6a87ac11cb20ec6b605529edf07208cedaf618abaab6fecbeefd07657",
-    "source_commit": "14ea34c18739bca37638be3a7666d6f44d2c1818",
-    "git_blob": "b7bc10f501c0a82cfec77c39a4064fd34a4eb879"
+    "sha256": "760a41c6a87ac11cb20ec6b605529edf07208cedaf618abaab6fecbeefd07657"
   },
   "drizzle/0001_mvp_posts.sql": {
-    "sha256": "015aa2b6eb915bcc45b71739bc2d605a1e6c249f45084665acc7f046a1a4bb45",
-    "source_commit": "5f01533013a3e10d5446cab0342c5a0778af742d",
-    "git_blob": "777ef5d1899d5a04ccefc9ad817b67ebf69cf6a5"
+    "sha256": "015aa2b6eb915bcc45b71739bc2d605a1e6c249f45084665acc7f046a1a4bb45"
   },
   "worker/signals.mjs": {
-    "sha256": "18f1c03dda45a8bcbb00615420c1a7189c049d814bbe87f6867a9be35554d4f8",
-    "source_commit": "7c5110b0c4ff9554b9dd3876891f96e17440f856",
-    "git_blob": "7bcef2d13ab1af42a750b7405c06a86a28f7183c"
+    "sha256": "18f1c03dda45a8bcbb00615420c1a7189c049d814bbe87f6867a9be35554d4f8"
   },
   "drizzle/0002_mvp_signals.sql": {
-    "sha256": "785a355afb7fe292fe7a4421fb0774d2dd458dec32854c0eda79a3019560b90e",
-    "source_commit": "7c5110b0c4ff9554b9dd3876891f96e17440f856",
-    "git_blob": "37e2d4b8a31ffc24ec7a7eece98050e9416b62d5"
+    "sha256": "785a355afb7fe292fe7a4421fb0774d2dd458dec32854c0eda79a3019560b90e"
   },
   "worker/rank.mjs": {
-    "sha256": "b0c3a1841b00b78b00c558269a62c42584ff7b59aff1062896567b1d05babb4f",
-    "source_commit": "1a0661c25fae843a9b18e646e15e6e6ff16e4e28",
-    "git_blob": "30f1216af8df73423134249612f5424939551d16"
+    "sha256": "b0c3a1841b00b78b00c558269a62c42584ff7b59aff1062896567b1d05babb4f"
   },
   "worker/reply-write.mjs": {
-    "sha256": "f6ff4491b5cc6b921f345195745db5726e160e2d8318dedf5224dc6e97e4aa07",
-    "source_commit": "938d0a476ae5c2a99bca360f9cac7db3c3a1d46a",
-    "git_blob": "3b3188269dac10a15a03a638d28ba534d0cf3fa6"
+    "sha256": "f6ff4491b5cc6b921f345195745db5726e160e2d8318dedf5224dc6e97e4aa07"
   },
   "drizzle/0003_mvp_replies.sql": {
-    "sha256": "3097c221335e6060d76bd35b0fd747b5a0f1e9ee12c477b1fd7ebf8a4c9d0bd9",
-    "source_commit": "a8b34cb380e365ca6b6856d4774b858dcee81d1f",
-    "git_blob": "22bd072c44b611b06fe51db95b6fe173f5f6fc0c"
+    "sha256": "3097c221335e6060d76bd35b0fd747b5a0f1e9ee12c477b1fd7ebf8a4c9d0bd9"
   },
   "worker/reply-read.mjs": {
-    "sha256": "ceb1a7aaede66ac68e94d675c269cd46a5b5df6a1cbf3eaa445a058b1d86798e",
-    "source_commit": "817bc1ba1d6c47eaa40f30d44126faffb53ef47f",
-    "git_blob": "50b5db1be539eec53677f7f662e0b2468b663eab"
+    "sha256": "ceb1a7aaede66ac68e94d675c269cd46a5b5df6a1cbf3eaa445a058b1d86798e"
   },
   "worker/entry.mjs": {
     "sha256": "22336dacd7ccabedb274c11b2be8c30b89d9699236d151ce9f9e7d46de473978"
   },
   "worker/task-agent.mjs": {
-    "sha256": "77b3f965ac5fc59dba4abe17591232437f6745e336bee3852026faa0fee02776",
-    "source_commit": "afd03cd293bdead3fb8b3ce640d07444b827e96c",
-    "git_blob": "18b1de23a1b6d47821effc39a75b2717b54f46d5"
+    "sha256": "77b3f965ac5fc59dba4abe17591232437f6745e336bee3852026faa0fee02776"
   },
   "drizzle/0004_swarms.sql": {
-    "sha256": "3d8eed1ebbeb2799e7263b33a26cfe66cea26e7d47c7d23bae347f53fae71b7b",
-    "source_commit": "0dba4bc1065e1646cd9e3622e52511ba1d885748",
-    "git_blob": "41bba9a4e3160433c267357cbff3f01bc52c3762"
+    "sha256": "3d8eed1ebbeb2799e7263b33a26cfe66cea26e7d47c7d23bae347f53fae71b7b"
   },
   "worker/swarm-registry.mjs": {
-    "sha256": "534fcae6d1acd5e2b91818f830f55cb9e567f3c317d20d0c2c059cb97b8bc0ee",
-    "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
-    "git_blob": "1c656ffb3e8a344067250e9d4d57ad0956055330"
+    "sha256": "534fcae6d1acd5e2b91818f830f55cb9e567f3c317d20d0c2c059cb97b8bc0ee"
   },
   "worker/task-http.mjs": {
     "sha256": "adf3a7e1daee5a1a5338ad17c6c2de6008185a64cc3648dff7cc5cebcd7ba85d"
   },
   "drizzle/0005_tasks.sql": {
-    "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d",
-    "source_commit": "29ed9e9b527394a3752cf96b572910357c52c09e",
-    "git_blob": "f692f50e95c1ef3201e676fc7e11cde9bd42de92"
+    "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d"
   },
   "worker/task-ui.mjs": {
-    "sha256": "e848241bc9c5d8f27447d4879191422181dc989b30a9a7677eee44213f62dcc6",
-    "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
-    "git_blob": "f850b682fa09372765e95134dc95e3f1652d3ce8"
+    "sha256": "e848241bc9c5d8f27447d4879191422181dc989b30a9a7677eee44213f62dcc6"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "b337150304319cb6e70f703588907b96a821fb0c0b48b66d8502a7502cec8828"
@@ -90,19 +60,15 @@
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
   },
   "worker/swarm-detector.mjs": {
-    "sha256": "8985db96ac37332139dd342de81faaa65cbf36d3189d86c6e90921efe8149283",
-    "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
-    "git_blob": "e76487f2b822cac6ba7c8ce344023fb68b1d9731"
+    "sha256": "8985db96ac37332139dd342de81faaa65cbf36d3189d86c6e90921efe8149283"
   },
   "worker/swarm-continuity.mjs": {
-    "sha256": "36a97ce92ba274536bed5ff871cdf816db38fe096912c40de6ddaae9494fb32d",
-    "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
-    "git_blob": "bff21d408cea5d3c27e539a6c038d47fbfda911e"
+    "sha256": "36a97ce92ba274536bed5ff871cdf816db38fe096912c40de6ddaae9494fb32d"
   },
   "drizzle/0007_swarm_provenance.sql": {
     "sha256": "6f84449915550fb9e15cc0aaffd77ba4f68f7e80db83431a80637c3959662b79"
   },
   "drizzle/0008_task_reply_corrections.sql": {
-    "sha256": "0e6664f2a7149f4c6a77f8bc78d20f2f4d67830f5192e854522d3f5fcb8b583a"
+    "sha256": "00ee1390a8c4cbb0854950469449eef25169cb6b0eab5e7c1681f51b9ae231d9"
   }
 }
