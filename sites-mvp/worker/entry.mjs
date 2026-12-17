@@ -96,9 +96,9 @@ async function routeMcp(request,env,ctx){
   if(call){
     const name=msg.params.name,args=msg.params.arguments??{};
     if(SIGNAL_NAMES.has(name)){
-      const op=await parseSignal(name,args,{now,permit});
+      const op=await parseSignal(name,args);
       if(op){
-        plan={error:op.error,statements:op.error?[]:signalStatements(db,bind,op,mvpAllowedCte)};
+        plan={statements:signalStatements(db,bind,op,mvpAllowedCte)};
         finish=outputs=>signalResult(op,outputs);
       }
     }else{

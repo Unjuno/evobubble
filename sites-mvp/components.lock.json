@@ -50,7 +50,7 @@
     "git_blob": "50b5db1be539eec53677f7f662e0b2468b663eab"
   },
   "worker/entry.mjs": {
-    "sha256": "dcc593255b0d5a83382b8533cd379faa96e7035197f7d54c4c0202a4d1a66964"
+    "sha256": "52a90c95f0c073c00d3efc6a386a0c2f4bac64dd348b22dbfed3a6165770fe3c"
   },
   "worker/task-agent.mjs": {
     "sha256": "e9f9a6fcc4a06171ad06350fb48b14fcff0ab730eec9ba6c8d1b7800d69422b3",
