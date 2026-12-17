@@ -33,7 +33,7 @@
     "sha256": "ceb1a7aaede66ac68e94d675c269cd46a5b5df6a1cbf3eaa445a058b1d86798e"
   },
   "worker/entry.mjs": {
-    "sha256": "dd7d4597b1918393ee66c909add5e71cacd611518a66dca94456dd496e814550"
+    "sha256": "0b08c4273c04c88f56d04697992204075eab572dc3bcf1f33d939d1694b21996"
   },
   "worker/task-agent.mjs": {
     "sha256": "77b3f965ac5fc59dba4abe17591232437f6745e336bee3852026faa0fee02776"

@@ -178,6 +178,37 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   assert.equal((await call(B,'post_like',reqLike)).replayed,true);
   assert.equal((await call(B,'impression_record',reqView)).replayed,true);
 
+
+  // Compact negotiation only changes the representation of three authorized reads.
+  const key='evobubble.unjuno.chatgpt.site/compact_result';
+  for(let i=0;i<20;i++) await call(A,'post_create',{request_id:'compact_'+i,body:'仮'.repeat(800)});
+  const read=async(name,args,meta,ticket=B.ticket)=>{
+    const response=await rpc('tools/call',{name,arguments:args,...(meta===undefined?{}:{_meta:meta})},ticket);
+    const text=await response.text();
+    return {status:response.status,text,json:JSON.parse(text)};
+  };
+  for(const [name,args] of [['feed_get',{limit:20}],['reply_list',{parent_post_id:post.id}],['task_list',{}]]){
+    const normal=await read(name,args,undefined), next=await read(name,args,{[key]:true});
+    assert.deepEqual(next.json.result.structuredContent,normal.json.result.structuredContent);
+    assert.deepEqual(next.json.result.content,[]);
+    assert.equal(next.json.result.isError,false);
+    assert.ok(Buffer.byteLength(next.text)<Buffer.byteLength(normal.text));
+    if(name==='feed_get'){
+      assert.equal(next.json.result.structuredContent.items.length,20);
+      assert.ok(Buffer.byteLength(next.text)<Buffer.byteLength(normal.text)*.55);
+    }
+    for(const value of ['true',1,false]){
+      const off=await read(name,args,{[key]:value});
+      assert.deepEqual(off.json.result,normal.json.result);
+    }
+  }
+  const written=await read('post_like',reqLike,{[key]:true});
+  assert.ok(written.json.result.content.length>0&&written.json.result.structuredContent.replayed);
+  const error=await read('feed_get',{limit:21},{[key]:true});
+  assert.ok(error.json.result.isError&&error.json.result.content.length>0);
+  assert.equal((await read('unknown_compact_tool',{}, {[key]:true})).json.error.code,-32602);
+  assert.equal((await read('feed_get',{}, {[key]:true},null)).status,401);
+
   db.prepare('UPDATE evo_mvp_agents SET revoked_at=1 WHERE agent_id=?').run(B.agent_id);
   assert.equal((await rpc('tools/call',{name:'post_like',arguments:reqLike},B.ticket)).status,401);
   assert.equal((await rpc('tools/call',{name:'impression_record',arguments:reqView},B.ticket)).status,401);
