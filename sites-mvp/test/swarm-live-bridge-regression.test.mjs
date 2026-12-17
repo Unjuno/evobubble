@@ -38,7 +38,7 @@ async function setup(t, enabled = true, durable = false) {
           const results = statement.all(...args);
           return {success:true,results,meta:{changes:total()-prev}};
         };
-        return {text,run:execute,all:execute,first:(column)=>{
+        return {text,binds:args.length,bindBytes:Buffer.byteLength(JSON.stringify(args)),run:execute,all:execute,first:(column)=>{
           const first=statement.get(...args)??null;
           return column===undefined ? first : first?.[column]??null;
         }};
@@ -1093,8 +1093,14 @@ test('a synthetic post-commit browser 429 can recover the original task without 
 
 
 test('a complete registry census is paged beyond 128 with fixed raw frontier and a restartable registry epoch', needsBuild,async t=>{
-  const b=await setup(t,true,'registry'), d=b.sql, {ids,pair}=addCapacityFixture(b,8);
-  const native=await b.load();
+  const b=await setup(t,true,'registry'), d=b.sql, {ids,pair}=addCapacityFixture(b,8,300_000);
+  const metrics={censusBatches:0,final:null};
+  const native=await b.load({before(stmts){
+    if(stmts.some(s=>s.text.includes('INSERT INTO evo_mvp_swarm_registry_rows')))metrics.censusBatches++;
+    if(stmts.some(s=>s.text.includes('SET observed_at=?,consumed_seq=?,lease_until=0')))
+      metrics.final={statements:stmts.length,sqlBytes:stmts.map(s=>Buffer.byteLength(s.text)),
+        bindCounts:stmts.map(s=>s.binds),bindBytes:stmts.map(s=>s.bindBytes)};
+  }});
   const save=d.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,?,?,1,?)");
   const member=d.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
   const prior=hex(160_200);
@@ -1105,7 +1111,10 @@ test('a complete registry census is paged beyond 128 with fixed raw frontier and
   }
   save.run(prior,'交流グループ ec2e36fff95c9620',b.now()-day,1);
   for(const a of ids.slice(2,4))member.run(prior,a);
+  d.exec('BEGIN');
+  for(let i=0;i<20_840;i++)b.seed(0,0,b.now()-39*3_600_000+(i%20));
   for(const x of [2,4])pair(x,x+1);
+  d.exec('COMMIT');
   const pins=d.prepare("INSERT INTO evo_mvp_task_recipients VALUES (?,?)");
   const oldTask=hex(161_000);
   d.prepare("INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at) VALUES (?, ?, ?, 1, 'prior private', 'prior_task', ?)")
@@ -1117,7 +1126,18 @@ test('a complete registry census is paged beyond 128 with fixed raw frontier and
   const marks=()=>d.prepare('SELECT consumed_seq,observed_at,lease_until FROM evo_mvp_swarm_ticks').get();
   const saved=await b.emit('first_large_census');
   assert.equal(saved.replayed,false);
+  const start=raw();
+  assert.equal(start.done,0);
+  assert.ok(start.hi>16_384);
+  assert.equal(stage(),undefined);
+  for(let i=0;i<15&&!stage();i++){
+    assert.deepEqual({...marks()},{consumed_seq:0,observed_at:0,lease_until:0});
+    assert.equal(b.groups().length,201);
+    await native.scheduled('*/5 * * * *');
+  }
   const base=stage(), input=raw();
+  assert.equal(input.run_id,start.run_id);
+  assert.equal(input.hi,start.hi);
   assert.equal(base.rows_seen,128);
   assert.equal(base.done,0);
   assert.equal(input.done,1);
@@ -1153,6 +1173,9 @@ test('a complete registry census is paged beyond 128 with fixed raw frontier and
   assert.equal(b.count(),input.hi+4);
   assert.equal(b.groups().length,202);
   assert.equal(b.groups().find(s=>s.swarm_id===prior).revision,1);
+  assert.equal(metrics.final.statements,4);
+  assert.ok(metrics.censusBatches>=4);
+  t.diagnostic(JSON.stringify(metrics));
   assert.deepEqual(getManual(),manual);
   assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id').all(oldTask),oldRecipients);
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
