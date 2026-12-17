@@ -12,10 +12,10 @@ const needsBuild = workerPath ? {} : {skip:'set MVP_TEST_WORKER to the assembled
 const registryWrite = stmt => /(?:INSERT\s+(?:OR\s+[A-Z]+\s+)?INTO|UPDATE)\s+evo_mvp_swarms\b/i.test(stmt.text);
 let isolate = 0;
 
-async function setup(t, enabled = true) {
+async function setup(t, enabled = true, durable = false) {
   const sql = new DatabaseSync(':memory:', {enableForeignKeyConstraints:true});
   t.after(()=>sql.close());
-  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')).sort()) {
+  for (const name of readdirSync(root).filter(p=>p.endsWith('.sql')&&(durable||!p.includes('_swarm_scan'))).sort()) {
     sql.exec(readFileSync(new URL(name,root),'utf8'));
   }
   let now = Date.now() - 6*60*60*1000;
@@ -843,5 +843,61 @@ test('129+ unrelated groups do not stop eligible independent groups; races are c
     {consumed_seq:0,lease_until:0});
   assert.deepEqual(logs.mock.calls.map(x=>JSON.parse(x.arguments[0])),
     [{event:'swarm_observation_partial',reason:'incomplete_snapshot',dimension:'groups'}]);
+  assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('a durable observation resumes beyond 16,384 replies without consuming a partial or later sequence',needsBuild,async t=>{
+  const b=await setup(t,true,true), native=await b.load(), {ids}=addCapacityFixture(b,2);
+  const manual=hex(92_000);
+  b.sql.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,'Owned manual fixture',?,1,0)").run(manual,b.now()-8*day);
+  const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  for(const id of ids)member.run(manual,id);
+  b.sql.exec('BEGIN');
+  for(let i=0;i<20_840;i++) b.seed(0,0,b.now()-39*3_600_000+(i%20));
+  b.partialPair();
+  b.sql.exec('COMMIT');
+  assert.equal((await b.emit('durable_fourth_reply')).replayed,false);
+  const marks=()=>b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  const run=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarm_scan').get();
+  const spans=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarm_scan_pair ORDER BY src,dst').all();
+  const before=run(), states=spans(), oldGroups=b.groups();
+  assert.equal(before.done,0);
+  assert.equal(oldGroups.length,1);
+  assert.deepEqual({...marks()},{consumed_seq:0,lease_until:0});
+  b.seed(0,0,b.now()-39*3_600_000+20); // physically in the fixed window, after the frozen sequence
+  assert.equal(b.count(),before.hi+1);
+  let failed=false;
+  const fault=await b.load({afterStatement(stmt){
+    if(!failed&&stmt.text.includes('ON CONFLICT(run_id,src,dst)')){
+      failed=true;
+      throw new Error('synthetic interruption after updating the cursor and spans');
+    }
+  }});
+  await assert.rejects(fault.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(failed,true);
+  assert.deepEqual(run(),before);
+  assert.deepEqual(spans(),states);
+  assert.deepEqual(b.groups(),oldGroups);
+  assert.deepEqual({...marks()},{consumed_seq:0,lease_until:0});
+  for(let i=0;i<20 && marks().consumed_seq===0;i++)await native.scheduled('*/5 * * * *');
+  assert.equal(marks().consumed_seq,before.hi);
+  assert.equal(b.count(),before.hi+1);
+  assert.equal(b.groups().length,2);
+  assert.deepEqual(b.groups().find(g=>g.swarm_id===manual),oldGroups[0]);
+  const merged=await b.directory();
+  assert.equal(merged.length,2);
+  assert.equal(run().done,1);
+  assert.equal(spans().length,2,'only the two valid directions, no self interactions');
+  const attempted=()=>b.sql.prepare('SELECT attempted_at FROM evo_mvp_swarm_ticks').get().attempted_at;
+  assert.equal(attempted(),before.cut_ms-1,'resuming never changes the new-run start clock');
+  await native.scheduled('*/5 * * * *');
+  assert.equal(run(),undefined,'cleanup may run, but cannot start a scan during cooldown');
+  assert.equal(marks().consumed_seq,before.hi);
+  assert.equal(attempted(),before.cut_ms-1);
+  b.advance(300_000);
+  await native.scheduled('*/5 * * * *');
+  assert.equal(run()?.hi,before.hi+1);
+  assert.equal(attempted(),before.cut_ms-1+300_000);
   assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });

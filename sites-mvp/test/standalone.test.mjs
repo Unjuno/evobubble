@@ -10,6 +10,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const migrations=[
   '0000_mvp_ticket_auth.sql','0001_mvp_posts.sql','0002_mvp_signals.sql',
   '0003_mvp_replies.sql','0004_swarms.sql','0005_tasks.sql','0006_swarm_ticks.sql','0007_swarm_provenance.sql','0008_task_reply_corrections.sql',
+  '0009_task_reply_page_index.sql','0010_swarm_scan.sql',
 ];
 
 test('fresh installation has a reproducible, identity-free bundle and a working synthetic task loop', t => {

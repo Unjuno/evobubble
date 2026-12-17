@@ -13,7 +13,7 @@ const worker = (await import(compiled
   : '../worker/entry.mjs')).default;
 const folder = process.env.MVP_TEST_MIGRATIONS
   ? resolve(process.env.MVP_TEST_MIGRATIONS) : new URL('../drizzle/', import.meta.url);
-const migrations = readdirSync(folder).filter(f => f.endsWith('.sql')).sort()
+const migrations = readdirSync(folder).filter(f => f.endsWith('.sql')&&!f.endsWith('_swarm_scan.sql')).sort()
   .map(f => readFileSync(typeof folder === 'string' ? join(folder, f) : new URL(f, folder), 'utf8'));
 
 const cases = [
