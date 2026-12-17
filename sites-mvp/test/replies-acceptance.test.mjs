@@ -117,7 +117,8 @@ test('flat, authenticated replies persist without changing feed rank or reaction
     'spectroscopy grating calibration', 'watershed hydrology runoff',
     'spectroscopy grating resolution', 'watershed hydrology rainfall',
   ].entries()) {
-    ids.push((await a('post_create',{body,request_id:'reply_post_'+i})).id);
+    const author=i===0?b:a; // Each actor's initial like points to another author's post.
+    ids.push((await author('post_create',{body,request_id:'reply_post_'+i})).id);
   }
   const snapshot = async call => (await call('feed_get')).items.map(
     ({id,like_count,impression_count})=>[id,like_count,impression_count]);
