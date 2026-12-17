@@ -84,6 +84,6 @@
     "sha256": "7dbe1f6d11fb3f0422aaf2ed5664fed8e1f8b0c46ba322c43e351dd015855ed1"
   },
   "worker/swarm-registry-scan.mjs": {
-    "sha256": "99c143e7ad000b7ed903e1c165054731b3cc39950c99db4e208278ba182ad54c"
+    "sha256": "3784cc026780a6ffe16683ff402c63c7ab7dcefc13a98ae9ca2a1720a49ab04c"
   }
 }

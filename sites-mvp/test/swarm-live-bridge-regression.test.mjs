@@ -1157,3 +1157,29 @@ test('a complete registry census is paged beyond 128 with fixed raw frontier and
   assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id').all(oldTask),oldRecipients);
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+
+test('paired registry tables are not enough when the generation triggers are incomplete', needsBuild,async t=>{
+  const b=await setup(t,true,'registry'), d=b.sql, native=await b.load();
+  const trigger='evo_mvp_swarm_registry_member_update';
+  d.exec('DROP TRIGGER '+trigger);
+  b.partialPair();
+  const receipt=await b.emit('missing_registry_epoch_trigger');
+  assert.equal(receipt.replayed,false);
+  const raw=()=>d.prepare('SELECT run_id,hi,done FROM evo_mvp_swarm_scan').get();
+  const input=raw();
+  assert.equal(input.done,1);
+  await assert.rejects(native.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(d.prepare('SELECT count(*) AS n FROM evo_mvp_swarm_registry_scan').get().n,0);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+  assert.deepEqual(b.groups(),[]);
+  const sql=readFileSync(new URL('0011_swarm_registry_scan.sql',root),'utf8')
+    .split('--> statement-breakpoint').find(s=>s.includes('CREATE TRIGGER IF NOT EXISTS '+trigger));
+  d.exec(sql);
+  await native.scheduled('*/5 * * * *');
+  assert.deepEqual(raw(),input);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,input.hi);
+  assert.equal(b.groups().length,1);
+  assert.deepEqual(await b.emit('missing_registry_epoch_trigger'),{...receipt,replayed:true});
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+});

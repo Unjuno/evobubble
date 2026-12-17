@@ -12,10 +12,13 @@ const invalid=()=>new Error('swarm_registry_incomplete');
 
 export async function registryScanAvailable(db,getBatch) {
   if(schemas.has(db))return true;
-  const [rows]=await getBatch(db,[db.prepare(`SELECT name FROM sqlite_schema WHERE type='table' AND name IN
-    ('evo_mvp_swarm_registry_epoch','evo_mvp_swarm_registry_scan','evo_mvp_swarm_registry_rows')`).bind()]);
+  const [rows]=await getBatch(db,[db.prepare(`SELECT name FROM sqlite_schema WHERE
+    (type='table' AND name IN ('evo_mvp_swarm_registry_epoch','evo_mvp_swarm_registry_scan','evo_mvp_swarm_registry_rows'))
+    OR (type='trigger' AND name IN ('evo_mvp_swarm_registry_group_insert','evo_mvp_swarm_registry_group_update',
+      'evo_mvp_swarm_registry_group_delete','evo_mvp_swarm_registry_member_insert',
+      'evo_mvp_swarm_registry_member_update','evo_mvp_swarm_registry_member_delete'))`).bind()]);
   if(!rows.length)return false;
-  if(rows.length!==3)throw invalid();
+  if(rows.length!==9)throw invalid();
   schemas.add(db);
   return true;
 }
