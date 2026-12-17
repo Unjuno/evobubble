@@ -636,3 +636,19 @@ test('confirmed stop remains visible beside a usable group; an unconfirmed state
     assert.equal(get('observation-status').textContent.includes('停止中'),state==='disabled');
   }
 });
+
+test('simultaneous identical hold and resume intents from stale tabs do not toggle one another',async()=>{
+ const disk=durable(),a=await browser([scoped(),new Response(null,{status:429})],disk);
+ await a.select();await a.submit();
+ const b=await browser([scoped()],disk);
+ await b.select();
+ const toggleA=()=>a.get('hold-receipt').onclick(), toggleB=()=>b.get('hold-receipt').onclick();
+ await Promise.all([toggleA(),toggleB()]);
+ assert.equal([...disk.values.values()][0].state,'held');
+ assert.equal(a.get('send').disabled,true);
+ assert.equal(b.get('send').disabled,true);
+ await Promise.all([toggleA(),toggleB()]);
+ assert.equal([...disk.values.values()][0].state,'pending');
+ assert.equal(a.requests.length,2);
+ assert.equal(b.requests.length,1);
+});
