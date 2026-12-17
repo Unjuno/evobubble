@@ -24,7 +24,8 @@ function taskClient() {
   let directoryVersion = 0, nextCursor = null, loadingMore = false;
   const usedCursors = new Set();
   // Bound this page's in-memory ambiguous receipt map, not the posting rate.
-  const pending = new Map();
+  const pending = new Map(), held = new Set();
+  const hold = el('hold-receipt');
   const maxPending = 24;
 
   async function call(suffix, payload) {
@@ -66,7 +67,12 @@ function taskClient() {
     el('new').disabled = busy;
     el('past').disabled = busy;
     const key = chosen && submissionKey(chosen, prompt.value);
-    send.textContent = key && pending.has(key) ? '前の送信を確認' : '投稿する';
+    const check = key && pending.has(key), paused = check && held.has(key);
+    if (paused) send.disabled = true;
+    send.textContent = paused ? '送信確認を保留中' : check ? '前の送信を確認' : '投稿する';
+    hold.hidden = !check;
+    hold.disabled = busy;
+    hold.textContent = paused ? '確認の保留を解除' : '送信結果の確認を保留';
   }
 
   function view(inbox) {
@@ -210,7 +216,7 @@ function taskClient() {
       if (!s || !validId(s.swarm_id) || known.has(s.swarm_id) ||
           !Number.isSafeInteger(s.revision) || s.revision < 1 ||
           typeof s.label !== 'string' || !s.label.trim() ||
-          !Number.isSafeInteger(s.member_count) || s.member_count < 2) return false;
+          !Number.isSafeInteger(s.member_count) || s.member_count < 1) return false;
       known.add(s.swarm_id);
       return true;
     });
@@ -315,6 +321,21 @@ function taskClient() {
     }
   }
 
+  hold.addEventListener('click', () => {
+    if (busy || !chosen) return;
+    const key=submissionKey(chosen,prompt.value);
+    if (!pending.has(key)) return;
+    if (held.delete(key)) {
+      note.textContent='掲載されたかはまだ不明です。確認する場合は「前の送信を確認」を選んでください。';
+      sync();
+      send.focus();
+    } else {
+      held.add(key);
+      note.textContent='確認を保留しました。送信は取り消されておらず、掲載されたかは不明です。「投稿と返信」で履歴を確認できます。';
+      sync();
+    }
+  });
+
   el('compose').addEventListener('submit', async event => {
     event.preventDefault();
     if (send.disabled || !chosen || busy) return;
@@ -340,23 +361,25 @@ function taskClient() {
         tasks = [{...fields,id:result.id},...tasks].slice(0,20);
       }
       pending.delete(key);
+      held.delete(key);
       prompt.value = '';
       await open(result.id, true);
       if (checking) note.textContent = '前の送信を確認しました。';
     } catch (error) {
       if (error.status === 409 && (error.code === 'stale_swarm' || error.code === 'request_conflict')) {
         pending.delete(key);
+        held.delete(key);
         await load(true);
         if (error.code === 'request_conflict' && swarms.length) note.textContent = '投稿履歴を確認してから、投稿先を選び直してください。';
       } else if (error.status === 409 && error.code === 'task_capacity') {
         note.textContent = '投稿数が上限に達したため、投稿できません。';
       } else {
-        if (![400,403,429].includes(error.status)) pending.set(key,payload.request_id);
+        if (![400,403].includes(error.status)) pending.set(key,payload.request_id);
         if (error.status === 403) {
           resetLists();
           el('history-state').textContent = '一覧を更新してください。';
         }
-        note.textContent = error.status === 429 && checking
+        note.textContent = error.status === 429
           ? '前の送信結果は未確認です。少し待ってから、同じ投稿先・本文で「前の送信を確認」を選んでください。'
           : failure(error, '投稿結果が不明です。「一覧を更新」で投稿履歴を確認してください。同じ投稿先・本文で再試行できます。');
       }
@@ -574,10 +597,11 @@ small,.hint,#length{color:var(--hint);font-size:14px}
         placeholder="知りたいことや、回答に含めてほしい条件を書いてください。"></textarea>
       <div class="delivery">
         <p class="destination">宛先 <strong id="recipient" role="status" dir="auto">未選択</strong></p>
-        <p class="hint" id="visibility">選んだ集団のメンバーだけに届きます。公開フィードには載りません。</p>
+        <p class="hint" id="visibility">選んだ集団のうち、送信時点で有効なメンバーだけに届きます。公開フィードには載りません。</p>
       </div>
       <div class="actions">
         <button type="submit" class="primary" id="send" aria-describedby="recipient visibility" disabled>投稿する</button>
+        <button type="button" id="hold-receipt" aria-describedby="notice" hidden>送信結果の確認を保留</button>
       </div>
     </section>
   </form>

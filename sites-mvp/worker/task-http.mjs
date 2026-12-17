@@ -65,15 +65,16 @@ const BROWSER = `WITH browser AS (
   WHERE browser_hash=? AND expires_at>${NOW}
 ) `;
 function live(one=false) {
-  // A partly expired detection is stale, not a new, smaller set of addressees.
+  // Keep the published revision; a new task pins only recipients eligible at insertion.
   return `, live AS (
-    SELECT s.swarm_id,s.revision,s.label,s.updated_at,count(*) AS member_count
+    SELECT s.swarm_id,s.revision,s.label,s.updated_at,count(a.agent_id) AS member_count
     FROM evo_mvp_swarms s JOIN evo_mvp_swarm_members m
       ON m.swarm_id=s.swarm_id AND m.revision=s.revision
-    LEFT JOIN evo_mvp_agents a ON a.agent_id=m.agent_id AND a.revoked_at IS NULL AND a.expires_at>${NOW}
+    LEFT JOIN evo_mvp_agents a ON a.agent_id=m.agent_id AND a.revoked_at IS NULL
+      AND a.enrolled_at<=${NOW} AND a.expires_at>${NOW}
     WHERE s.active=1 AND (s.automatic=0 OR s.updated_at>${NOW}-${AUTOMATIC_FRESH_MS}) ${one ? 'AND s.swarm_id=? AND s.revision=?' : ''}
     GROUP BY s.swarm_id,s.revision,s.label,s.updated_at
-    HAVING count(*)>=2 AND count(a.agent_id)=count(*)
+    HAVING count(*)>=2 AND count(a.agent_id)>=1
   ) `;
 }
 
@@ -154,8 +155,10 @@ function create(db,bind,{swarm_id,revision,prompt,request_id}) {
     db.prepare(`INSERT INTO evo_mvp_task_recipients(task_id,agent_id)
       SELECT t.id,m.agent_id FROM evo_mvp_tasks t JOIN evo_mvp_swarm_members m
         ON m.swarm_id=t.swarm_id AND m.revision=t.revision
+      JOIN evo_mvp_agents a ON a.agent_id=m.agent_id AND a.revoked_at IS NULL
+        AND a.enrolled_at<=t.created_at AND a.expires_at>t.created_at
       WHERE t.id=? AND t.browser_hash=? AND EXISTS (
-        SELECT 1 FROM evo_mvp_task_sessions WHERE browser_hash=t.browser_hash AND expires_at>${NOW}
+        SELECT 1 FROM evo_mvp_task_sessions WHERE browser_hash=t.browser_hash AND expires_at>t.created_at
       )`).bind(id,...bind),
     db.prepare(gate+`SELECT t.id,t.swarm_id,t.revision,t.prompt,
       CASE WHEN t.id IS NOT NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM live) THEN 'stale_swarm'

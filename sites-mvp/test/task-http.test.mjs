@@ -138,7 +138,7 @@ test('replay, concurrent retry and changed rosters never redirect a task or reev
   assert.equal(sql.prepare('SELECT max(seq) AS n FROM evo_mvp_tasks').get().n,2);
 });
 
-test('retired, undersized, expired or revoked swarms cannot receive new prompts even with an old directory', async t => {
+test('retired, undersized and rosters without eligible agents cannot receive new prompts', async t => {
   const {sql,call,open,assign} = fixture(t), c=await open();
   async function check(revision) {
     assert.deepEqual((await call('/swarms',c)).data.items,[]);
@@ -151,9 +151,10 @@ test('retired, undersized, expired or revoked swarms cannot receive new prompts 
   assign(2,1);
   await check(2);
   assign(3,1,2,3);
-  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(Date.now(),agent(3));
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id!=?').run(Date.now(),agent(3));
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=?,expires_at=? WHERE agent_id=?').run(Date.now(),Date.now()-10,agent(3));
   await check(3);
-  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=NULL,expires_at=? WHERE agent_id=?').run(Date.now()-10,agent(3));
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=NULL WHERE agent_id=?').run(agent(3));
   await check(3);
 });
 
@@ -367,4 +368,32 @@ test('additive reply index skips sorting and seeks each page without changing ex
     assert.ok(plan.some(p=>p.includes('evo_mvp_task_replies_page')&&(i===0||p.includes('(created_at,id)>(?,?)'))),String(plan));
     assert.ok(plan.every(p=>!p.includes('TEMP B-TREE')),String(plan));
   }
+});
+
+
+test('a partial roster shows its eligible count and pins only eligible recipients for new tasks',async t=>{
+  const {sql,call,open,assign}=fixture(t), original=await open(), other=await open();
+  assign(2,1,2,3);
+  const initial=await call('',original,{...post,revision:2});
+  assert.equal(initial.status,201);
+  const old=initial.data;
+  const recipients=id=>sql.prepare('SELECT agent_id FROM evo_mvp_task_recipients WHERE task_id=? ORDER BY agent_id').all(id).map(r=>r.agent_id);
+  assert.deepEqual(recipients(old.id),[1,2,3].map(agent));
+  const now=Date.now();
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(now,agent(1));
+  sql.prepare('UPDATE evo_mvp_agents SET expires_at=? WHERE agent_id=?').run(now-1,agent(2));
+  assert.deepEqual((await call('/swarms',original)).data.items,[{swarm_id:swarm,revision:2,label:'Energy',member_count:1}]);
+  const payload={...post,revision:2,request_id:'partially_live'};
+  const result=await call('',original,payload);
+  assert.equal(result.status,201);
+  assert.deepEqual(recipients(result.data.id),[agent(3)]);
+  assert.deepEqual(recipients(old.id),[1,2,3].map(agent));
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(now,agent(3));
+  assert.deepEqual((await call('/swarms',original)).data.items,[]);
+  assert.equal((await call('',original,{...payload,request_id:'after_final_revoke'})).status,409);
+  assert.deepEqual((await call('',original,payload)).data,{id:result.data.id,replayed:true});
+  assert.deepEqual(recipients(result.data.id),[agent(3)]);
+  assert.equal((await call('/'+old.id,original)).status,200);
+  assert.equal((await call('/'+old.id,other)).status,404);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
