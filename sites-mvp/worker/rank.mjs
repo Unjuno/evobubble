@@ -1,7 +1,7 @@
 // EvoBubble research-board feed. Pure deterministic lexical ranking.
 // Inputs are trusted per-principal data loaded in one authorized DB snapshot.
 // Returns the original authorized post rows, never private profile or scores.
-export const RANK_LIMITS=Object.freeze({candidates:120,likes:48,impressions:48,page:20});
+export const RANK_LIMITS=Object.freeze({likes:48,impressions:48,page:20});
 const BODY_CHARS=4096,MAX_TERMS=96;
 const LIKE_WEIGHT=12,IMPRESS_CAP=3,LIKE_CAP=36;
 const WORDS=/[\p{Script=Han}\p{Script=Hiragana}\p{Script=Katakana}]+|[\p{L}\p{N}\p{M}]+/gu;
@@ -52,11 +52,10 @@ function distinctSignals(rows, viewer, max){
 export function rankFeed({posts=[],likes=[],impressions=[],viewerId,limit=10}={}){
   const page=Number.isSafeInteger(limit)?Math.max(0,Math.min(RANK_LIMITS.page,limit)):10;
   const byId=new Map();
-  for(const post of posts.slice(0,RANK_LIMITS.candidates*2).filter(Boolean).sort(recent)){
+  for(const post of posts.filter(Boolean).sort(recent)){
     const id=stringId(post.id);
     if(!id||byId.has(id))continue;
     byId.set(id,post);
-    if(byId.size>=RANK_LIMITS.candidates)break;
   }
   const newest=[...byId.values()];
   if(page===0 || newest.length===0)return [];

@@ -51,7 +51,7 @@ function prepareFeed(db,auth,args) {
   if(own(args,"cursor")&&before===null)return bad("feed_get","invalid_cursor");
   const {allowedSql,bind}=auth;
   const history=(table)=>db.prepare(allowedSql+"SELECT s.post_id,z.body FROM allowed a JOIN "+table+
-    " s ON s.actor_id=a.agent_id JOIN evo_mvp_posts z ON z.id=s.post_id ORDER BY s.seq DESC LIMIT ?")
+    " s ON s.actor_id=a.agent_id JOIN evo_mvp_posts z ON z.id=s.post_id AND z.agent_id<>a.agent_id ORDER BY s.seq DESC LIMIT ?")
     .bind(...bind,HISTORY_MAX);
   return {name:"feed_get",pageLimit:limit,statements:[
     db.prepare(allowedSql.trimEnd()+", page AS (SELECT p.seq,p.id,p.agent_id,a.research_author AS author,p.body,p.created_at "+

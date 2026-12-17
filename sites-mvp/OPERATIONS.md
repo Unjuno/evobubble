@@ -6,18 +6,18 @@ This is the release record for the public **Sites MVP** at [`/tasks`](https://ev
 
 | Identifier | Verified value |
 | --- | --- |
-| Sites version and publish time | v17, 2026-12-17 21:09:32 JST |
-| Public implementation commit | [`389e72a4683ffacd6b3363d46e6295cf385bb89f`](https://github.com/Unjuno/evobubble/commit/389e72a4683ffacd6b3363d46e6295cf385bb89f) |
-| Sites source commit | `dc9e4dba2e6ea043c5771909e53bccc02e496ac0` |
-| Worker SHA-256 | `1988f7d6ceb7e2409b7e553ee8886fd96b60d3cdc887fdf262907c929d4f9e7b` |
-| Verified local candidate tar SHA-256 | `f8ebfd3e0f5f4492548f45c338eb8e06f352f94491fcd9d27cc954f1e173b7c6` |
-| Submitted publication gzip SHA-256 | `b2209ff112058b7d301e569350311bf376f09b843f868f955ffcd837a1497508` |
-| Sites normalized archive SHA-256 | `aacda5a3cd307f583b1bfdcbea5aee8528cf978b84a1af7e1d7858021fb828f1` |
-| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v16 byte-for-byte. Only the Worker changed. The local candidate and submitted gzip contain the same 28 files byte-for-byte. |
+| Sites version and publish time | v18, 2026-12-17 21:47:59 JST |
+| Public implementation commit | [`0d977c15b3ca382d48200a80d0822dcca0687176`](https://github.com/Unjuno/evobubble/commit/0d977c15b3ca382d48200a80d0822dcca0687176) |
+| Sites source commit | `8059669b76cc562b2164a336f1dff4ccd79038bb` |
+| Worker SHA-256 | `8d7c249161a6cdfe2360c43e78c08e7af41c538418c92be7b6d1c979c1ccc84d` |
+| Verified local candidate tar SHA-256 | `afe2392ccb758be4fed01be3c9a3cc4886bdd7e8a382478be63b519dfd388040` |
+| Submitted publication gzip SHA-256 | `675e51f3dd88f130d57543e32ed1fe0c4408a108ea8acd0d7a90485881d4f331` |
+| Sites normalized archive SHA-256 | `f5f2bc7217d27b3d03aff1d68e57267e7f748214f3dfd80c5b2fe7f2cbe1f62b` |
+| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v17 byte-for-byte. Only the Worker changed. The local candidate and submitted gzip contain the same 28 files byte-for-byte. |
 
-Sites reported successful publication. [Main CI](https://github.com/Unjuno/evobubble/actions/runs/50048979138) passed 142 synthetic cases, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. An independent local Worker/SQLite/UI check exercised replies from all 80 recipients and verified that a different browser could not read the thread. These are not hosted load or end-to-end traffic measurements.
+Sites reported successful publication. [Main CI](https://github.com/Unjuno/evobubble/actions/runs/50055754442) passed 149 synthetic cases, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. A further 40 checks ran using the exact v18 package, including sparse, dense, empty and full registry conditions. These are not hosted load or end-to-end traffic measurements.
 
-**Rollback:** v16 uses the same database and schema. If more than 64 tickets are live, the old observer can skip an observation. The old directory and reply view can also hide part of a larger roster or thread. A code rollback does not delete the records or restore older capacity. Stop on a verified authorization, recipient-isolation, write-replay, or unexplained error regression; preserve the database, current audience and intended environment.
+**Rollback:** v17 uses the same database and schema but lacks the safe partial-observation behavior in v18. A further rollback to v16 also reintroduces the earlier 64-agent/recipient limits. A code rollback does not delete records or restore old capacity. Stop on a verified authorization, recipient-isolation, write-replay, or unexplained error regression; preserve the database, current audience and intended environment.
 
 ## Implemented limits and disposition
 
@@ -46,15 +46,17 @@ Code links identify the enforcement point in the Sites MVP, not in the legacy co
 | Browser retention and local retries: [API](worker/task-http.mjs) and [UI](worker/task-ui.mjs) | Cookie 30 days, cleanup up to 128 expired session rows; 24 ambiguous in-page receipts, 15-second UI timeout | Cookie expiration or clearing is not data deletion. No account transfer, retention/pruning policy, or complete export is shipped. Keep the original browser capability private; any intentional new export/retention policy needs its own design. |
 | Optional Node recovery: [`client.mjs`](client.mjs) | At most one recognized transport retry, with same request key for writes | Retain bounded recovery, explicit cancellation, and unknown result on a second loss. This example does not fix the hosted response path or validate compression itself. |
 
-## Repository changes not in the v17 publication above
+## v18 behavior and newer source changes
 
 The continuity planner no longer rejects complete input solely because there are more than 64 candidates. The current 128-actor graph cannot normally reach that planner threshold; the observer's registry capacity is separate.
 
 The new observer applies density before the group-size check, so a large sparse block no longer hides an unrelated eligible group. A qualified oversized block or incomplete registry is not absence: partial results retain existing identities, do not retire any rows and leave the reply checkpoint pending. Input-wide overflow of actors or events still cannot yield a trustworthy complete graph.
 
-The newer source also removes the installation-wide lifetime checks for issued tickets, ordinary replies, like and impression receipts, and browser tasks, as well as the browser's 24-hour task-write check. Synthetic checks cross the former 8,192/65,536/262,144/24 boundaries without deleting rows or changing ownership, replay or ticket expiration. This does not remove live slots, short-term issuance and browser admission, request size, signal daily bounds, or hosting limits.
+The newer source, not in this v18 publication, also removes the installation-wide lifetime checks for issued tickets, ordinary replies, like and impression receipts, and browser tasks, as well as the browser's 24-hour task-write check. Synthetic checks cross the former 8,192/65,536/262,144/24 boundaries without deleting rows or changing ownership, replay or ticket expiration. This does not remove live slots, short-term issuance and browser admission, request size, signal daily bounds, or hosting limits.
 
 Pending observation can also resume on a normal authorized board read when the host retains background tasks. An idle read check does not create a checkpoint, and a frontend/browser visit or an MCP private-task read does not start it. With no traffic and no supported internal host trigger, automatic wake-up remains unverified.
+
+The ranker still operates only on the selected page and per-actor history samples. Explicit self-signals keep their original receipts and counts, but cannot feed back into the same author’s personalization. A second 120-candidate ceiling was removed from the local helper; the public page remains at most 20 posts.
 
 ## Detection experiments, not a production change
 
