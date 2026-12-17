@@ -2,13 +2,14 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { serveTaskUi } from '../worker/task-ui.mjs';
+import {durable} from './browser-receipt-fixture.mjs';
 
 const page = () => serveTaskUi(new Request('https://local.invalid/tasks'));
 const swarm = {swarm_id:'a'.repeat(32), revision:1, label:'分散処理', member_count:4};
 const task = {id:'b'.repeat(32),prompt:'負荷を見積もって',created_at:1700000000000,swarm_id:'a'.repeat(32),revision:1};
 const ok = data => Response.json(data);
 
-test('private Japanese form: unique nonce, no storage or injection sinks', async () => {
+test('private Japanese form: unique nonce, no unsafe text or storage sinks', async () => {
   const a = await page(), b = await page();
   assert.equal(a.status, 200);
   assert.match(a.headers.get('content-type'), /text\/html/i);
@@ -77,34 +78,6 @@ async function browser(responses,indexedDB=durable()) {
 }
 
 
-// Minimal serialized IndexedDB adapter: queued transactions commit before submit can fetch.
-function durable(){
-  const values=new Map(); let tail=Promise.resolve(); let fail=false;
-  return {values, get fail(){return fail;}, set fail(v){fail=v;}, open(){
-    const req={result:{transaction(){
-      const tx={objectStore(){
-        return {
-          index(){return {getAll(scope){return this.get(scope,true);},get:(key,all)=>read(key,all)};},
-          get(key){return read(key,false);},
-          add(v){values.set(JSON.stringify([v.scope,v.fingerprint]),v);},
-          put(v){values.set(JSON.stringify([v.scope,v.fingerprint]),v);},
-          delete(k){values.delete(JSON.stringify(k));},
-        };
-          function read(key,all){
-            const req={};
-            tail=tail.then(()=>new Promise(resolve=>setImmediate(()=>{
-              if(fail){tx.onabort?.();resolve();return;}
-              req.result=all?[...values.values()].filter(v=>v.scope===key):values.get(JSON.stringify(key));
-              req.onsuccess?.();
-              tx.oncomplete?.();resolve();
-            })));
-            return req;
-          }
-      }}; return tx;
-    }}};
-    setImmediate(()=>req.onsuccess()); return req;
-  }};
-}
 const scope='1'.repeat(64), scoped=(s=scope)=>ok({items:[swarm],tasks:[],receipt_scope:s});
 test('initial 429 is confirmed after reload without writing; another scope cannot read the key',async()=>{
  const disk=durable(), a=await browser([scoped(),new Response(null,{status:429})],disk);
