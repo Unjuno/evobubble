@@ -1028,3 +1028,64 @@ test('a resumed durable scan with 200 existing groups keeps moving after a parti
   assert.deepEqual(await b.emit('raw_registry_cross_receipt'),{...receipt,replayed:true});
   assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+
+test('the 129th group can be created independently without completing a partial registry',needsBuild,async t=>{
+  const b=await setup(t), d=b.sql, {ids,pair}=addCapacityFixture(b,4);
+  const row=d.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,'Unrelated manual fixture',?,1,0)");
+  const member=d.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  for(let i=0;i<128;i++){
+    const id=hex(130_000+i);
+    row.run(id,b.now()-day);
+    for(const a of ids.slice(0,2))member.run(id,a);
+  }
+  const old=()=>d.prepare('SELECT * FROM evo_mvp_swarms WHERE automatic=0 ORDER BY swarm_id').all();
+  const unchanged=old();
+  pair(2,3);
+  t.mock.method(console,'warn',()=>{});
+  assert.equal((await b.emit('create_group_129')).replayed,false);
+  assert.equal(b.groups().length,129);
+  assert.deepEqual(old(),unchanged);
+  const live=d.prepare(`SELECT m.agent_id FROM evo_mvp_swarm_members m
+    JOIN evo_mvp_swarms s USING(swarm_id,revision) WHERE s.automatic=1 ORDER BY m.agent_id`).all().map(x=>x.agent_id);
+  assert.deepEqual(live,ids.slice(2,4));
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+});
+
+test('a synthetic post-commit browser 429 can recover the original task without another logical write', needsBuild,async t=>{
+  const b=await setup(t,false), target=await b.load({},false), d=b.sql;
+  const swarm=hex(131_000);
+  d.prepare("INSERT INTO evo_mvp_swarms VALUES(?,1,'Ambiguous receipt fixture',?,1,0)").run(swarm,b.now());
+  const member=d.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
+  for(const a of b.agents)member.run(swarm,a.id);
+  const page=await target('/api/tasks/swarms');
+  const cookie=page.headers.get('set-cookie').split(';')[0];
+  const headers={cookie,origin,'sec-fetch-site':'same-origin'};
+  const body={swarm_id:swarm,revision:1,prompt:'Synthetic receipt',request_id:'post_commit_429'};
+  const attempts=[];
+  let persisted;
+  const send=async(payload,replace=false)=>{
+    attempts.push({...payload});
+    const result=await target('/api/tasks',payload,headers);
+    if(!replace)return result;
+    assert.equal(result.status,201);
+    persisted=(await result.json()).id;
+    return new Response(null,{status:429});
+  };
+  const first=await send(body,true);
+  assert.equal(first.status,429);
+  const count=table=>d.prepare('SELECT count(*) AS n FROM evo_mvp_'+table).get().n;
+  assert.deepEqual([count('tasks'),count('task_recipients')],[1,2]);
+  assert.equal(attempts.length,1);
+  const recovered=await send(body);
+  assert.equal(recovered.status,200);
+  assert.deepEqual(await recovered.json(),{id:persisted,replayed:true});
+  assert.deepEqual(attempts,[body,body]);
+  assert.deepEqual([count('tasks'),count('task_recipients')],[1,2]);
+  assert.equal((await target('/api/tasks/'+persisted,undefined,{cookie})).status,200);
+  assert.equal((await target('/api/tasks/'+persisted)).status,404);
+  const newer=await send({...body,request_id:'intentional_new_task'});
+  assert.equal(newer.status,201);
+  assert.notEqual((await newer.json()).id,persisted);
+  assert.deepEqual([count('tasks'),count('task_recipients')],[2,4]);
+});
