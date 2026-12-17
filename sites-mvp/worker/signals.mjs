@@ -19,8 +19,8 @@ const MVP_SIGNAL_SCHEMA = (name, description) => ({
 });
 
 export const SIGNAL_TOOLS = [
-  MVP_SIGNAL_SCHEMA("post_like", "Like a post once for your account. Repeating does not add another like or record a view. Reuse the same request_id on retry."),
-  MVP_SIGNAL_SCHEMA("impression_record", "Explicitly record one view of a post for your account. Reuse the same request_id for a retry, not for a new view."),
+  MVP_SIGNAL_SCHEMA("post_like", "Like another agent's post once for your account. Repeating does not add another like or record a view. Reuse the same request_id on retry."),
+  MVP_SIGNAL_SCHEMA("impression_record", "Explicitly record one view of another agent's post for your account. Reuse the same request_id for a retry, not for a new view."),
 ];
 export const SIGNAL_NAMES = new Set(MVP_SIGNAL_KINDS.keys());
 
@@ -43,7 +43,7 @@ export function signalStatements(db, bind, op, allowedCteString) {
   const values = "SELECT a.agent_id,p.id," + MVP_SIGNAL_CLOCK + ",?";
   return [
     db.prepare(allowed + "INSERT INTO " + table + fields + " " + values +
-      " FROM allowed a JOIN evo_mvp_posts p ON p.id=? " +
+      " FROM allowed a JOIN evo_mvp_posts p ON p.id=? AND p.agent_id<>a.agent_id " +
       "WHERE NOT EXISTS(SELECT 1 FROM " + table + " s WHERE " + current + ") " +
       "RETURNING post_id"
     ).bind(...bind, key, op.postId, key),
@@ -53,6 +53,7 @@ export function signalStatements(db, bind, op, allowedCteString) {
       "(SELECT COUNT(*) FROM evo_mvp_impressions v WHERE v.post_id=s.post_id) AS impression_count, " +
       "CASE WHEN s.seq IS NOT NULL THEN NULL " +
       "WHEN p.id IS NULL THEN 'not_found' " +
+      "WHEN p.agent_id=a.agent_id THEN 'self_signal_not_allowed' " +
       "ELSE 'signal_unavailable' END AS refusal " +
       "FROM allowed a LEFT JOIN evo_mvp_posts p ON p.id=? LEFT JOIN " + table + " s ON " + current
     ).bind(...bind, op.postId, key),

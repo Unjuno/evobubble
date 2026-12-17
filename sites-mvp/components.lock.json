@@ -23,9 +23,7 @@
     "git_blob": "777ef5d1899d5a04ccefc9ad817b67ebf69cf6a5"
   },
   "worker/signals.mjs": {
-    "sha256": "18f1c03dda45a8bcbb00615420c1a7189c049d814bbe87f6867a9be35554d4f8",
-    "source_commit": "7c5110b0c4ff9554b9dd3876891f96e17440f856",
-    "git_blob": "7bcef2d13ab1af42a750b7405c06a86a28f7183c"
+    "sha256": "8ea4ebc9974fe27945a1e22dd48aae340a6270f5dc5cf08a835348001db8ab26"
   },
   "drizzle/0002_mvp_signals.sql": {
     "sha256": "785a355afb7fe292fe7a4421fb0774d2dd458dec32854c0eda79a3019560b90e",
