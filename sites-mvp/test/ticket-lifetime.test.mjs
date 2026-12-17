@@ -43,11 +43,6 @@ function setup(t,mvp=head){
   };
   const active=()=>db.prepare('SELECT COUNT(*) AS n FROM evo_mvp_agents WHERE expires_at>? AND revoked_at IS NULL').get(Date.now()).n;
   const count=()=>db.prepare('SELECT COUNT(*) AS n FROM evo_mvp_agents').get().n;
-  const shiftMinute=()=>{
-    // Move the fixture's calendar marker back to represent the next minute.
-    // No wall-clock waiting, production traffic, or concurrent registrations.
-    db.exec("UPDATE evo_mvp_signup_gate SET minute=CAST(strftime('%s','now') AS INTEGER)/60-1");
-  };
   const find=async ticket=>{
     const hash=await mvp.mvpTokenHash(new Request('https://local.example.invalid/api/agent/mcp',{headers:{authorization:'Bearer '+ticket}}));
     return db.prepare(mvp.mvpAllowedCte+'SELECT agent_id FROM allowed').get(hash,Date.now())?.agent_id;
@@ -61,7 +56,7 @@ function setup(t,mvp=head){
     }
     db.exec('COMMIT');
   };
-  return {db,mvp,issue,active,count,shiftMinute,find,seed,now};
+  return {db,mvp,issue,active,count,find,seed,now};
 }
 test('issuance preserves historical identities and children beyond 8,192',async t=>{
     const f=setup(t);
@@ -99,28 +94,34 @@ test('the 129th concurrent live ticket is rejected, and revoked slots can be fil
     assert.equal(await f.find(first.json.ticket),first.json.agent_id);
     assert.equal(await f.find(next.json.ticket),next.json.agent_id);
   });
-test('the ninth ticket in a calendar minute remains rate-limited without consuming invalid requests',async t=>{
-    const f=setup(t);
-    const first=await f.issue();assert.equal(first.status,201);
-    f.db.exec("UPDATE evo_mvp_signup_gate SET used=7,minute=CAST(strftime('%s','now') AS INTEGER)/60");
-    const blockedOrigin=await f.issue({headers:{origin:'https://local.example.invalid'}});
-    assert.equal(blockedOrigin.status,403);
-    const blockedBearer=await f.issue({headers:{authorization:'Bearer local-fixture'}});
-    assert.equal(blockedBearer.status,400);
-    assert.equal(f.db.prepare('SELECT used FROM evo_mvp_signup_gate').get().used,7);
-    const eighth=await f.issue();assert.equal(eighth.status,201);
-    const ninth=await f.issue();assert.equal(ninth.status,429);
-    assert.equal(ninth.json.error,'ticket_rate_limit');assert.match(ninth.headers.get('Retry-After'),/^(?:[1-9]|[1-5][0-9]|60)$/);
-    assert.equal(f.count(),2);
-    assert.equal(await f.find(first.json.ticket),first.json.agent_id);
-    f.shiftMinute();
-    const next=await f.issue();assert.equal(next.status,201);
-    assert.equal(f.db.prepare('SELECT used FROM evo_mvp_signup_gate').get().used,1);
-  });
-test('65 distinct valid synthetic agents accrued over nine independent calendar buckets',async t=>{
+
+test('the ninth ticket in one minute is issued without touching historical counters',async t=>{
+  const f=setup(t);
+  f.db.prepare('INSERT INTO evo_mvp_signup_gate VALUES(1,?,8,?)').run(Math.floor(f.now/60000),'old-legacy-value');
+  const rows=()=>f.db.prepare('SELECT * FROM evo_mvp_signup_gate').all();
+  const before=rows();
+  assert.equal((await f.issue({headers:{origin:'https://local.example.invalid'}})).status,403);
+  assert.equal((await f.issue({headers:{authorization:'Bearer local-fixture'}})).status,400);
+  assert.equal((await f.issue({body:'{"value":1}'})).status,400);
+  assert.equal(f.count(),0);
+  const issued=[];
+  for(let i=0;i<9;i++){
+    const response=await f.issue();
+    assert.equal(response.status,201);
+    issued.push(response.json);
+  }
+  assert.equal(new Set(issued.map(x=>x.agent_id)).size,9);
+  assert.equal(await f.find(issued[0].ticket),issued[0].agent_id);
+  assert.equal(await f.find(issued[8].ticket),issued[8].agent_id);
+  f.db.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(f.now,issued[0].agent_id);
+  assert.equal(await f.find(issued[0].ticket),undefined);
+  assert.deepEqual(rows(),before);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('65 distinct valid synthetic agents enrolled without rotating their identities',async t=>{
   const f=setup(t,head), identities=new Set(),tickets=[];
   for(let i=0;i<65;i++){
-    if(i%8===0)f.shiftMinute();
     const enrolled=await f.issue();
     assert.equal(enrolled.status,201);
     const {agent_id,ticket}=enrolled.json;
@@ -129,5 +130,5 @@ test('65 distinct valid synthetic agents accrued over nine independent calendar 
   }
   assert.equal(f.count(),65);assert.equal(identities.size,65);
   for(const x of tickets)assert.equal(await f.find(x.ticket),x.agent_id);
-  t.diagnostic('9 synthetic calendar buckets; 65 distinct live valid credentials, no real credentials or writes');
+  t.diagnostic('65 distinct live valid synthetic credentials, no real credentials or writes');
 });

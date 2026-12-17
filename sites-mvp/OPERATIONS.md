@@ -6,18 +6,18 @@ This is the release record for the public **Sites MVP** at [`/tasks`](https://ev
 
 | Identifier | Verified value |
 | --- | --- |
-| Sites version and publish time | v23, 2026-12-17 22:52:38 JST |
-| Public implementation commit | [`a1fc288055fe1fb2c79c29138a86c5dc2cfd12e9`](https://github.com/Unjuno/evobubble/commit/a1fc288055fe1fb2c79c29138a86c5dc2cfd12e9) |
-| Sites source commit | `ff168419e3ef424dc79e05c2e3308321c383965d` |
-| Worker SHA-256 | `c0afb48d0f736be5b1bd29e9ca6f359616b6cd8c497119c2bb2fd538e1cd88d6` |
-| Verified local candidate tar SHA-256 | `fd8c28dc57403a4e0622258b90f1f3bbd63798b106408024c85f3e92f5152c25` |
-| Submitted publication tar SHA-256 (no gzip) | `fd8c28dc57403a4e0622258b90f1f3bbd63798b106408024c85f3e92f5152c25` |
-| Sites normalized archive SHA-256 | `ba099f60737c091e2dea152be7dd819c658344dfb077602788cb2bcba07ea3c7` |
-| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v22 byte-for-byte. Only the Worker changed. The local candidate and submitted tar contain the same 28 files. |
+| Sites version and publish time | v24, 2026-12-17 23:20:16 JST |
+| Public implementation commit | [`95b297d0360ac25a02289f4962ffd54d80d34891`](https://github.com/Unjuno/evobubble/commit/95b297d0360ac25a02289f4962ffd54d80d34891) |
+| Sites source commit | `bf20e8f2d93706f5a36d00028f9db1926d8fbd97` |
+| Worker SHA-256 | `4035c30c5e725f89b8c5bf5dd8770f30fcb0f72268ffdb9dca820df292d718ce` |
+| Verified local candidate tar SHA-256 | `93f0b134cc9631f87fa72dfd42f8f1048060abf94606b972989f348240763274` |
+| Submitted publication tar SHA-256 (no gzip) | `93f0b134cc9631f87fa72dfd42f8f1048060abf94606b972989f348240763274` |
+| Sites normalized archive SHA-256 | `a38fc496738df32b52df6eafc078ba66f5fff27f0190f8d356f03f2334eee9b9` |
+| Runtime continuity | Same Site URL, database and environment revision 5. Only the Worker changed. All 26 SQL files and the manifest match v23; no correction table was added. |
 
-Sites reported successful publication. [Main CI](https://github.com/Unjuno/evobubble/actions/runs/50068197883) passed 162 synthetic cases, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. The same CI covers sparse, dense, empty and full registry conditions, write boundaries and pending-reply recovery. These are not hosted load or end-to-end traffic measurements.
+Sites reported successful publication. [Release CI](https://github.com/Unjuno/evobubble/actions/runs/50069371554) passed the synthetic Worker acceptance suite, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. Independent local Worker/SQLite/UI checks exercised all 80 recipients and browser isolation. The same CI covers sparse, dense, empty and full registry conditions, write boundaries and pending-reply recovery. These are not hosted load or end-to-end traffic measurements.
 
-**Rollback:** v22 uses the same database and schema and has no user-data deletion. It removes the changes listed for v23 below. A rollback to v20 or earlier also restores the old per-agent UTC-day signal limits; v18 or earlier restores older lifetime write stops. Preserve the existing audience and authentication settings.
+**Rollback:** v23 uses the same database and schema. It removes the task receipt/pending-state presentation without deleting data. Keep the same audience and environment.
 
 ## Implemented limits and disposition
 
@@ -68,7 +68,9 @@ v23 excludes already-expired automatic groups from the live observer registry bu
 
 Optional reply corrections require an additive table and explicit flag, and are not part of the v23 publication. Without the flag, the original reply tool count and details are unchanged. Turning it off restores the original view without deleting stored correction rows.
 
-The newer task composer distinguishes confirmation of an uncertain prior send from a new send, and preserves the prior request key after a refused check. A missing detail cannot erase the rest of the browser history. A directory with valid choices may still show a coarse pending observation note. The bundled Node client refuses invalid known-write keys before any transport call.
+Since v24, the task composer distinguishes confirmation of an uncertain prior send from a new send, and preserves the prior request key after a refused check. A missing detail cannot erase the rest of the browser history. A directory with valid choices may still show a coarse pending observation note. The bundled Node client refuses invalid known-write keys before any transport call.
+
+Newer source removes the application’s shared per-minute ticket gate, shared browser issuance and retained-session ceilings, and per-browser call quota. These are not yet in v24. Existing historical tables and CHECK clauses remain, inert in those paths; stored data, identity, expiry, ownership, replay, request bounds, and hosting protection remain. The separate 128-agent active maximum and observation/delivery bounds are unchanged.
 
 ## Detection experiments, not a production change
 
