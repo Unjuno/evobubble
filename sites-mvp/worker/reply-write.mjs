@@ -1,5 +1,5 @@
 // The entry handler batches these statements with ticket admission and its final check.
-const BODY_MAX=800, TOTAL_LIMIT=65536;
+const BODY_MAX=800;
 const POST_ID=/^[0-9a-f]{32}$/, REQUEST_ID=/^[A-Za-z0-9_-]{8,64}$/;
 const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 
@@ -28,21 +28,20 @@ export function prepareReplyCreate(db,auth,args) {
   if(!valid(args))return {statements:[],error:"invalid_arguments"};
   const {parent_post_id,request_id,body}=args, {allowedSql,bind}=auth;
   const id=crypto.randomUUID().replaceAll("-","");
-  // Append-only rows and no INSERT on replay keep the indexed high-water mark bounded.
-  const high="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
+  // Check an existing request key before INSERT so a retry creates no row.
   const write=db.prepare(allowedSql+
     "INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) "+
     "SELECT ?,p.id,a.agent_id,?,?,"+NOW+" FROM allowed a JOIN evo_mvp_posts p ON p.id=? "+
     "WHERE NOT EXISTS(SELECT 1 FROM evo_mvp_replies r WHERE r.agent_id=a.agent_id AND r.request_id=?) "+
-    "AND "+high+"<? RETURNING id")
-    .bind(...bind,id,request_id,body,parent_post_id,request_id,TOTAL_LIMIT);
+    "RETURNING id")
+    .bind(...bind,id,request_id,body,parent_post_id,request_id);
   const read=db.prepare(allowedSql+
     "SELECT s.id,s.parent_post_id,s.body,CASE WHEN s.id IS NOT NULL THEN NULL "+
-    "WHEN p.id IS NULL THEN 'not_found' WHEN "+high+">=? THEN 'reply_capacity' "+
+    "WHEN p.id IS NULL THEN 'not_found' "+
     "ELSE 'temporarily_unavailable' END AS refusal "+
     "FROM allowed a LEFT JOIN evo_mvp_replies s ON s.agent_id=a.agent_id AND s.request_id=? "+
     "LEFT JOIN evo_mvp_posts p ON p.id=?")
-    .bind(...bind,TOTAL_LIMIT,request_id,parent_post_id);
+    .bind(...bind,request_id,parent_post_id);
   return {statements:[write,read],body,parent_post_id};
 }
 

@@ -52,6 +52,8 @@ The continuity planner no longer rejects complete input solely because there are
 
 The new observer applies density before the group-size check, so a large sparse block no longer hides an unrelated eligible group. A qualified oversized block or incomplete registry is not absence: partial results retain existing identities, do not retire any rows and leave the reply checkpoint pending. Input-wide overflow of actors or events still cannot yield a trustworthy complete graph.
 
+The newer source also removes the installation-wide lifetime checks for issued tickets, ordinary replies, like and impression receipts, and browser tasks, as well as the browser's 24-hour task-write check. Synthetic checks cross the former 8,192/65,536/262,144/24 boundaries without deleting rows or changing ownership, replay or ticket expiration. This does not remove live slots, short-term issuance and browser admission, request size, signal daily bounds, or hosting limits.
+
 ## Detection experiments, not a production change
 
 The existing detector and one-factor variants were compared on 18 hand-built synthetic cases with 34 labeled rosters (fixed observation time). The same events under different labels can be indistinguishable from metadata alone.

@@ -1,6 +1,6 @@
 // EvoBubble MVP-only identities; never shares the v9 or native user credential namespace.
 const mvpAuth = (() => {
-  const MAX_ACTIVE=128, MAX_LIFETIME=8192, NEW_PER_MIN=8;
+  const MAX_ACTIVE=128, NEW_PER_MIN=8;
   const TTL=30*86_400_000, BODY_LIMIT=512;
   const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
   const LIVE="a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>max(?,"+NOW+")";
@@ -67,26 +67,25 @@ const mvpAuth = (() => {
       const ticket=newTicket(), hash=await digest(ticket);
       const agent="agent-"+crypto.randomUUID(),author=pseudonym(),permit=crypto.randomUUID();
       const active=`(SELECT count(*) FROM evo_mvp_agents WHERE revoked_at IS NULL AND expires_at>${NOW})`;
-      const lifetime="(SELECT count(*) FROM evo_mvp_agents)";
       const gate=db.prepare(`INSERT INTO evo_mvp_signup_gate(singleton,minute,used,permit)
-        SELECT 1,CAST(${NOW}/60000 AS INTEGER),1,? WHERE ${active}<? AND ${lifetime}<?
+        SELECT 1,CAST(${NOW}/60000 AS INTEGER),1,? WHERE ${active}<?
         ON CONFLICT(singleton) DO UPDATE SET minute=excluded.minute,
           used=CASE WHEN evo_mvp_signup_gate.minute<excluded.minute THEN 1 ELSE evo_mvp_signup_gate.used+1 END,
           permit=excluded.permit
         WHERE evo_mvp_signup_gate.minute<excluded.minute
           OR (evo_mvp_signup_gate.minute=excluded.minute AND evo_mvp_signup_gate.used<?)`)
-        .bind(permit,MAX_ACTIVE,MAX_LIFETIME,NEW_PER_MIN);
+        .bind(permit,MAX_ACTIVE,NEW_PER_MIN);
       const issue=db.prepare(`INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at)
         SELECT ?,?,?,${NOW},${NOW}+? WHERE EXISTS (SELECT 1 FROM evo_mvp_signup_gate WHERE singleton=1 AND permit=?)
         RETURNING agent_id,research_author,expires_at`).bind(agent,author,hash,TTL,permit);
-      const capacity=db.prepare(`SELECT ${active} AS active,${lifetime} AS lifetime`).bind();
+      const capacity=db.prepare(`SELECT ${active} AS active`).bind();
       const records=await db.batch([gate,issue,capacity]);
       if(!records.every((s)=>s.success))return fail(503,"temporarily_unavailable");
       const result=records[1].results[0];
       if(result)return reply(201,{ticket,token_type:"Bearer",...result});
       const occupancy=records[2].results[0];
       if(!occupancy||records[0].meta.changes===1)return fail(503,"temporarily_unavailable");
-      if(occupancy.active>=MAX_ACTIVE||occupancy.lifetime>=MAX_LIFETIME)return fail(409,"ticket_capacity");
+      if(occupancy.active>=MAX_ACTIVE)return fail(409,"ticket_capacity");
       return fail(429,"ticket_rate_limit",pause(),"Wait for Retry-After seconds before requesting another ticket.");
     }catch{return fail(503,"temporarily_unavailable");}
   }

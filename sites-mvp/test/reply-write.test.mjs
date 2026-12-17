@@ -83,7 +83,7 @@ test('reply_create validates a top-level parent, ticket state, and identical ret
   assert.equal(db.prepare('SELECT count(*) n FROM evo_mvp_replies').get().n,1);
 });
 
-test('reply_create has no daily limit; total capacity still allows replay', async t=>{
+test('reply_create crosses the old sequence limit without losing history or receipt checks', async t=>{
   const {db,issue,call}=fixture(t);
   const actor=await issue(), other=await issue();
   const root=await call(actor.ticket,'post_create',{body:'Root',request_id:'post_req'});
@@ -93,8 +93,33 @@ test('reply_create has no daily limit; total capacity still allows replay', asyn
   for(let i=1;i<25;i++)assert.equal((await reply(i)).replayed,false);
   assert.deepEqual(await reply(0),{...first,replayed:true});
   assert.equal((await reply(0,other)).replayed,false);
+  // Seed the old high-water boundary in this isolated fixture, without bulk writes.
   db.exec('UPDATE evo_mvp_replies SET seq=65536 WHERE seq=2');
-  assert.deepEqual(await reply(25),{error:'reply_capacity'});
+  const before=db.prepare('SELECT id FROM evo_mvp_replies WHERE seq=65536').get().id;
+  const fresh=await reply(25);
+  assert.equal(fresh.replayed,false);
+  assert.equal(db.prepare('SELECT seq FROM evo_mvp_replies WHERE id=?').get(fresh.id).seq,65537);
+  assert.equal(db.prepare('SELECT id FROM evo_mvp_replies WHERE seq=65536').get().id,before);
+  assert.deepEqual(await reply(25),{...fresh,replayed:true});
   assert.deepEqual(await reply(0),{...first,replayed:true});
-  assert.equal(db.prepare('SELECT count(*) n FROM evo_mvp_replies').get().n,26);
+  assert.deepEqual(await call(actor.ticket,'reply_create',{
+    parent_post_id:root.id,body:'Changed body',request_id:'reply007_25'
+  }),{error:'request_conflict'});
+  const head=await call(actor.ticket,'reply_list',{parent_post_id:root.id,limit:1});
+  assert.equal(head.items[0].id,fresh.id);
+  assert.ok(head.next_cursor);
+  const older=await call(actor.ticket,'reply_list',{parent_post_id:root.id,limit:1,cursor:head.next_cursor});
+  assert.equal(older.items[0].id,before);
+  assert.equal(db.prepare('SELECT count(*) n FROM evo_mvp_replies').get().n,27);
+
+  // A true storage error is not reported as a successful receipt.
+  db.exec(`CREATE TRIGGER fixture_reply_failure BEFORE INSERT ON evo_mvp_replies
+    WHEN NEW.request_id='reply007_26'
+    BEGIN SELECT RAISE(ABORT,'synthetic SQLite write failure'); END`);
+  assert.deepEqual(await call(actor.ticket,'reply_create',{
+    parent_post_id:root.id,body:'Reply',request_id:'reply007_26'
+  },503),{error:'temporarily_unavailable'});
+  assert.equal(db.prepare('SELECT count(*) n FROM evo_mvp_replies').get().n,27);
+  assert.deepEqual(await reply(25),{...fresh,replayed:true});
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });

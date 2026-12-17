@@ -4,7 +4,6 @@ const DAY = 86_400_000, TTL = 30 * DAY, MAX_BYTES = 8192;
 const AUTOMATIC_FRESH_MS = 7 * DAY;
 const MAX_SESSIONS = 4096, ISSUES_PER_MIN = 60, CALLS_PER_MIN = 60;
 const DIRECTORY_PAGE = 64, MAX_SWARM_MEMBERS = 80;
-const DAILY_TASKS = 24, TOTAL_TASKS = 65536;
 const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const MINUTE = 'CAST(' + NOW + '/60000 AS INTEGER)';
 const HEX_ID = /^[0-9a-f]{32}$/;
@@ -120,16 +119,14 @@ function detail(db,bind,id) {
 
 function create(db,bind,{swarm_id,revision,prompt,request_id}) {
   const id = crypto.randomUUID().replaceAll('-','');
-  const high = '(SELECT coalesce(max(seq),0) FROM evo_mvp_tasks)';
   const gate = BROWSER+live(true);
   const args = [...bind,swarm_id,revision];
   return [
     db.prepare(gate+`INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at)
       SELECT ?,b.browser_hash,s.swarm_id,s.revision,?,?,${NOW} FROM browser b,live s
       WHERE NOT EXISTS (SELECT 1 FROM evo_mvp_tasks t WHERE t.browser_hash=b.browser_hash AND t.request_id=?)
-      AND (SELECT count(*) FROM evo_mvp_tasks t WHERE t.browser_hash=b.browser_hash AND t.created_at>=${NOW}-?)<?
-      AND ${high}<? RETURNING id`)
-      .bind(...args,id,prompt,request_id,request_id,DAY,DAILY_TASKS,TOTAL_TASKS),
+      RETURNING id`)
+      .bind(...args,id,prompt,request_id,request_id),
     // Pin only a freshly inserted task. A replay's newly generated ID cannot select its old row.
     db.prepare(`INSERT INTO evo_mvp_task_recipients(task_id,agent_id)
       SELECT t.id,m.agent_id FROM evo_mvp_tasks t JOIN evo_mvp_swarm_members m
@@ -139,16 +136,16 @@ function create(db,bind,{swarm_id,revision,prompt,request_id}) {
       )`).bind(id,...bind),
     db.prepare(gate+`SELECT t.id,t.swarm_id,t.revision,t.prompt,
       CASE WHEN t.id IS NOT NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM live) THEN 'stale_swarm'
-        WHEN ${high}>=? THEN 'task_capacity' ELSE 'rate_limit' END AS refusal
+        ELSE 'temporarily_unavailable' END AS refusal
       FROM browser b LEFT JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash AND t.request_id=?`)
-      .bind(...args,TOTAL_TASKS,request_id),
+      .bind(...args,request_id),
   ];
 }
 
 function receipt(submission,results) {
   const saved = results[2].results[0];
   if (!saved) return unavailable();
-  if (saved.refusal) return fail(saved.refusal==='rate_limit'?429:409,saved.refusal);
+  if (saved.refusal) return saved.refusal==='stale_swarm' ? fail(409,'stale_swarm') : unavailable();
   if (saved.swarm_id!==submission.swarm_id || saved.revision!==submission.revision ||
       saved.prompt!==submission.prompt) return fail(409,'request_conflict');
   const replayed = results[0].results.length===0;

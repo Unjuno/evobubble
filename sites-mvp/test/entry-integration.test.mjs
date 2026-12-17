@@ -126,5 +126,52 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   assert.equal(db.prepare('SELECT body FROM evo_owner_evaluation').get().body,'old owner only');
   assert.equal(db.prepare('SELECT body FROM evo_research_post').get().body,'old owner research');
   assert.equal(db.prepare('SELECT body FROM evo_open_knowledge_claims').get().body,'old proof');
+
+  // Model the former lifetime cutoffs with sparse synthetic high-water rows.
+  db.exec('UPDATE evo_mvp_like_requests SET seq=65536');
+  db.exec('UPDATE evo_mvp_impressions SET seq=262144');
+  const fresh=await call(A,'post_create',{request_id:'boundary_post_01',body:'Fresh fixture after former signal cutoffs.'});
+  const freshLike={post_id:fresh.id,request_id:'boundary_like_01'};
+  const freshView={post_id:fresh.id,request_id:'boundary_view_01'};
+  const like=await call(B,'post_like',freshLike);
+  const view=await call(B,'impression_record',freshView);
+  assert.equal(like.replayed,false);
+  assert.equal(like.like_count,1);
+  assert.equal(view.replayed,false);
+  assert.equal(view.impression_count,1);
+  assert.equal(db.prepare('SELECT max(seq) AS n FROM evo_mvp_like_requests').get().n,65537);
+  assert.equal(db.prepare('SELECT max(seq) AS n FROM evo_mvp_impressions').get().n,262145);
+  assert.deepEqual(await call(B,'post_like',freshLike),{...like,replayed:true,impression_count:1});
+  assert.deepEqual(await call(B,'impression_record',freshView),{...view,replayed:true});
+  assert.equal((await call(B,'post_like',reqLike)).replayed,true);
+  assert.equal((await call(B,'impression_record',reqView)).replayed,true);
+  assert.deepEqual(await call(B,'post_like',{...reqLike,post_id:fresh.id},true),{error:'request_conflict'});
+  assert.deepEqual(await call(B,'impression_record',{...reqView,post_id:fresh.id},true),{error:'request_conflict'});
+  const alias=await call(B,'post_like',{...reqLike,request_id:'boundary_alias_1'});
+  assert.equal(alias.replayed,false);
+  assert.equal(alias.like_count,1);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_likes').get().n,2);
+
+  // The actor's existing per-UTC-day receipt buckets are not widened here.
+  const dayNow=Date.now();
+  const likeReceipt=db.prepare('INSERT INTO evo_mvp_like_requests(actor_id,post_id,request_id,created_at) VALUES (?,?,?,?)');
+  const viewReceipt=db.prepare('INSERT INTO evo_mvp_impressions(actor_id,post_id,request_id,created_at) VALUES (?,?,?,?)');
+  for(let i=3;i<32;i++)likeReceipt.run(B.agent_id,post.id,'daily_like_fixture_'+i,dayNow);
+  for(let i=2;i<96;i++)viewReceipt.run(B.agent_id,post.id,'daily_view_fixture_'+i,dayNow);
+  const third=await call(A,'post_create',{request_id:'boundary_post_02',body:'Fixture for daily guard.'});
+  const lastLike={post_id:third.id,request_id:'daily_new_like'};
+  const lastView={post_id:third.id,request_id:'daily_new_view'};
+  assert.deepEqual(await call(B,'post_like',lastLike,true),{error:'daily_signal_limit'});
+  assert.deepEqual(await call(B,'impression_record',lastView,true),{error:'daily_signal_limit'});
+  assert.equal((await call(A,'post_like',lastLike)).liked,true);
+  assert.equal((await call(A,'impression_record',lastView)).recorded,true);
+  assert.equal((await call(B,'post_like',reqLike)).replayed,true);
+  assert.equal((await call(B,'impression_record',reqView)).replayed,true);
+
+  db.prepare('UPDATE evo_mvp_agents SET revoked_at=1 WHERE agent_id=?').run(B.agent_id);
+  assert.equal((await rpc('tools/call',{name:'post_like',arguments:reqLike},B.ticket)).status,401);
+  assert.equal((await rpc('tools/call',{name:'impression_record',arguments:reqView},B.ticket)).status,401);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_like_requests').get().n,33);
+  assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_impressions').get().n,97);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
