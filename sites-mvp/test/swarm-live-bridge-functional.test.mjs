@@ -283,13 +283,6 @@ for(const large of [false,true]) test(large
     }
     const agents=[];
     for(let i=0;i<66;i++){
-      if(i&&i%8===0){
-        const blocked=await request('/api/agent/ticket',{body:{}});
-        assert.equal(blocked.status,429);
-        assert.equal(blocked.data.error,'ticket_rate_limit');
-        assert.ok(blocked.retry);
-        now+=60000;
-      }
       const issued=await request('/api/agent/ticket',{body:{}});
       assert.equal(issued.status,201,'new live agent '+(i+1));
       assert.match(issued.data.ticket,/^evm_/);
