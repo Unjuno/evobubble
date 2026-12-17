@@ -1,8 +1,7 @@
 #!/usr/bin/env python3
-"""Assemble EvoBubble's headless Sites worker offline; never publish or read runtime data."""
+"""Historical Sites archive helpers, also imported by the active MVP assembler."""
 from __future__ import annotations
 
-import argparse
 import hashlib
 import io
 import json
@@ -139,28 +138,7 @@ def write_bundle(out: Path, files: dict[str, bytes]) -> dict[str, str]:
 
 
 def main() -> None:
-    p = argparse.ArgumentParser(description=__doc__)
-    p.add_argument("--public-source", type=Path, default=Path(__file__).resolve().parents[1])
-    p.add_argument("--private-site-source", type=Path, required=True)
-    p.add_argument("--output-dir", type=Path, required=True, help="Must be a fresh child of an existing directory")
-    p.add_argument("--candidate-lock", type=Path, help="Use only for an explicitly reviewed offline port candidate")
-    options = p.parse_args()
-    try:
-        candidate = json.loads(options.candidate_lock.read_text(encoding="utf-8")) if options.candidate_lock else None
-        if options.candidate_lock is not None and candidate is None:
-            raise ValueError("Candidate lock must be a JSON object")
-        files = assemble(options.public_source, options.private_site_source, candidate)
-        receipt = write_bundle(options.output_dir, files)
-        print(json.dumps({
-            "mode": "local-candidate" if candidate else BASELINE,
-            "public_baseline": PUBLIC_COMMIT,
-            "private_baseline": PRIVATE_COMMIT,
-            "applied_migrations": len(APPLIED),
-            "new_migrations": len((candidate or {}).get("additional_migrations", [])),
-            **receipt,
-        }, sort_keys=True))
-    except (OSError, ValueError) as error:
-        p.exit(2, f"Build refused: {error}\n")
+    raise SystemExit("Legacy Sites packaging is frozen; use sites-mvp/build.py.")
 
 
 if __name__ == "__main__":

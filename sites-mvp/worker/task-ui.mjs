@@ -1,5 +1,7 @@
+import { MVP_CAPACITY } from './capacity.mjs';
+
 // This function ships verbatim. Only same-origin JSON crosses the page boundary.
-function taskClient() {
+function taskClient(maxMembers) {
   'use strict';
   const el = id => document.getElementById(id);
   const node = (tag, text) => {
@@ -166,7 +168,7 @@ function taskClient() {
       if (!s || !validId(s.swarm_id) || known.has(s.swarm_id) ||
           !Number.isSafeInteger(s.revision) || s.revision < 1 ||
           typeof s.label !== 'string' || !s.label.trim() ||
-          !Number.isSafeInteger(s.member_count) || s.member_count < 2 || s.member_count > 80) return false;
+          !Number.isSafeInteger(s.member_count) || s.member_count < 2 || s.member_count > maxMembers) return false;
       known.add(s.swarm_id);
       return true;
     });
@@ -554,7 +556,7 @@ small,.hint,#length{color:var(--hint);font-size:14px}
     </svg>自分の投稿と返信は、このブラウザの「投稿と返信」で確認できます。閲覧用のCookieは発行から30日間有効で、別のブラウザには移行できません。Cookieを消すと履歴を開けなくなりますが、投稿や返信は削除されません。
   </p>
 </main>
-<script nonce="${nonce}">(${taskClient.toString()})();</script>
+<script nonce="${nonce}">(${taskClient.toString()})(${MVP_CAPACITY.swarmMembers});</script>
 </body>
 </html>`;
   return new Response(html, {headers:{

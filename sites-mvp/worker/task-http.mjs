@@ -1,9 +1,11 @@
+import { MVP_CAPACITY } from './capacity.mjs';
+
 // A browser capability is independent of MCP tickets and never appears in JSON.
 const COOKIE = '__Host-evobubble_tasks';
 const DAY = 86_400_000, TTL = 30 * DAY, MAX_BYTES = 8192;
 const AUTOMATIC_FRESH_MS = 7 * DAY;
-const MAX_SESSIONS = 4096, ISSUES_PER_MIN = 60, CALLS_PER_MIN = 60;
-const DIRECTORY_PAGE = 64, MAX_SWARM_MEMBERS = 80;
+const {browserSessions:MAX_SESSIONS,browserIssuancePerRollingMinute:ISSUES_PER_MIN,
+  browserCallsPerCalendarMinute:CALLS_PER_MIN,directoryPage:DIRECTORY_PAGE,swarmMembers:MAX_SWARM_MEMBERS}=MVP_CAPACITY;
 const NOW = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const MINUTE = 'CAST(' + NOW + '/60000 AS INTEGER)';
 const HEX_ID = /^[0-9a-f]{32}$/;

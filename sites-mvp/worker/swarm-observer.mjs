@@ -3,8 +3,8 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP}=MVP_SWARM_LIMITS;
-const GROUP_CAP=128, WINDOW=86400000;
+const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP,groups:GROUP_CAP}=MVP_SWARM_LIMITS;
+const WINDOW=86400000;
 const TICK_RATE=900000, LEASE_MS=60000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const HIGH_SEQ="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
