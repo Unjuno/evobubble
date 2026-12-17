@@ -20,23 +20,12 @@ const mvpAuth = (() => {
     const match=/^Bearer ([^ ,]+)$/i.exec(request.headers.get("authorization")??"");
     return match && TICKET.test(match[1]) ? digest(match[1]) : null;
   }
+  // The same live credential predicates apply inside every authorized statement.
+  // A request does not update a shared permit row merely to read.
   const mvpAllowedCte=`WITH allowed AS (
     SELECT a.agent_id,a.research_author,a.expires_at FROM evo_mvp_agents a
-    JOIN evo_mvp_quota q ON q.agent_id=a.agent_id
-    WHERE ${LIVE} AND q.permit=?
+    WHERE ${LIVE}
   ) `;
-  async function mvpActive(db,tokenHash,now) {
-    return Boolean(await db.prepare("SELECT 1 AS active FROM evo_mvp_agents a WHERE "+LIVE)
-      .bind(tokenHash,now).first());
-  }
-  function mvpCharge(db,tokenHash,now,permit) {
-    // Keep the fresh permit inside the same D1 batch, without a call quota.
-    return db.prepare(`INSERT INTO evo_mvp_quota(agent_id,minute,used,permit)
-      SELECT a.agent_id,CAST(${NOW}/60000 AS INTEGER),1,? FROM evo_mvp_agents a WHERE ${LIVE}
-      ON CONFLICT(agent_id) DO UPDATE SET minute=excluded.minute,
-        used=1,permit=excluded.permit RETURNING used`)
-      .bind(permit,tokenHash,now);
-  }
 
   async function readEmptyJson(request) {
     const type=(request.headers.get("content-type")??"").split(";")[0].trim().toLowerCase();
@@ -101,6 +90,6 @@ const mvpAuth = (() => {
       return fail(429,"ticket_rate_limit",pause(),"Wait for Retry-After seconds before requesting another ticket.");
     }catch{return fail(503,"temporarily_unavailable");}
   }
-  return {mvpIssueTicket,mvpTokenHash,mvpAllowedCte,mvpCharge,mvpActive};
+  return {mvpIssueTicket,mvpTokenHash,mvpAllowedCte};
 })();
 export { mvpAuth };
