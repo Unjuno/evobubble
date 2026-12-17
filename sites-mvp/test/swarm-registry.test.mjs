@@ -119,11 +119,11 @@ test('failed member insertion rolls back both new swarm and roster change', asyn
   assert.deepEqual(roster(first), [a,b].sort());
 });
 
-test('full MVP enrollment capacity fits the statement budget', async t => {
-  const {db,agents,roster} = setup(t,65);
+test('largest permitted roster fits the statement budget', async t => {
+  const {db,agents,roster} = setup(t,81);
   await assert.rejects(applySwarmDetection(db, detection(agents,10)));
-  const first = await applySwarmDetection(db, detection(agents.slice(0,64),11));
-  assert.deepEqual(roster(first),agents.slice(0,64).sort());
+  const first = await applySwarmDetection(db, detection(agents.slice(0,80),11));
+  assert.deepEqual(roster(first),agents.slice(0,80).sort());
   const next = await applySwarmDetection(db, {...ref(first), ...detection(agents.slice(1),12)});
   assert.deepEqual(roster(next),agents.slice(1).sort());
 });

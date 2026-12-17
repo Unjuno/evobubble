@@ -6,7 +6,7 @@ import { planSwarmContinuity } from '../worker/swarm-continuity.mjs';
 import { applySwarmDetection } from '../worker/swarm-registry.mjs';
 
 const DAY = 86_400_000;
-const ids = Array.from({length:66}, (_,i) => 'agent-' + i.toString(16).padStart(36, '0'));
+const ids = Array.from({length:82}, (_,i) => 'agent-' + i.toString(16).padStart(36, '0'));
 const [a,b,c,d,e,f,g] = ids;
 const key = n => n.toString(16).padStart(32, '0');
 const candidate = (agent_ids, label = '画像と音') => ({label,agent_ids});
@@ -89,7 +89,7 @@ test('malformed observations throw instead of retiring current groups', () => {
     () => run([row(1,[a,b])],[candidate([a])]),
     () => run([row(1,[a,b])],[candidate([a,b]),candidate([b,a],'duplicate')]),
     () => run([row(1,[a,b])],[candidate([a,b],'\u0000')]),
-    () => run([row(1,[a,b])],[candidate(ids.slice(0,65))]),
+    () => run([row(1,[a,b])],[candidate(ids.slice(0,81))]),
     () => run([row(1,[a,b]),row(1,[c,d])],[]),
     () => run([row(1,[a,b],{revision:0})],[]),
     () => run([row(1,[a,b],{swarm_id:null})],[]),

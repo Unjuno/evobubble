@@ -1,8 +1,8 @@
 // Pure, deterministic candidate detection. An interaction is a trusted adapter's
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
-const MAX_EVENTS = 4096;
-const MAX_ACTORS = 64;
+const MAX_EVENTS = 16_384;
+const MAX_ACTORS = 128;
 const DAY_MS = 86_400_000;
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;
 const tooLarge = () => new RangeError('swarm_observation_too_large');
@@ -105,6 +105,7 @@ export function detectSwarmCandidates(interactions, options) {
   const blocks = graphBlocks(graph), rejected = {bridges:0,low_density:0}, candidates = [];
   for (const {ids,edgeCount} of blocks) {
     const n = ids.length;
+    if (n > 80) throw tooLarge();
     if (n === 2 && ids.some(id => graph.get(id).size > 1)) { rejected.bridges++; continue; }
     // At least 60% of possible bilateral pairs. Compare integral counts.
     if (n >= 3 && 10*edgeCount < 3*n*(n-1)) { rejected.low_density++; continue; }

@@ -1,6 +1,6 @@
 // EvoBubble MVP-only identities; never shares the v9 or native user credential namespace.
 const mvpAuth = (() => {
-  const MAX_ACTIVE=64, MAX_LIFETIME=4096, NEW_PER_MIN=8;
+  const MAX_ACTIVE=128, MAX_LIFETIME=8192, NEW_PER_MIN=8;
   const TTL=30*86_400_000, BODY_LIMIT=512;
   const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
   const LIVE="a.token_hash=? AND a.revoked_at IS NULL AND a.expires_at>max(?,"+NOW+")";

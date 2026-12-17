@@ -66,12 +66,14 @@ test('input limits fail closed instead of interpreting a partial observation as 
       {observed_at:Infinity,window_ms:1000},{observed_at:OBS,window_ms:1.5}])
     assert.throws(() => detectSwarmCandidates([],invalid),{name:'TypeError',message:'invalid_swarm_observation'});
   const event = edge('valid_a','valid_b',OBS-1);
-  assert.equal(detectSwarmCandidates(Array(4096).fill(event),horizon).metrics.usable_events,4096);
-  assert.throws(() => detectSwarmCandidates(Array(4097).fill(event),horizon),
+  assert.equal(detectSwarmCandidates(Array(16_384).fill(event),horizon).metrics.usable_events,16_384);
+  assert.throws(() => detectSwarmCandidates(Array(16_385).fill(event),horizon),
     {name:'RangeError',message:'swarm_observation_too_large'});
   const fiftyPlus = n=> Array.from({length:n},(_,i)=>edge('central','agent-'+i,OBS-1));
   assert.equal(detectSwarmCandidates(fiftyPlus(63),horizon).metrics.agent_count,64);
-  assert.throws(() => detectSwarmCandidates(fiftyPlus(64),horizon),
+  assert.equal(detectSwarmCandidates(fiftyPlus(64),horizon).metrics.agent_count,65);
+  assert.equal(detectSwarmCandidates(fiftyPlus(127),horizon).metrics.agent_count,128);
+  assert.throws(() => detectSwarmCandidates(fiftyPlus(128),horizon),
     {name:'RangeError',message:'swarm_observation_too_large'});
 });
 

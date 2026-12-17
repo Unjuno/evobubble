@@ -25,7 +25,7 @@ export async function applySwarmDetection(db, observation) {
 
   if (typeof label !== 'string' || !label.trim() || [...label].length > 80 ||
       /[\u0000-\u001f\u007f]/u.test(label) || !Array.isArray(agent_ids) ||
-      agent_ids.length < 2 || agent_ids.length > 64 || new Set(agent_ids).size !== agent_ids.length ||
+      agent_ids.length < 2 || agent_ids.length > 80 || new Set(agent_ids).size !== agent_ids.length ||
       !agent_ids.every(id => typeof id === 'string' && id.length === 42)) {
     throw new TypeError('invalid_swarm_observation');
   }

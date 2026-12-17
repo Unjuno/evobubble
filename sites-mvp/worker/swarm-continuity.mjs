@@ -7,7 +7,7 @@ const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const ms = n => Number.isSafeInteger(n) && n >= 0;
 function invalid() { throw new TypeError('invalid_swarm_snapshot'); }
 function members(input, active = true) {
-  if (!Array.isArray(input) || input.length > 64 || (active && input.length < 2)) invalid();
+  if (!Array.isArray(input) || input.length > 80 || (active && input.length < 2)) invalid();
   const sorted = [...input];
   if (!sorted.every(id => typeof id === 'string' && id.length === 42) ||
       new Set(sorted).size !== sorted.length) invalid();
