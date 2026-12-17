@@ -682,24 +682,24 @@ test('only eligible board reads can enqueue a read-only pending check',needsBuil
 
 test('expired automatic histories do not exhaust the live observer registry',needsBuild,async t=>{
   const b=await setup(t);
-  const {ids}=addCapacityFixture(b,2);
+  const {ids}=addCapacityFixture(b,4);
   const group=b.sql.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,?)');
   const member=b.sql.prepare('INSERT INTO evo_mvp_swarm_members VALUES(?,1,?)');
   for(let i=0;i<131;i++){
     const key=hex(i+7000),cutoff=b.now()-7*day;
-    group.run(key,'Stored automatic roster',i===130?cutoff+1:i===129?cutoff:cutoff-1,1);
-    for(const a of ids)member.run(key,a);
+    group.run(key,'Stored automatic roster',i===130?cutoff+2:i===129?cutoff:cutoff-1,1);
+    for(const a of ids.slice(0,2))member.run(key,a);
   }
   const manual=hex(7100+1000);
   group.run(manual,'A manual destination',b.now()-15*day,0);
-  for(const a of ids)member.run(manual,a);
+  for(const a of ids.slice(2))member.run(manual,a);
   const contents=()=>b.sql.prepare('SELECT * FROM evo_mvp_swarms WHERE swarm_id BETWEEN ? AND ? ORDER BY swarm_id')
     .all(hex(7000),hex(7130));
   const original=contents();
   // A previously sent task remains tied to its original frozen group revision.
   b.sql.prepare('INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at) VALUES(?,?,?,?,?,?,?)')
     .run(hex(9000),'a'.repeat(64),hex(7000),1,'Historical task','historic_task',b.now()-8*day);
-  for(const id of ids)b.sql.prepare('INSERT INTO evo_mvp_task_recipients VALUES(?,?)').run(hex(9000),id);
+  for(const id of ids.slice(0,2))b.sql.prepare('INSERT INTO evo_mvp_task_recipients VALUES(?,?)').run(hex(9000),id);
   const recipients=b.sql.prepare('SELECT * FROM evo_mvp_task_recipients ORDER BY task_id, agent_id');
   const before=recipients.all();
   b.partialPair();
