@@ -15,7 +15,10 @@ function taskClient() {
   }).format(ms);
   const validId = id => typeof id === 'string' && /^[a-f0-9]{32}$/.test(id);
   let swarms = [], tasks = [], chosen = null, current = null;
-  let busy = false, readVersion = 0, lastAttempt;
+  let busy = false, readVersion = 0;
+  // Only ambiguous receipts live here, in this page, up to the daily post limit.
+  const pending = new Map();
+  const maxPending = 24;
 
   async function call(suffix, payload) {
     const response = await fetch(endpoint + suffix, {
@@ -96,8 +99,12 @@ function taskClient() {
       if (data.id !== id || !Array.isArray(data.replies)) throw new Error('detail');
       el('question').textContent = data.prompt;
       const summary = tasks.find(t => t.id === id);
-      if (summary && !summary.created_at) {
-        summary.created_at = data.created_at;
+      if (!summary?.created_at) {
+        // A replay can predate newer posts. Keep the server's existing order.
+        const rest = tasks.filter(t => t.id !== id);
+        const at = rest.findIndex(t => t.created_at <= data.created_at);
+        rest.splice(at < 0 ? rest.length : at, 0, {id,prompt:data.prompt,created_at:data.created_at});
+        tasks = rest.slice(0,20);
         history();
       }
       const group = swarms.find(s => s.swarm_id === data.swarm_id && s.revision === data.revision);
@@ -181,8 +188,12 @@ function taskClient() {
     const fields = {swarm_id, revision, prompt:prompt.value.trim()};
     // A failed POST response doesn't mean the server missed the write.
     const key = JSON.stringify(fields);
-    if (lastAttempt?.key !== key) lastAttempt = {key, request_id:crypto.randomUUID()};
-    const payload = {...fields, request_id:lastAttempt.request_id};
+    if (!pending.has(key) && pending.size >= maxPending) {
+      note.textContent = '未確認の投稿が多いため、「一覧を更新」で投稿履歴を確認し、同じ投稿先・本文で再試行してください。ページの再読み込みで再試行情報は失われます。';
+      note.focus();
+      return;
+    }
+    const payload = {...fields, request_id:pending.get(key) ?? crypto.randomUUID()};
     busy = true;
     sync();
     send.textContent = '投稿中…';
@@ -190,21 +201,26 @@ function taskClient() {
     try {
       const result = await call('', payload);
       if (!validId(result.id)) throw new Error('invalid response');
-      tasks = [{...fields,id:result.id},...tasks.filter(t => t.id !== result.id)].slice(0,20);
-      lastAttempt = null;
+      if (!tasks.some(t => t.id === result.id) && (!result.replayed || tasks.length < 20)) {
+        tasks = [{...fields,id:result.id},...tasks].slice(0,20);
+      }
+      pending.delete(key);
       prompt.value = '';
       await open(result.id, true);
     } catch (error) {
-      if (error.status === 409) {
-        lastAttempt = null;
+      if (error.status === 409 && (error.code === 'stale_swarm' || error.code === 'request_conflict')) {
+        pending.delete(key);
         await load(true);
-        if (error.code === 'request_conflict') note.textContent = '投稿履歴を確認してから、投稿先を選び直してください。';
+        if (error.code === 'request_conflict' && swarms.length) note.textContent = '投稿履歴を確認してから、投稿先を選び直してください。';
+      } else if (error.status === 409 && error.code === 'task_capacity') {
+        note.textContent = '投稿数が上限に達したため、投稿できません。';
       } else {
+        if (![400,403,429].includes(error.status)) pending.set(key,payload.request_id);
         if (error.status === 403) {
           resetLists();
           el('history-state').textContent = '一覧を更新してください。';
         }
-        note.textContent = failure(error, '投稿を確認できませんでした。同じ内容のまま再試行できます。');
+        note.textContent = failure(error, '投稿結果が不明です。「一覧を更新」で投稿履歴を確認してください。同じ投稿先・本文で再試行できます。');
       }
       note.focus();
     } finally {

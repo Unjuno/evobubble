@@ -5,6 +5,7 @@ import {readFileSync, readdirSync} from 'node:fs';
 import {DatabaseSync} from 'node:sqlite';
 import {resolve, join} from 'node:path';
 import test from 'node:test';
+import {setTimeout as deadline} from 'node:timers';
 
 const compiled = process.env.MVP_TEST_WORKER;
 const worker = (await import(compiled
@@ -25,6 +26,7 @@ const cases = [
   ['ineligible refresh', 'claim', 'cooldown'],
   ...['snapshot', 'commit', 'cleanup'].map(stage => [stage+' parked', stage, 'park']),
   ['fallback during cleanup', 'cleanup', 'park', 'absent'],
+  ['fallback timer unavailable', 'claim', 'park', 'noTimer'],
   ['throwing accessor during snapshot', 'snapshot', 'park', 'getter'],
 ];
 
@@ -108,9 +110,14 @@ for (const [label, target, fault, context = 'normal'] of cases) {
         }
       },
     };
+    // Keep the test deadline independent of the Worker's optional fallback timer.
+    if (context === 'noTimer') {
+      t.mock.method(globalThis, 'setTimeout', () => { throw Error('timer unavailable'); });
+    }
     const ctx = {
       normal:{waitUntil(p) { pending.push(p); }},
       absent:undefined,
+      noTimer:undefined,
       getter:{get waitUntil() { throw Error('unavailable context'); }},
     }[context];
     const env = {DB, EVO_AGENT_MVP_ENABLED:'1', EVO_AGENT_MVP_SWARMS_ENABLED:'1'};
@@ -124,7 +131,7 @@ for (const [label, target, fault, context = 'normal'] of cases) {
       let timer;
       try {
         return await Promise.race([worker.fetch(req, env, ctx), new Promise((_, reject) => {
-          timer = setTimeout(() => reject(Error('receipt blocked by '+label)), 1500);
+          timer = deadline(() => reject(Error('receipt blocked by '+label)), 1500);
         })]);
       } finally { clearTimeout(timer); }
     }
