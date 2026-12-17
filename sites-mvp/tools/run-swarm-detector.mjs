@@ -8,7 +8,7 @@ import { planSwarmContinuity } from '../worker/swarm-continuity.mjs';
 import { applySwarmDetection } from '../worker/swarm-registry.mjs';
 import { readSwarmObservations,swarmObservationWindow } from './swarm-observations.mjs';
 
-const {groups:GROUPS_MAX,members:MEMBERS_MAX}=MVP_SWARM_LIMITS;
+const {groups:GROUPS_MAX}=MVP_SWARM_LIMITS;
 // In-memory watermark also orders empty ticks that never touch a registry row.
 const lastObservation = new WeakMap();
 
@@ -17,10 +17,9 @@ function readCurrent(sqlite) {
     WHERE active=1 ORDER BY swarm_id LIMIT ?`).all(GROUPS_MAX+1);
   if (rows.length>GROUPS_MAX) throw new RangeError('swarm_registry_too_large');
   const members=sqlite.prepare(`SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=? AND revision=?
-    ORDER BY agent_id LIMIT ?`);
+    ORDER BY agent_id`);
   return rows.map(row=>{
-    const agent_ids=members.all(row.swarm_id,row.revision,MEMBERS_MAX+1).map(x=>x.agent_id);
-    if (agent_ids.length>MEMBERS_MAX) throw new RangeError('swarm_registry_too_large');
+    const agent_ids=members.all(row.swarm_id,row.revision).map(x=>x.agent_id);
     return {...row,agent_ids};
   });
 }
