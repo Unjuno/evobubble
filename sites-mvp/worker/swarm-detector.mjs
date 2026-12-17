@@ -4,7 +4,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
 export const MVP_SWARM_LIMITS = Object.freeze({events:MVP_CAPACITY.swarmEvents,
-  groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs,
+  registryPage:MVP_CAPACITY.registryPage,freshMs:MVP_CAPACITY.swarmFreshMs,
   windowMs:MVP_CAPACITY.swarmWindowMs,minSpanMs:MVP_CAPACITY.swarmMinDirectionSpanMs,
   attemptMs:MVP_CAPACITY.swarmAttemptIntervalMs});
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;

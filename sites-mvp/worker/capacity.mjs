@@ -2,7 +2,7 @@
 export const MVP_CAPACITY=Object.freeze({
   directoryPage:64,
   feedCandidates:200,
-  swarmGroups:128,
+  registryPage:128, // Complete-snapshot fast path, not an installation-wide group limit.
   swarmFreshMs:7*86_400_000,
   swarmWindowMs:48*3_600_000,
   swarmMinDirectionSpanMs:3_600_000,
