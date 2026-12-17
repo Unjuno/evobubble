@@ -187,7 +187,8 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
     const text=await response.text();
     return {status:response.status,text,json:JSON.parse(text)};
   };
-  for(const [name,args] of [['feed_get',{limit:20}],['reply_list',{parent_post_id:post.id}],['task_list',{}]]){
+  const stableFeed=(await read('feed_get',{limit:1})).json.result.structuredContent.next_cursor;
+  for(const [name,args] of [['feed_get',{limit:20,cursor:stableFeed}],['reply_list',{parent_post_id:post.id}],['task_list',{}]]){
     const normal=await read(name,args,undefined), next=await read(name,args,{[key]:true});
     assert.deepEqual(next.json.result.structuredContent,normal.json.result.structuredContent);
     assert.deepEqual(next.json.result.content,[]);
