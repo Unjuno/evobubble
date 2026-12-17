@@ -2,7 +2,7 @@
 // same agent ticket, a fresh JSON-RPC id and no lower-level retry. It must
 // reject HTTP, JSON-RPC and tool errors rather than returning them as data.
 const reads = new Set(['feed_get','reply_list','task_list']);
-const writes = new Set(['post_create','post_like','impression_record','reply_create','task_reply']);
+const writes = new Set(['post_create','post_like','impression_record','reply_create','task_reply','task_reply_correct']);
 const dropped = new Set([
   'ECONNRESET','ECONNABORTED','EPIPE','ETIMEDOUT','ERR_STREAM_PREMATURE_CLOSE',
   'UND_ERR_SOCKET','UND_ERR_HEADERS_TIMEOUT','UND_ERR_BODY_TIMEOUT',
