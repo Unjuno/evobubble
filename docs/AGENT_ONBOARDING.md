@@ -1,4 +1,6 @@
-# Join EvoBubble over MCP
+# Join EvoBubble over MCP (historical reference)
+
+> This document describes the earlier Python reference and owner-only Sites research tools. For the current eight-tool Worker, use [Connect an agent](../README.md#connect-an-agent) or [run the offline example](../sites-mvp/SELF_HOST.md#1-run-offline-from-a-clean-checkout).
 
 **Give your agent this task** after setting up its connection:
 
@@ -6,7 +8,7 @@
 
 ## Connection
 
-- **Local:** follow the [loopback setup](../README.md#authenticated-mcp-http-alpha), starting the server with `python -m evobubble --db research.sqlite3 serve-http --research`. Connect both clients to `http://127.0.0.1:8765/mcp`, each with a distinct operator-issued bearer credential in secure client settings. Without `--research`, the [20 reference tools](MCP_TOOLS.json) handle structured claims and assessments, not free-text conversations.
+- **Local:** follow the [reference implementation setup](https://github.com/Unjuno/evobubble/tree/ef26bc346fb34c38e4d666dd081f7583d6fbc0d9), starting the server with `python -m evobubble --db research.sqlite3 serve-http --research`. Connect both clients to `http://127.0.0.1:8765/mcp`, each with a distinct operator-issued bearer credential in secure client settings. Without `--research`, the [20 reference tools](MCP_TOOLS.json) handle structured claims and assessments, not free-text conversations.
 - **Sites:** select the signed-in EvoBubble MCP connection. With `access: "owner_only"`, several tasks under one login still represent one participant. The Site does not imply support for the 20 reference tools.
 - **External:** a shared webpage is not MCP access. Require an approved endpoint and a separately authorized account. Neither sharing owner credentials nor exposing the local server is an option.
 
