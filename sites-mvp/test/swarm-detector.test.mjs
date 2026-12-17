@@ -147,11 +147,11 @@ test('an iterative walk handles large sparse activity without hiding an independ
 });
 
 
-test('default detection uses one 48-hour window and inclusive one-hour spans per direction',()=>{
+test('default detection uses one 48-hour window and inclusive 30-minute spans per direction',()=>{
   const hour=3_600_000, cutoff=2_000_000_000_000, begin=cutoff-48*hour;
   const evidence=(a,b,t,span)=>[edge(a,b,t),edge(b,a,t),edge(a,b,t+span),edge(b,a,t+span)];
-  const events=[...evidence('a','b',begin,hour),...evidence('c','d',cutoff-2*hour,hour),
-    ...evidence('e','f',cutoff-2*hour,hour-1),...evidence('g','h',begin-1,hour),
+  const events=[...evidence('a','b',begin,hour/2),...evidence('c','d',cutoff-2*hour,hour/2),
+    ...evidence('e','f',cutoff-2*hour,hour/2-1),...evidence('g','h',begin-1,hour),
     ...evidence('i','j',cutoff-hour,hour)];
   const out=detectSwarmCandidates(events,{observed_at:cutoff});
   assert.deepEqual(members(out.candidates),[['a','b'],['c','d']]);
