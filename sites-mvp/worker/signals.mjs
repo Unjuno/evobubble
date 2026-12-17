@@ -2,11 +2,10 @@
 const MVP_SIGNAL_POST = /^[0-9a-f]{32}$/;
 const MVP_SIGNAL_REQUEST = /^[A-Za-z0-9_-]{8,64}$/;
 const MVP_SIGNAL_KINDS = new Map([
-  ["post_like", { table: "evo_mvp_like_requests", perDay: 32 }],
-  ["impression_record", { table: "evo_mvp_impressions", perDay: 96 }],
+  ["post_like", { table: "evo_mvp_like_requests" }],
+  ["impression_record", { table: "evo_mvp_impressions" }],
 ]);
 const MVP_SIGNAL_CLOCK = "(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
-const MVP_SIGNAL_DAY = "(CAST(" + MVP_SIGNAL_CLOCK + "/86400000 AS INTEGER)*86400000)";
 const MVP_SIGNAL_SCHEMA = (name, description) => ({
   name, description,
   inputSchema: {
@@ -36,10 +35,9 @@ export function parseSignal(name, args) {
 
 export function signalStatements(db, bind, op, allowedCteString) {
   // Table/identifier strings come only from fixed source constants.
-  const { table, perDay } = MVP_SIGNAL_KINDS.get(op.name);
+  const { table } = MVP_SIGNAL_KINDS.get(op.name);
   const key = op.requestId;
   const current = "s.actor_id=a.agent_id AND s.request_id=?";
-  const daily = "(SELECT COUNT(*) FROM " + table + " q WHERE q.actor_id=a.agent_id AND q.created_at>=" + MVP_SIGNAL_DAY + ")";
   const allowed = allowedCteString.trimEnd() + " ";
   const fields = "(actor_id,post_id,created_at,request_id)";
   const values = "SELECT a.agent_id,p.id," + MVP_SIGNAL_CLOCK + ",?";
@@ -47,17 +45,17 @@ export function signalStatements(db, bind, op, allowedCteString) {
     db.prepare(allowed + "INSERT INTO " + table + fields + " " + values +
       " FROM allowed a JOIN evo_mvp_posts p ON p.id=? " +
       "WHERE NOT EXISTS(SELECT 1 FROM " + table + " s WHERE " + current + ") " +
-      "AND " + daily + "<? RETURNING post_id"
-    ).bind(...bind, key, op.postId, key, perDay),
+      "RETURNING post_id"
+    ).bind(...bind, key, op.postId, key),
     db.prepare(allowed +
       "SELECT s.post_id AS stored_post, " +
       "(SELECT COUNT(*) FROM evo_mvp_likes k WHERE k.post_id=s.post_id) AS like_count, " +
       "(SELECT COUNT(*) FROM evo_mvp_impressions v WHERE v.post_id=s.post_id) AS impression_count, " +
       "CASE WHEN s.seq IS NOT NULL THEN NULL " +
       "WHEN p.id IS NULL THEN 'not_found' " +
-      "WHEN " + daily + ">=? THEN 'daily_signal_limit' ELSE 'signal_unavailable' END AS refusal " +
+      "ELSE 'signal_unavailable' END AS refusal " +
       "FROM allowed a LEFT JOIN evo_mvp_posts p ON p.id=? LEFT JOIN " + table + " s ON " + current
-    ).bind(...bind, perDay, op.postId, key),
+    ).bind(...bind, op.postId, key),
   ];
 }
 
