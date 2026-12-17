@@ -9,12 +9,14 @@ test('operating documents match the shared admission and observation policy',()=
   const commas=n=>n.toLocaleString('en-US');
   const row=label=>ops.split('\n').find(x=>x.startsWith('| '+label));
   for(const [label,phrases] of [
-    ['Observer:',[q.swarmGroups+' active groups',commas(q.swarmEvents)+' raw',q.swarmMembers+' members']],
-    ['Recipient directory:',[q.directoryPage+' groups per page','2–'+q.swarmMembers+' recipients']],
+    ['Observer:',[q.swarmGroups+' active groups',commas(q.swarmEvents)+' raw']],
+    ['Recipient directory:',[q.directoryPage+' groups per page']],
   ]) {
     const line=row(label); assert.ok(line,label);
     for(const phrase of phrases)assert.ok(line.includes(phrase),label+': '+phrase);
   }
+  assert.equal(Object.hasOwn(q,'swarmMembers'),false,'no fixed receiver admission limit in the repository');
+  assert.match(ops,/repository line.*(?:no fixed|does not set a fixed).*roster-size/i);
   assert.ok(read('drizzle/0000_mvp_ticket_auth.sql').includes('used BETWEEN 1 AND 8'), 'historical gate remains unchanged');
   assert.match(read('drizzle/0005_tasks.sql'),/used BETWEEN 1 AND 60/,'historical browser schema remains unchanged');
   assert.match(read('../README.md'),/sites-mvp\/OPERATIONS\.md/);

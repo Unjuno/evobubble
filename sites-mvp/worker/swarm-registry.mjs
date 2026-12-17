@@ -1,5 +1,3 @@
-import { MVP_CAPACITY } from './capacity.mjs';
-
 // Trusted detector output only. Not a request handler, MCP tool or classifier.
 // A detector identifies continuity with the previous {swarm_id, revision}.
 // A new observation omits both. A split/merge can retire old identities and
@@ -27,13 +25,15 @@ export async function applySwarmDetection(db, observation) {
 
   if (typeof label !== 'string' || !label.trim() || [...label].length > 80 ||
       /[\u0000-\u001f\u007f]/u.test(label) || !Array.isArray(agent_ids) ||
-      agent_ids.length < 2 || agent_ids.length > MVP_CAPACITY.swarmMembers || new Set(agent_ids).size !== agent_ids.length ||
+      agent_ids.length < 2 || new Set(agent_ids).size !== agent_ids.length ||
       !agent_ids.every(id => typeof id === 'string' && id.length === 42)) {
     throw new TypeError('invalid_swarm_observation');
   }
   const id = creating ? crypto.randomUUID().replaceAll('-', '') : swarm_id;
   const title = label.trim();
-  const incoming = 'WITH incoming(agent_id) AS (VALUES ' + agent_ids.map(() => '(?)').join(',') + ') ';
+  // One parameter carries the complete revision. No replicated placeholders or partial insertion.
+  const incoming = 'WITH incoming(agent_id) AS (SELECT value FROM json_each(?)) ';
+  const rosterJson=JSON.stringify(agent_ids);
   // Validate inside the same write as the revision check. Do not silently
   // filter out invalid or revoked members and publish a smaller group.
   const eligible = `(SELECT count(*) FROM incoming i JOIN evo_mvp_agents a ON a.agent_id=i.agent_id
@@ -42,7 +42,7 @@ export async function applySwarmDetection(db, observation) {
   const change = creating
     ? db.prepare(incoming + `INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active)
         SELECT ?,1,?,?,1 WHERE ` + eligible + SWARM_RETURN)
-      .bind(...agent_ids, id, title, observed_at, ...checks)
+      .bind(rosterJson, id, title, observed_at, ...checks)
     : db.prepare(incoming + `, previous AS (
         SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=? AND revision=?
       ) UPDATE evo_mvp_swarms SET
@@ -50,7 +50,7 @@ export async function applySwarmDetection(db, observation) {
           AND NOT EXISTS (SELECT agent_id FROM previous EXCEPT SELECT agent_id FROM incoming)
           THEN revision ELSE revision+1 END,
         label=?,updated_at=?` + SWARM_CURRENT + ' AND ' + eligible + SWARM_RETURN)
-      .bind(...agent_ids, id, revision, title, agent_ids.length, title, observed_at, ...guard, ...checks);
+      .bind(rosterJson, id, revision, title, agent_ids.length, title, observed_at, ...guard, ...checks);
 
   // A successful change publishes all recipients in the same D1 transaction.
   // A refresh keeps its old revision. A losing writer can never append to an
@@ -60,7 +60,7 @@ export async function applySwarmDetection(db, observation) {
     WHERE s.swarm_id=? AND s.revision=? AND s.updated_at=? AND s.active=1
       AND NOT EXISTS (SELECT 1 FROM evo_mvp_swarm_members m
         WHERE m.swarm_id=s.swarm_id AND m.revision=s.revision)`)
-    .bind(...agent_ids, id, creating ? 1 : revision+1, observed_at);
+    .bind(rosterJson, id, creating ? 1 : revision+1, observed_at);
   return commitDetection(db, [change,append]);
 }
 
