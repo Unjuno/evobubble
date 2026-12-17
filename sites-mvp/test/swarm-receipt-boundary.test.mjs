@@ -75,10 +75,12 @@ for (const [label, target, fault, context = 'normal'] of cases) {
         const sql = steps[0].sql;
         const stage = steps.some(s => s.sql.includes('SELECT 1 AS permitted FROM allowed')) ? 'primary'
           : steps.some(s => s.sql.includes('SET fence=')) ? 'claim'
-          : sql.includes('evo_mvp_replies_detection_time') && sql.startsWith('WITH recent AS MATERIALIZED') ? 'snapshot'
+          : sql.includes('FROM sqlite_schema') && sql.includes("'evo_mvp_swarm_scan','evo_mvp_swarm_scan_pair'") ? 'capability'
+          : steps.some(s => s.sql.includes('evo_mvp_replies_detection_time') && s.sql.startsWith('WITH recent AS MATERIALIZED')) ? 'snapshot'
           : sql.includes('SET observed_at=') ? 'commit'
           : sql.includes('SET lease_until=0') ? 'cleanup' : 'unknown';
         stages.push(stage);
+        if (stage === 'capability') assert.equal(saved().length,1,'migration state was checked before durable reply');
         if (stage === 'claim') {
           assert.equal(steps.length, 2, 'bootstrap and claim must share one batch');
           assert.match(steps[0].sql, /^INSERT\s+INTO\s+evo_mvp_swarm_ticks\b[\s\S]*ON\s+CONFLICT\b[\s\S]*DO\s+NOTHING/i);
@@ -157,7 +159,7 @@ for (const [label, target, fault, context = 'normal'] of cases) {
     assert.equal(triggered, 1, 'fixture did not reach '+target);
     assert.equal(committedBeforeFault, true, 'observer ran before the reply was persisted');
     assert.equal(stages.includes('unknown'), false);
-    if (target === 'claim') assert.deepEqual(stages, ['primary','claim']);
+    if (target === 'claim') assert.deepEqual(stages, ['primary','capability','claim']);
     if (rollback) assert.deepEqual(rollbackEvidence, fault === 'insert_rollback'
       ? ['synthetic bootstrap failure'] : [1, 'synthetic bootstrap failure']);
     const tickAfterFirst = tick();
