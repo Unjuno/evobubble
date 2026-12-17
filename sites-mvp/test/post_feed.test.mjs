@@ -39,9 +39,12 @@ assert.equal(db.prepare("SELECT count(*) AS n FROM evo_mvp_posts").get().n,2);
 const rest=Array.from({length:4},(_,i)=>call("a","post_create",{request_id:"valid_key_"+i,body:"Clean post "+i}).id);
 db.prepare("INSERT INTO evo_mvp_likes(actor_id,post_id) VALUES('a',?),('b',?)").run(rest.at(-1),b.id);
 db.prepare("INSERT INTO evo_mvp_impressions(actor_id,post_id) VALUES('a',?),('b',?),('b',?)").run(rest.at(-1),rest.at(-1),rest.at(-1));
+// Keep self receipts in aggregate counts; only the other author trains this reader.
+db.prepare("INSERT INTO evo_mvp_likes(actor_id,post_id) VALUES('a',?)").run(b.id);
+db.prepare("INSERT INTO evo_mvp_impressions(actor_id,post_id) VALUES('a',?)").run(b.id);
 let detected=false;
 const page=call("a","feed_get",{limit:3},({posts,likes,impressions})=>{
-  assert.deepEqual(likes,[{post_id:rest.at(-1),body:"Clean post 3"}]);
+  assert.deepEqual(likes,[{post_id:b.id,body:x.body}]);
   assert.deepEqual(impressions,likes);detected=true;
   return posts.reverse().map((p)=>({...p,body:"not actual",private_score:1000}));
 });
