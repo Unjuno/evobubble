@@ -3,6 +3,7 @@ import http.client
 import importlib.util
 from pathlib import Path
 import unittest
+from unittest import mock
 from urllib.error import HTTPError
 
 
@@ -65,6 +66,41 @@ class ReceiptClientTest(unittest.TestCase):
             self.assertIs(result.exception, failure)
             self.assertEqual(calls, ["feed_get"])
 
+
+
+    def test_read_backoff_budget_and_cancellation_without_a_second_write(self):
+        logical_time = [10.0]
+        sleeps = []
+        def sleep(delay):
+            sleeps.append(delay)
+            logical_time[0] += delay
+
+        with mock.patch.object(CLIENT.time, "monotonic", side_effect=lambda: logical_time[0]), \
+             mock.patch.object(CLIENT.time, "sleep", side_effect=sleep), \
+             mock.patch.object(CLIENT.random, "randint", return_value=100):
+            attempts = []
+            def send_read(tool, args):
+                attempts.append((tool, args))
+                if len(attempts) < 3:
+                    raise http.client.RemoteDisconnected()
+                return {"items": []}
+            self.assertEqual(CLIENT.call_with_receipt(send_read, "feed_get", {"limit": 7}), {"items": []})
+            self.assertEqual(attempts, [("feed_get", {"limit": 7})] * 3)
+            self.assertAlmostEqual(sum(sleeps), .300)
+
+            future = logical_time[0] + .03
+            write_calls = []
+            def send_write(tool, args):
+                write_calls.append((tool, args))
+                raise http.client.IncompleteRead(b"synthetic partial")
+            with self.assertRaises(CLIENT.ResultUnknown):
+                CLIENT.call_with_receipt(send_write, "post_like",
+                    {"post_id": "a"*32, "request_id": "retry-key"}, deadline=future)
+            self.assertEqual(len(write_calls), 1)
+            with self.assertRaises(InterruptedError):
+                CLIENT.call_with_receipt(send_write, "post_like",
+                    {"post_id": "a"*32, "request_id": "retry-key"}, cancelled=lambda: True)
+            self.assertEqual(len(write_calls), 1)
 
 if __name__ == "__main__":
     unittest.main()

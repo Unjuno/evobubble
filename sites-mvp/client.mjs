@@ -86,24 +86,37 @@ export async function callWithReceipt(call, name, args={}, {signal}={}) {
     throw Object.assign(new Error('A write requires an 8–64 character ASCII request_id (letters, digits, underscore or hyphen). No request was sent.'),
       {code:'MCP_INVALID_REQUEST_ID'});
   }
-  let initialFailure;
-  try {
-    return await call(name,first);
-  } catch (error) {
-    if (signal?.aborted && error===signal.reason) throw error;
-    initialFailure = transportFailure(error);
-    if (!initialFailure) throw error;
+  const attempts=[];
+  const retries=reads.has(name)?2:1;
+  for(let i=0;;i++){
+    try{
+      stopIfAborted(signal);
+      return await call(name,i===0?first:JSON.parse(payload));
+    }catch(error){
+      if(i===0&&signal?.aborted&&error===signal.reason)throw error;
+      const transport=transportFailure(error);
+      if(i===0&&!transport)throw error;
+      attempts.push(transport??(signal?.aborted?{phase:interruptionPhase(signal.reason)??'cancelled'}:failureDetails(error)));
+      if(transport&&i<retries&&signal?.aborted)throw Object.assign(new Error('Result unknown; retry cancelled before sending.'),{code:'MCP_RESULT_UNKNOWN',attempts,retry:interruptionPhase(signal.reason)??'cancelled'});
+      if(!transport||i>=retries||signal?.aborted){
+        throw Object.assign(new Error('Result unknown after interrupted delivery; do not submit as a new action.'),{code:'MCP_RESULT_UNKNOWN',attempts});
+      }
+      try{await waitForRetry(i,signal);}
+      catch(error){
+        // Preserve the existing diagnostic contract for cancellation before send.
+        throw Object.assign(new Error('Result unknown; retry cancelled before sending.'),
+          {code:'MCP_RESULT_UNKNOWN',attempts,retry:interruptionPhase(signal?.reason??error)??'cancelled'});
+      }
+    }
   }
-  if (signal?.aborted) {
-    throw Object.assign(new Error('Result unknown; retry cancelled before sending.'),
-      {code:'MCP_RESULT_UNKNOWN',attempts:[initialFailure],retry:interruptionPhase(signal.reason)??'cancelled'});
-  }
-  try {
-    return await call(name,JSON.parse(payload));
-  } catch (error) {
-    // Even an explicit rejection on retry says nothing about the first commit.
-    throw Object.assign(new Error('Result unknown after one retry; do not submit as a new action.'),
-      {code:'MCP_RESULT_UNKNOWN', attempts:[initialFailure,signal?.aborted
-        ? {phase:interruptionPhase(signal.reason)??'cancelled'} : failureDetails(error)]});
-  }
+}
+
+function waitForRetry(index,signal){
+  return new Promise((resolve,reject)=>{
+    stopIfAborted(signal);
+    const duration=(80+Math.floor(Math.random()*41))*2**index;
+    const stop=()=>{clearTimeout(timer);reject(signal.reason);};
+    const timer=setTimeout(()=>{signal?.removeEventListener('abort',stop);resolve();},duration);
+    signal?.addEventListener('abort',stop,{once:true});
+  });
 }

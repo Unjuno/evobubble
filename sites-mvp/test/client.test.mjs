@@ -32,14 +32,14 @@ test('a lost receipt retries the original action, not the caller’s edited argu
   }
 });
 
-test('read retries support Node fetch socket errors and stop after one retry', async () => {
+test('read retries support Node fetch socket errors and stop after two retries', async () => {
   for (const name of ['feed_get','reply_list','task_list']) {
     let count = 0;
     await assert.rejects(callWithReceipt(async () => {
       ++count;
       throw new TypeError('fetch failed',{cause:Object.assign(new Error('lost'),{code:'UND_ERR_SOCKET'})});
     },name), {code:'MCP_RESULT_UNKNOWN'});
-    assert.equal(count,2);
+    assert.equal(count,3);
   }
 });
 
@@ -203,4 +203,31 @@ test('an invalid known write key is rejected before calling transport',async()=>
       {code:'MCP_INVALID_REQUEST_ID'});
   }
   assert.equal(calls,0);
+});
+
+
+test('lost eligible reads retry at most twice while a keyed write never goes past one retry',async()=>{
+  let seen=[];
+  const call=async(name,payload)=>{ seen.push([name,payload]); if(seen.length<3)throw lost(); return {items:[]}; };
+  assert.deepEqual(await callWithReceipt(call,'feed_get',{limit:7}),{items:[]});
+  assert.deepEqual(seen,Array.from({length:3},()=>['feed_get',{limit:7}]));
+  seen=[];
+  const payload={request_id:'error_then_01',task_id:id,body:'original'};
+  await assert.rejects(callWithReceipt(call,'task_reply',payload),error=>{
+    assert.equal(error.code,'MCP_RESULT_UNKNOWN'); assert.equal(error.attempts.length,2); return true;
+  });
+  assert.deepEqual(seen,[['task_reply',payload],['task_reply',payload]]);
+});
+
+test('cancellation during retry backoff ends without another send',async()=>{
+  let count=0;
+  const controller=new AbortController();
+  const call=async()=>{
+    count++;
+    setTimeout(()=>controller.abort(),10);
+    throw lost();
+  };
+  await assert.rejects(callWithReceipt(call,'task_reply',{request_id:'delayed_01',task_id:id,body:'x'},
+    {signal:controller.signal}),error=>error.code==='MCP_RESULT_UNKNOWN'&&error.retry==='cancelled'&&error.attempts.length===1);
+  assert.equal(count,1);
 });
