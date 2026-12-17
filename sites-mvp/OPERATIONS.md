@@ -66,7 +66,7 @@ Since v22 the task desk may show an optional coarse observation status on an emp
 
 v23 excludes already-expired automatic groups from the live observer registry budget, not from stored history. Manual groups still count and have no automatic expiry. Existing task recipients remain pinned. For an exact eligible rediscovery from complete evidence, reuse the most recently seen matching group ID instead of creating a duplicate. Reuse still takes a live slot. A partial tick defers that exact historical roster instead of creating a duplicate, while independently eligible unrelated groups may continue. A manual group remains outside the automatic lifecycle, although it still counts toward the shared live budget.
 
-Optional reply corrections require an additive table and explicit flag, and are not part of the v23 publication. Without the flag, the original reply tool count and details are unchanged. Turning it off restores the original view without deleting stored correction rows.
+Optional reply corrections require an additive table and explicit flag. They are not part of v38. Use the next hosted migration number (`0018` after `0017`), then verify schema readiness before enabling the flag. Without the flag, the original reply tool count and details are unchanged. Turning it off restores the original view without deleting stored correction rows.
 
 Since v24, the task composer distinguishes confirmation of an uncertain prior send from a new send, and preserves the prior request key after a refused check. A missing detail cannot erase the rest of the browser history. A directory with valid choices may still show a coarse pending observation note. The bundled Node client refuses invalid known-write keys before any transport call.
 
