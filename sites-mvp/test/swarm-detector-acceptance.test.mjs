@@ -227,8 +227,8 @@ test('roster recovery: retained core now, expanded roster only after sustained e
     changedRevision:identity(recovered,nextA).revision,quietRevision:identity(recovered,groupB).revision,...evidence}));
 });
 
-test('a burst shorter than one hour inside the observation must not produce a swarm',async t=>{
-  for(const [span,accepted] of [[180_000,false],[3_600_000-1,false],[3_600_000,true]]){
+test('a burst shorter than 30 minutes inside the observation must not produce a swarm',async t=>{
+  for(const [span,accepted] of [[180_000,false],[1_800_000-1,false],[1_800_000,true]]){
     const f=fixture(t);
     const start=T-W-90_000;
     f.reciprocal(coreA,start);
@@ -238,5 +238,5 @@ test('a burst shorter than one hour inside the observation must not produce a sw
     assert.deepEqual(candidateMemberships(receipt,f),accepted?canonical([coreA]):[]);
     assert.deepEqual(memberships(f.snapshot()),accepted?canonical([coreA]):[]);
   }
-  t.diagnostic('all reciprocal events are in the single window; each direction independently needs one hour');
+  t.diagnostic('all reciprocal events are in the single window; each direction independently needs 30 minutes');
 });
