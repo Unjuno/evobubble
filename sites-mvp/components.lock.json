@@ -69,7 +69,7 @@
     "git_blob": "1c656ffb3e8a344067250e9d4d57ad0956055330"
   },
   "worker/task-http.mjs": {
-    "sha256": "9471e884af5cd3c4c21aa58265f729289f1504348e0dbee81886cf899a9f20d1"
+    "sha256": "5885c9fe518e6d406ba69707c57edad5603ad80435dae62cd60f98b7bceba6e7"
   },
   "drizzle/0005_tasks.sql": {
     "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d",
@@ -77,7 +77,7 @@
     "git_blob": "f692f50e95c1ef3201e676fc7e11cde9bd42de92"
   },
   "worker/task-ui.mjs": {
-    "sha256": "abdca82cf3d96919d34ab16882d3eebc6a55c61bf4bb7b0e157a293f146a92d6"
+    "sha256": "0ae3049ee3a5a1c800cb24dc534ba52c4ff32561d94ddbaba7817dae2ea34a9a"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "a38bb6188d6f1fccbd9bf0fa8156ab0fcd0828d66d2c9b6a8dff7b4e7efbb9f0"
