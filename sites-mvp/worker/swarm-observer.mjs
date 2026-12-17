@@ -1,4 +1,5 @@
-import { detectSwarmCandidates, MVP_SWARM_LIMITS } from './swarm-detector.mjs';
+import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans } from './swarm-detector.mjs';
+import { hasSwarmScan, advanceSwarmScan, readSwarmSpans } from './swarm-scan.mjs';
 import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
@@ -8,6 +9,7 @@ const {events:REPLY_CAP,registryPage:REGISTRY_PAGE,freshMs:GROUP_FRESH_MS,
 const LEASE_MS=60_000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
 const HIGH_SEQ="(SELECT coalesce(max(seq),0) FROM evo_mvp_replies)";
+const SCAN_OPEN='EXISTS(SELECT 1 FROM evo_mvp_swarm_scan WHERE singleton=1)';
 const CLAIMED="EXISTS (SELECT 1 FROM evo_mvp_swarm_ticks WHERE singleton=1 AND fence=? AND observed_at=? AND lease_until=0)";
 const untrusted=()=>new Error('swarm_snapshot_unavailable');
 function observationWarning(event,reason,dimension) {
@@ -95,14 +97,17 @@ async function applyPartialRegistry(stmt,db,{candidates,observed_at,previous_at,
 // An authorized ordinary read may resume work left by a prior reply. Idle
 // checks only read the durable high-water mark; they do not create a tick.
 export async function observePendingSwarm(db) {
+  const scan=await hasSwarmScan(db,getBatch);
   const [[ready]]=await getBatch(db,[db.prepare(`SELECT 1 AS ready FROM (SELECT ${HIGH_SEQ} AS hi) r
     LEFT JOIN evo_mvp_swarm_ticks t ON t.singleton=1
-    WHERE COALESCE(t.consumed_seq,0)<r.hi AND COALESCE(t.lease_until,0)<=${CLOCK}
-      AND COALESCE(t.attempted_at,0)<=${CLOCK}-?`).bind(TICK_RATE)]);
+    WHERE COALESCE(t.lease_until,0)<=${CLOCK}
+      AND ((COALESCE(t.consumed_seq,0)<r.hi AND COALESCE(t.attempted_at,0)<=${CLOCK}-?)
+      ${scan?'OR '+SCAN_OPEN:''})`).bind(TICK_RATE)]);
   return ready ? observeOrdinaryReply(db) : false;
 }
 
 export async function observeOrdinaryReply(db) {
+  const scan=await hasSwarmScan(db,getBatch);
   const fence=crypto.randomUUID();
   const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
   // Fresh installations start without a checkpoint. Initialize and claim in
@@ -111,21 +116,35 @@ export async function observeOrdinaryReply(db) {
     stmt(`INSERT INTO evo_mvp_swarm_ticks(singleton) SELECT 1 WHERE ${HIGH_SEQ}>0
       ON CONFLICT(singleton) DO NOTHING`),
     stmt(`UPDATE evo_mvp_swarm_ticks SET fence=?,lease_until=${CLOCK}+?,
-    attempted_at=${CLOCK} WHERE singleton=1 AND lease_until<=${CLOCK} AND attempted_at<=${CLOCK}-?
-    AND consumed_seq<${HIGH_SEQ} RETURNING attempted_at+1 AS observed_at,observed_at AS previous_at,
+    attempted_at=${scan?'attempted_at':CLOCK} WHERE singleton=1 AND lease_until<=${CLOCK}
+    AND ((attempted_at<=${CLOCK}-? AND consumed_seq<${HIGH_SEQ}) ${scan?'OR '+SCAN_OPEN:''})
+    RETURNING ${CLOCK}+1 AS observed_at,observed_at AS previous_at,
     consumed_seq,${HIGH_SEQ} AS hi`,fence,LEASE_MS,TICK_RATE)]);
   if (!claim) return false;
-  const {observed_at,previous_at,consumed_seq,hi}=claim;
-  let published=false;
+  const {previous_at,consumed_seq}=claim;
+  let published=false, observed_at=claim.observed_at, hi=claim.hi, complete=null;
   try {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
-        observed_at<=Math.max(previous_at,WINDOW)||hi<=consumed_seq) throw untrusted();
+        observed_at<=WINDOW||(scan?observed_at<previous_at:observed_at<=previous_at)||hi<consumed_seq) throw untrusted();
+    if(scan) {
+      const progress=await advanceSwarmScan(db,{...claim,fence},WINDOW,TICK_RATE,getBatch);
+      if(progress.state!=='complete')return false;
+      complete=progress.run;
+      observed_at=complete.cut_ms;hi=complete.hi;
+      if(observed_at<=Math.max(previous_at,WINDOW)||hi<=consumed_seq)throw untrusted();
+    }
     // Use the same fixed cut for reading and committing. Expired automatic
     // rows stay stored for history, but no longer consume live registry slots.
     const cutoff=observed_at-1-GROUP_FRESH_MS; // observed_at is the inclusive attempt cut plus one.
-    const [raw,currentRows]=await getBatch(db,[
-      // Apply the bound before joining or filtering to physically cap sorted index work.
+    const [currentRows,raw=[]]=await getBatch(db,[
       stmt(`WITH recent AS MATERIALIZED (
+        SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
+        WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
+      ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
+          SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
+          ORDER BY agent_id)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,REGISTRY_PAGE+1),
+      // Compatibility for a database not yet migrated to durable scan state.
+      ...(!complete?[stmt(`WITH recent AS MATERIALIZED (
         SELECT seq,parent_post_id,agent_id,created_at FROM evo_mvp_replies INDEXED BY evo_mvp_replies_detection_time
         WHERE created_at>=? AND created_at<? ORDER BY created_at,seq LIMIT ?
       ) SELECT r.seq,r.agent_id AS "from",r.created_at AS "at",p.agent_id AS "to",p.created_at AS parent_at,
@@ -135,13 +154,7 @@ export async function observeOrdinaryReply(db) {
             AND src.expires_at>${CLOCK} AND src.enrolled_at<=?
           LEFT JOIN evo_mvp_agents dst ON dst.agent_id=p.agent_id AND dst.revoked_at IS NULL
             AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?`,
-        observed_at-WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at),
-      stmt(`WITH recent AS MATERIALIZED (
-        SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
-        WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
-      ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
-          SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
-          ORDER BY agent_id)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,REGISTRY_PAGE+1),
+        observed_at-WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at)]:[]),
     ]);
     if (raw.length>REPLY_CAP) throw atCapacity('events');
     const registryOverflow=currentRows.length>REGISTRY_PAGE;
@@ -157,7 +170,8 @@ export async function observeOrdinaryReply(db) {
       r.parent_at>=r.destination_enrolled && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
     let candidates;
-    try { ({candidates}=detectSwarmCandidates(events,{observed_at})); }
+    try { ({candidates}=complete ? detectSwarmFromSpans(await readSwarmSpans(db,complete,getBatch),{observed_at})
+      : detectSwarmCandidates(events,{observed_at})); }
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
       throw error;
@@ -242,6 +256,7 @@ export async function observeOrdinaryReply(db) {
     const old=[...current,...revived].map(c=>[c.swarm_id,c.revision,c.updated_at,c.label,[...c.agent_ids].sort(),c.automatic]);
     const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
       WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
+      ${complete?'AND EXISTS(SELECT 1 FROM evo_mvp_swarm_scan WHERE run_id=? AND cut_ms=? AND hi=? AND done=1)':''}
       AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms
         WHERE active=1 AND (automatic=0 OR updated_at>?) LIMIT ${REGISTRY_PAGE+1}))=?
       AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
@@ -254,7 +269,8 @@ export async function observeOrdinaryReply(db) {
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)
-      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,cutoff,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
+      RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,
+        ...(complete?[complete.run_id,observed_at,hi]:[]),cutoff,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
     const gate=[fence,observed_at];
     if(retires.length) statements.push(stmt(`WITH changes AS (
       SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev FROM json_each(?)

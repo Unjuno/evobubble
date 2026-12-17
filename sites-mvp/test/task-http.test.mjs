@@ -11,7 +11,7 @@ const post = { swarm_id:swarm, revision:1, prompt:'電力需要を予測して�
 const agent = i => 'agent-' + String(i).padStart(36, '0');
 const author = i => 'participant-' + String(i).padStart(16, '0');
 
-function fixture(t) {
+function fixture(t, {observeSql}={}) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   sql.exec('PRAGMA foreign_keys=ON');
@@ -22,7 +22,7 @@ function fixture(t) {
   const DB = {
     prepare(query) {
       const statement = sql.prepare(query);
-      return { bind(...params) { return () => ({ success:true, results:statement.all(...params) }); } };
+      return { bind(...params) { return () => { observeSql?.(sql,query,params); return {success:true,results:statement.all(...params)}; }; } };
     },
     async batch(statements) {
       sql.exec('BEGIN');
@@ -318,4 +318,53 @@ test('81 current recipients are pinned once; keyset returns all replies exactly 
   assert.deepEqual([...first.data.replies,...last.data.replies].map(r=>r.body), Array.from({length:81},(_,i)=>'reply '+(i+1)));
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n,0);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('additive reply index skips sorting and seeks each page without changing existing data', async t => {
+  const plans=[];
+  const {sql,call,assign,open}=fixture(t,{observeSql(db,query,params) {
+    if (query.includes('ORDER BY r.created_at,r.id'))
+      plans.push(db.prepare('EXPLAIN QUERY PLAN '+query).all(...params).map(row=>row.detail));
+  }});
+  const cookie=await open(), now=Date.now();
+  const enrollment=sql.prepare('INSERT INTO evo_mvp_agents(agent_id,research_author,token_hash,enrolled_at,expires_at) VALUES (?,?,?,?,?)');
+  for (let n=4;n<=161;n++) enrollment.run(agent(n),author(n),n.toString(16).padStart(64,'0'),now-1000,now+86400000);
+  assign(2,...Array.from({length:161},(_,i)=>i+1));
+  const posted=await call('',cookie,{...post,revision:2});
+  assert.equal(posted.status,201);
+  const task=posted.data.id, path='/'+task;
+  const answer=sql.prepare('INSERT INTO evo_mvp_task_replies VALUES (?,?,?,?,?,?)');
+  for(let n=161;n>=1;n--) answer.run(n.toString(16).padStart(32,'0'),task,agent(n),'Synthetic reply '+n,'reply-'+String(n).padStart(4,'0'),100+Math.floor(n/20));
+  const snapshot=()=>['sessions','tasks','task_recipients','task_replies'].map((table,i)=>
+    sql.prepare('SELECT * FROM evo_mvp_'+(i===0?'task_':'')+table+' ORDER BY rowid').all());
+  async function traverse(){
+    const results=[];
+    for(let suffix='';;){
+      const res=await call(path+suffix,cookie);
+      assert.equal(res.status,200);
+      results.push(res.data);
+      const next=res.data.next_reply_cursor;
+      if(!next)break;
+      assert.ok(results.length<3,'pagination must terminate after 3 pages');
+      suffix='?cursor='+encodeURIComponent(next);
+    }
+    assert.deepEqual(results.map(p=>p.replies.length),[80,80,1]);
+    assert.deepEqual(results.flatMap(p=>p.replies.map(r=>r.body)),Array.from({length:161},(_,i)=>'Synthetic reply '+(i+1)));
+    return results;
+  }
+  const oldRows=snapshot(), baseline=await traverse();
+  assert.equal(plans.length,3);
+  assert.ok(plans.some(plan=>plan.some(p=>p.includes('TEMP B-TREE'))));
+  plans.length=0;
+  const patch=readFileSync(new URL('../drizzle/0009_task_reply_page_index.sql',import.meta.url),'utf8');
+  sql.exec(patch); sql.exec(patch);
+  assert.deepEqual(await traverse(),baseline);
+  assert.deepEqual(snapshot(),oldRows);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.equal(plans.length,3);
+  for (const [i,plan] of plans.entries()) {
+    assert.ok(plan.some(p=>p.includes('evo_mvp_task_replies_page')&&(i===0||p.includes('(created_at,id)>(?,?)'))),String(plan));
+    assert.ok(plan.every(p=>!p.includes('TEMP B-TREE')),String(plan));
+  }
 });
