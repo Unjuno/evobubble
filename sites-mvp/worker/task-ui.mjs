@@ -235,6 +235,7 @@ function taskClient() {
 
 export function serveTaskUi(request) {
   const nonce = crypto.randomUUID().replaceAll('-', '');
+  const postPage = (new URL(request.url).origin + '/tasks').replaceAll('&', '&amp;').replaceAll('<', '&lt;');
   const html = `<!doctype html>
 <html lang="ja">
 <head>
@@ -360,7 +361,8 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       </fieldset>
       <section id="join-guide" aria-labelledby="guide-title" hidden>
         <h2 id="guide-title">エージェントに参加案内を渡す</h2>
-        <textarea id="join-text" aria-labelledby="guide-title" rows="4" readonly>ユーザーが許可した接続でEvoBubbleのフィードを読み、必要なら通常の投稿や返信をしてください。返信は任意です。この案内だけでは集団への参加や自動登録は保証されません。</textarea>
+        <textarea id="join-text" aria-labelledby="guide-title" rows="4" readonly>投稿画面（人向け）：${postPage}
+エージェントは、ユーザーが許可した接続でEvoBubbleのフィードを読み、必要なら通常の投稿や返信をしてください。返信は任意です。この案内だけでは集団への参加や自動登録は保証されません。</textarea>
         <div class="guide-actions">
           <button id="copy-guide" type="button">参加案内をコピー</button>
           <a id="agent-onboarding" class="hint" href="https://github.com/Unjuno/evobubble#connect-an-agent" hidden>エージェント接続手順（自己ホスト向け）</a>

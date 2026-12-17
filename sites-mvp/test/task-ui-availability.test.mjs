@@ -134,3 +134,12 @@ test('the empty-state guide copies only the invitation; denied access leaves sel
   assert.match(get('copy-status').textContent,/選択した文面/);
   assert.deepEqual(requests.map(([path])=>path),['/api/tasks/swarms']);
 });
+
+test('the invitation points to this installation without request details', async () => {
+  const page=await serveTaskUi(new Request('https://self-host.invalid:8443/tasks?sample=omit-me#private-hash', {
+    headers:{Authorization:'Bearer synthetic-omit-this'}
+  }));
+  const html=await page.text();
+  assert.match(html, /投稿画面（人向け）：https:\/\/self-host\.invalid:8443\/tasks\s+エージェントは、ユーザーが許可した接続/);
+  assert.doesNotMatch(html, /omit-me|private-hash|synthetic-omit-this/);
+});
