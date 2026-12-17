@@ -88,11 +88,12 @@ async function start(dir,compiled,fresh,keepAlive=false) {
         const at=dropNext;
         dropNext=false;
         dropped={status:r.status,body:await r.text(),reused};
-        if(at==='body'){
+        if(at==='body'||at==='body-prefix'){
           assert.equal(r.status,200);
           const body=Buffer.from(dropped.body);
-          res.writeHead(200,{...Object.fromEntries(r.headers),'content-length':body.length});
-          res.write(body.subarray(0,Math.ceil(body.length/2)),()=>res.destroy());
+          const prefix=at==='body-prefix';
+          res.writeHead(200,{...Object.fromEntries(r.headers),'content-length':body.length+(prefix?5:0)});
+          res.write(prefix?body:body.subarray(0,Math.ceil(body.length/2)),()=>res.destroy());
         }else res.destroy();
         return;
       }
@@ -113,6 +114,7 @@ async function start(dir,compiled,fresh,keepAlive=false) {
         res.on('data',buf=>chunks.push(buf));
         res.on('end',()=>{
           try {
+            if (!res.complete) throw Object.assign(new Error('Incomplete HTTP response'),{code:'ERR_STREAM_PREMATURE_CLOSE'});
             assert.equal(res.statusCode,expected,method+' '+path+' '+(data?.method??''));
             if (expected===405) assert.equal(res.headers.allow,'POST');
             if (expected===429) assert.match(res.headers['retry-after'],/^(?:[1-9]|[1-5][0-9]|60)$/);
@@ -434,8 +436,8 @@ test('local TLS: a partial HTTP 200 body is not a complete MCP receipt', {timeou
     calls=0;
     const ambiguous={...payload,request_id:'partial_twice_key'};
     await assert.rejects(callWithReceipt((name,args)=>{
-      ++calls;
-      local.loseNextResponse('body');
+      // The first attempt exposes valid JSON bytes, but not the entire HTTP frame.
+      local.loseNextResponse(++calls===1?'body-prefix':'body');
       return call(name,args);
     },'post_create',ambiguous),error=>{
       assert.equal(error.code,'MCP_RESULT_UNKNOWN');
