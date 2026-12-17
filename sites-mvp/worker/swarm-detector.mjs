@@ -3,7 +3,7 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // Pure, deterministic candidate detection. An interaction is a trusted adapter's
 // ordinary reply row, never a prompt or a signal from a private task. Repeat
 // exactly this observation cut and input to reproduce the same candidate sets.
-export const MVP_SWARM_LIMITS = Object.freeze({events:MVP_CAPACITY.swarmEvents,actors:MVP_CAPACITY.activeAgents,
+export const MVP_SWARM_LIMITS = Object.freeze({events:MVP_CAPACITY.swarmEvents,
   members:MVP_CAPACITY.swarmMembers,groups:MVP_CAPACITY.swarmGroups,freshMs:MVP_CAPACITY.swarmFreshMs});
 const DAY_MS = 86_400_000;
 const ACTOR = /^[A-Za-z0-9_-]{1,64}$/;
@@ -25,34 +25,46 @@ function labelFor(ids) {
 // isolated bridges as size-two blocks. A pair of cliques sharing one actor
 // remains two groups rather than being merged by that articulation actor.
 function graphBlocks(graph) {
-  let order = 0;
-  const entered = new Map(), low = new Map(), stack = [], blocks = [];
-  function visit(actor, parent) {
-    entered.set(actor, ++order);
-    low.set(actor, order);
-    for (const other of graph.get(actor)) {
-      if (other === parent) continue;
-      if (!entered.has(other)) {
-        stack.push([actor,other]);
-        visit(other,actor);
-        low.set(actor, Math.min(low.get(actor),low.get(other)));
-        if (low.get(other) >= entered.get(actor)) {
-          const ids = new Set();
-          let edgeCount = 0, from, to;
+  let order=0;
+  const entered=new Map(), low=new Map(), edges=[], blocks=[];
+  const grow=(frames,actor,parent)=>{
+    entered.set(actor,++order);
+    low.set(actor,order);
+    frames.push({actor,parent,neighbors:graph.get(actor).values()});
+  };
+  for(const seed of graph.keys()) {
+    if(entered.has(seed)) continue;
+    const frames=[];
+    grow(frames,seed,null);
+    while(frames.length) {
+      const {actor,parent,neighbors}=frames.at(-1);
+      const edge=neighbors.next();
+      if(edge.done) {
+        frames.pop();
+        if(parent===null) continue;
+        low.set(parent,Math.min(low.get(parent),low.get(actor)));
+        if(low.get(actor)>=entered.get(parent)) {
+          const ids=new Set();
+          let edgeCount=0,from,to;
           do {
-            [from,to] = stack.pop();
-            ids.add(from); ids.add(to); edgeCount++;
-          } while (from !== actor || to !== other);
+            [from,to]=edges.pop();
+            ids.add(from);ids.add(to);edgeCount++;
+          } while(from!==parent||to!==actor);
           blocks.push({ids:[...ids].sort(lex),edgeCount});
         }
-      } else if (entered.get(other) < entered.get(actor)) {
-        // Each undirected back edge enters the stack exactly once.
-        stack.push([actor,other]);
-        low.set(actor, Math.min(low.get(actor),entered.get(other)));
+        continue;
+      }
+      const other=edge.value;
+      if(other===parent) continue;
+      if(!entered.has(other)) {
+        edges.push([actor,other]);
+        grow(frames,other,actor);
+      } else if(entered.get(other)<entered.get(actor)) {
+        edges.push([actor,other]);
+        low.set(actor,Math.min(low.get(actor),entered.get(other)));
       }
     }
   }
-  for (const actor of graph.keys()) if (!entered.has(actor)) visit(actor,null);
   return blocks;
 }
 
@@ -75,7 +87,6 @@ export function detectSwarmCandidates(interactions, options) {
     if (row.from === row.to) { ignored.self++; continue; }
 
     observed.add(row.from); observed.add(row.to);
-    if (observed.size > MVP_SWARM_LIMITS.actors) throw tooLarge();
     usable++;
     const forward = row.from < row.to;
     const a = forward ? row.from : row.to, b = forward ? row.to : row.from;

@@ -72,6 +72,8 @@ Since v24, the task composer distinguishes confirmation of an uncertain prior se
 
 Newer source removes the application’s shared per-minute ticket gate, shared browser issuance and retained-session ceilings, and per-browser call quota. These are not yet in v24. Existing historical tables and CHECK clauses remain, inert in those paths; stored data, identity, expiry, ownership, replay, request bounds, and hosting protection remain. The separate 128-agent active maximum and observation/delivery bounds are unchanged.
 
+Newer source also removes the shared simultaneous-agent count. A normal observation checks the authors that actually appear in its messages, not every live credential. The block walk no longer imposes a fixed actor count and does not use recursion. Bounded raw batch, live group budget and recipients remain independent; full-window processing is still deferred when the raw input exceeds the current observation bound.
+
 ## Detection experiments, not a production change
 
 The existing detector and one-factor variants were compared on 18 hand-built synthetic cases with 34 labeled rosters (fixed observation time). The same events under different labels can be indistinguishable from metadata alone.

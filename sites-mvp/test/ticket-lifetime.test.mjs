@@ -79,21 +79,23 @@ test('issuance preserves historical identities and children beyond 8,192',async 
     assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
     assert.equal(f.db.prepare('PRAGMA integrity_check').get().integrity_check,'ok');
   });
-test('the 129th concurrent live ticket is rejected, and revoked slots can be filled',async t=>{
-    const f=setup(t);
-    const first=await f.issue();assert.equal(first.status,201);
-    f.seed(127,Date.now()+600000);
-    assert.equal(f.active(),128);
-    const full=await f.issue();
-    assert.equal(full.status,409);assert.deepEqual(full.json,{error:'ticket_capacity'});
-    assert.equal(await f.find(first.json.ticket),first.json.agent_id);
-    f.db.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?')
-      .run(Date.now(),'agent-'+'1'.padStart(36,'0'));
-    const next=await f.issue();assert.equal(next.status,201);
-    assert.equal(f.active(),128);assert.equal(f.count(),129);
-    assert.equal(await f.find(first.json.ticket),first.json.agent_id);
-    assert.equal(await f.find(next.json.ticket),next.json.agent_id);
-  });
+
+test('the former 128-live boundary does not deny a new authorized enrollment',async t=>{
+  const f=setup(t);
+  const first=await f.issue();
+  assert.equal(first.status,201);
+  f.seed(127,Date.now()+600000);
+  assert.equal(f.active(),128);
+  const next=await f.issue();
+  assert.equal(next.status,201);
+  assert.equal(f.active(),129);
+  assert.equal(await f.find(first.json.ticket),first.json.agent_id);
+  assert.equal(await f.find(next.json.ticket),next.json.agent_id);
+  f.db.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(Date.now(),first.json.agent_id);
+  assert.equal(await f.find(first.json.ticket),undefined);
+  assert.equal(f.count(),129);
+  assert.deepEqual(f.db.prepare('PRAGMA foreign_key_check').all(),[]);
+});
 
 test('the ninth ticket in one minute is issued without touching historical counters',async t=>{
   const f=setup(t);
