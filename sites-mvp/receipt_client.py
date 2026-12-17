@@ -9,6 +9,7 @@ import json
 import re
 import random
 import time
+from urllib.error import HTTPError
 
 READS = frozenset(("feed_get", "reply_list", "task_list"))
 WRITES = frozenset(("post_create", "reply_create", "post_like",
