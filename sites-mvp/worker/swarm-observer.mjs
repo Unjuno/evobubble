@@ -1,6 +1,7 @@
 import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans } from './swarm-detector.mjs';
 import { hasSwarmScan, advanceSwarmScan, readSwarmSpans } from './swarm-scan.mjs';
 import { planSwarmContinuity } from './swarm-continuity.mjs';
+import { registryScanAvailable, advanceRegistryScan, readRelatedSwarmRegistry, completeRegistryFence } from './swarm-registry-scan.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
@@ -136,13 +137,14 @@ export async function observeOrdinaryReply(db) {
     // Use the same fixed cut for reading and committing. Expired automatic
     // rows stay stored for history, but no longer consume live registry slots.
     const cutoff=observed_at-1-GROUP_FRESH_MS; // observed_at is the inclusive attempt cut plus one.
-    const [currentRows,raw=[]]=await getBatch(db,[
-      stmt(`WITH recent AS MATERIALIZED (
+    const useRegistry=complete&&await registryScanAvailable(db,getBatch);
+    const [currentRows,raw=[]]=useRegistry?[]:await getBatch(db,[
+      ...(useRegistry?[]:[stmt(`WITH recent AS MATERIALIZED (
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
         WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
       ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
           SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
-          ORDER BY agent_id)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,REGISTRY_PAGE+1),
+          ORDER BY agent_id)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,REGISTRY_PAGE+1)]),
       // Compatibility for a database not yet migrated to durable scan state.
       ...(!complete?[stmt(`WITH recent AS MATERIALIZED (
         SELECT seq,parent_post_id,agent_id,created_at FROM evo_mvp_replies INDEXED BY evo_mvp_replies_detection_time
@@ -156,13 +158,7 @@ export async function observeOrdinaryReply(db) {
             AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?`,
         observed_at-WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at)]:[]),
     ]);
-    if (raw.length>REPLY_CAP) throw atCapacity('events');
-    const registryOverflow=currentRows.length>REGISTRY_PAGE;
-    const current=currentRows.slice(0,REGISTRY_PAGE).map(({roster,...state})=>({...state,agent_ids:JSON.parse(roster)}));
-    const currentMap=new Map(current.map(c=>[c.swarm_id,c]));
-    const invalidRoster=current.some(c=>c.agent_ids.length<2);
-    const automatic=current.filter(c=>c.automatic===1&&c.agent_ids.length>=2);
-    if (automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
+    if (!complete && raw.length>REPLY_CAP) throw atCapacity('events');
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
     const events=raw.filter(r=>r.seq<=hi && Number.isSafeInteger(r.source_enrolled) &&
@@ -176,17 +172,33 @@ export async function observeOrdinaryReply(db) {
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
       throw error;
     }
-    if (registryOverflow) {
+    let registry=null, records=currentRows??[];
+    if(useRegistry) {
+      const stage=await advanceRegistryScan(db,complete,{fence},cutoff,getBatch);
+      if(stage.state!=='complete')return false;
+      registry={...stage.registry,cutoff};
+      const verified=await readRelatedSwarmRegistry(db,registry,candidates,observed_at,getBatch);
+      if(verified.incomplete) {
+        published=await applyPartialRegistry(stmt,db,{candidates,observed_at,previous_at,consumed_seq,fence,cutoff,reason:'registry_roster'});
+        return published;
+      }
+      records=verified.rows;
+    }else if(records.length>REGISTRY_PAGE) {
       published=await applyPartialRegistry(stmt,db,{candidates,observed_at,previous_at,consumed_seq,fence,cutoff,reason:'groups'});
       return published;
     }
+    const current=records.map(({roster,...state})=>({...state,agent_ids:JSON.parse(roster)}));
+    const currentMap=new Map(current.map(c=>[c.swarm_id,c]));
+    const invalidRoster=current.some(c=>c.agent_ids.length<2);
+    const automatic=current.filter(c=>c.automatic===1&&c.agent_ids.length>=2);
+    if (automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
     // A manually curated group remains manual even if ordinary replies happen
     // to produce the same roster. Do not retire, adopt, or duplicate it.
     const manual=new Set(current.filter(c=>c.automatic===0).map(c=>rosterKey(c.agent_ids)));
     const plan=planSwarmContinuity({observed_at,current:automatic,
       candidates:candidates.filter(c=>!manual.has(rosterKey(c.agent_ids)))});
     const outputOverflow=current.length+plan.creates.length-plan.retirements.length>REGISTRY_PAGE;
-    if (outputOverflow||(invalidRoster&&current.length+plan.creates.length>REGISTRY_PAGE)) {
+    if (!registry&&(outputOverflow||(invalidRoster&&current.length+plan.creates.length>REGISTRY_PAGE))) {
       published=await applyPartialRegistry(stmt,db,{candidates,observed_at,previous_at,consumed_seq,fence,cutoff,reason:'registry_capacity'});
       return published;
     }
@@ -257,8 +269,8 @@ export async function observeOrdinaryReply(db) {
     const statements=[stmt(`UPDATE evo_mvp_swarm_ticks SET observed_at=?,consumed_seq=?,lease_until=0
       WHERE singleton=1 AND fence=? AND lease_until>${CLOCK} AND observed_at=? AND consumed_seq=?
       ${complete?'AND EXISTS(SELECT 1 FROM evo_mvp_swarm_scan WHERE run_id=? AND cut_ms=? AND hi=? AND done=1)':''}
-      AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms
-        WHERE active=1 AND (automatic=0 OR updated_at>?) LIMIT ${REGISTRY_PAGE+1}))=?
+      ${registry?'AND '+completeRegistryFence():`AND (SELECT count(*) FROM (SELECT 1 FROM evo_mvp_swarms
+        WHERE active=1 AND (automatic=0 OR updated_at>?) LIMIT ${REGISTRY_PAGE+1}))=?`}
       AND NOT EXISTS (SELECT 1 FROM json_each(?) old LEFT JOIN evo_mvp_swarms s
         ON s.swarm_id=json_extract(old.value,'$[0]') AND s.revision=json_extract(old.value,'$[1]')
         AND s.updated_at=json_extract(old.value,'$[2]') AND s.label=json_extract(old.value,'$[3]')
@@ -270,7 +282,9 @@ export async function observeOrdinaryReply(db) {
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)
       RETURNING observed_at`,observed_at,degraded?consumed_seq:hi,fence,previous_at,consumed_seq,
-        ...(complete?[complete.run_id,observed_at,hi]:[]),cutoff,currentRows.length,JSON.stringify(old),JSON.stringify(alive),observed_at)];
+        ...(complete?[complete.run_id,observed_at,hi]:[]),
+         ...(registry?[registry.run_id,registry.epoch,registry.rows_seen]:[cutoff,currentRows.length]),
+         JSON.stringify(old),JSON.stringify(alive),observed_at)];
     const gate=[fence,observed_at];
     if(retires.length) statements.push(stmt(`WITH changes AS (
       SELECT json_extract(value,'$.swarm_id') AS id,json_extract(value,'$.revision') AS rev FROM json_each(?)

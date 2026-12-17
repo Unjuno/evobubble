@@ -22,16 +22,17 @@ MODS = {
  "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS","detectSwarmFromSpans"),
  "swarm-scan.mjs": ("hasSwarmScan","advanceSwarmScan","readSwarmSpans"),
  "swarm-continuity.mjs": ("planSwarmContinuity",),
+ "swarm-registry-scan.mjs": ("registryScanAvailable","advanceRegistryScan","readRelatedSwarmRegistry","completeRegistryFence"),
  "swarm-observer.mjs": ("observeOrdinaryReply","observePendingSwarm"),
 }
 # This dependency allow-list and the module order above keep the Worker deterministic.
-PRIVATE_DEPS = {"capacity.mjs","swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs"}
+PRIVATE_DEPS = {"capacity.mjs","swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs","swarm-registry-scan.mjs"}
 COMPONENT_DEPS = {
     name: {"capacity.mjs"} for name in (
         "task-http.mjs","swarm-detector.mjs","swarm-continuity.mjs","post-feed.mjs","rank.mjs"
     )
 }
-COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs"}
+COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs","swarm-registry-scan.mjs"}
 IMPORT = re.compile(r"^import \{ ([^\n{}]+) \} from '\./([^'\n]+)';$",re.M)
 
 MIGRATIONS = {
@@ -45,6 +46,7 @@ MIGRATIONS = {
  "0007_swarm_provenance.sql": "0012_swarm_provenance.sql",
  "0009_task_reply_page_index.sql": "0014_task_reply_page_index.sql",
  "0010_swarm_scan.sql": "0015_swarm_scan.sql",
+ "0011_swarm_registry_scan.sql": "0016_swarm_registry_scan.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_baseline",ROOT.parent/"scripts"/"build-sites.py")
 baseline=importlib.util.module_from_spec(SPEC)
