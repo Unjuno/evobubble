@@ -231,3 +231,22 @@ test('cancellation during retry backoff ends without another send',async()=>{
     {signal:controller.signal}),error=>error.code==='MCP_RESULT_UNKNOWN'&&error.retry==='cancelled'&&error.attempts.length===1);
   assert.equal(count,1);
 });
+
+test('first HTTP 429 is unknown for a keyed write without a resend; a read retains its refusal', async () => {
+  const payload={request_id:'first_429',body:'original'};
+  const refusal=Object.assign(new Error('Private synthetic refusal'),{response:{status:429}});
+  const calls=[];
+  const send=(name,args)=>{ calls.push([name,{...args}]); throw refusal; };
+  await assert.rejects(callWithReceipt(send,'post_create',payload),error=>{
+    assert.equal(error.code,'MCP_RESULT_UNKNOWN');
+    assert.deepEqual(error.attempts,[{phase:'http',status:429}]);
+    assert.match(error.message,/original request_id and arguments/);
+    assert.doesNotMatch(error.message,/Private/);
+    return true;
+  });
+  assert.deepEqual(calls,[['post_create',payload]]);
+  await assert.rejects(callWithReceipt(send,'feed_get'),error=>error===refusal);
+  assert.deepEqual(calls,[['post_create',payload],['feed_get',{}]]);
+  const cancelled=Object.assign(new DOMException('Stopped','AbortError'),{status:429});
+  await assert.rejects(callWithReceipt(()=>{throw cancelled;},'post_create',payload),error=>error===cancelled);
+});

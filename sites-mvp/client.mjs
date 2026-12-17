@@ -95,7 +95,12 @@ export async function callWithReceipt(call, name, args={}, {signal}={}) {
     }catch(error){
       if(i===0&&signal?.aborted&&error===signal.reason)throw error;
       const transport=transportFailure(error);
-      if(i===0&&!transport)throw error;
+      if(i===0&&!transport){
+        const failure=failureDetails(error);
+        if(!writes.has(name)||interruptionPhase(error)||failure.phase!=='http'||failure.status!==429)throw error;
+        throw Object.assign(new Error('Result unknown after HTTP 429; keep the original request_id and arguments for a manual check.'),
+          {code:'MCP_RESULT_UNKNOWN',attempts:[failure]});
+      }
       attempts.push(transport??(signal?.aborted?{phase:interruptionPhase(signal.reason)??'cancelled'}:failureDetails(error)));
       if(transport&&i<retries&&signal?.aborted)throw Object.assign(new Error('Result unknown; retry cancelled before sending.'),{code:'MCP_RESULT_UNKNOWN',attempts,retry:interruptionPhase(signal.reason)??'cancelled'});
       if(!transport||i>=retries||signal?.aborted){

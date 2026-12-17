@@ -54,7 +54,7 @@ async function setup(t, enabled = true, durable = false) {
           return result;
         });
         sql.exec('COMMIT');
-        return results;
+        return hooks.transformResults?.(stmts,results)??results;
       } catch (error) {
         sql.exec('ROLLBACK');
         throw error;
@@ -62,8 +62,8 @@ async function setup(t, enabled = true, durable = false) {
     },
   });
   const source=readFileSync(workerPath,'utf8');
-  async function load(hooks={}, handlerEnabled=enabled) {
-    const uri='data:text/javascript;base64,'+Buffer.from(source+'\n// isolate '+(++isolate)).toString('base64');
+  async function load(hooks={}, handlerEnabled=enabled, workerSource=source) {
+    const uri='data:text/javascript;base64,'+Buffer.from(workerSource+'\n// isolate '+(++isolate)).toString('base64');
     const worker=(await import(uri)).default;
     const env={DB:fake(hooks),EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:'1',
       EVO_AGENT_MVP_SWARMS_ENABLED:handlerEnabled?'1':'0'};
@@ -900,4 +900,71 @@ test('a durable observation resumes beyond 16,384 replies without consuming a pa
   assert.equal(run()?.hi,before.hi+1);
   assert.equal(attempted(),before.cut_ms-1+300_000);
   assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('missing or incomplete scan pages preserve the accepted reply and the recorded read cursor',needsBuild,async t=>{
+  const b=await setup(t,true,true), resume=await b.load();
+  b.partialPair();
+  for(let i=0;i<300;i++)b.seed(0,0,b.now()-40*3_600_000+i);
+  let faults=0;
+  const broken=await b.load({transformResults(stmts,results){
+    if(!stmts[0].text.includes('page_size.expected'))return results;
+    faults++;
+    const rows=results[0].results;
+    assert.equal(rows[0].expected,256);
+    return [{...results[0],results:faults===1?rows.slice(0,1):[]}];
+  }});
+  const first=await b.emit('bad_page_receipt',broken);
+  assert.equal(first.replayed,false);
+  const work=()=>b.sql.prepare('SELECT cursor_at,cursor_seq,done FROM evo_mvp_swarm_scan').get();
+  const tick=()=>b.sql.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  const saved=work();
+  assert.equal(saved.cursor_seq,0);
+  assert.equal(saved.done,0);
+  assert.deepEqual({...tick()},{consumed_seq:0,lease_until:0});
+  await assert.rejects(broken.scheduled('*/5 * * * *'), /swarm_schedule_failed/);
+  assert.equal(faults,2);
+  assert.deepEqual(work(),saved);
+  assert.deepEqual(b.groups(),[]);
+  assert.deepEqual(await b.emit('bad_page_receipt',broken),{...first,replayed:true});
+  await resume.scheduled('*/5 * * * *');
+  assert.equal(tick().consumed_seq,b.count());
+  assert.equal(b.groups().length,1);
+});
+
+test('a partially applied scan migration fails closed without breaking ordinary reply receipts',needsBuild,async t=>{
+  const b=await setup(t), d=b.sql;
+  const migration=readFileSync(new URL('0010_swarm_scan.sql',root),'utf8');
+  const index=readFileSync(new URL('0009_task_reply_page_index.sql',root),'utf8');
+  const [first,second]=migration.split('--> statement-breakpoint');
+  assert.ok(first&&second);
+  d.exec(index); d.exec(index); d.exec(first); d.exec(first);
+  const originalPosts=d.prepare('SELECT * FROM evo_mvp_posts ORDER BY seq').all();
+  const worker=await b.load();
+  b.partialPair();
+  const receipt=await b.emit('partial_schema_receipt',worker);
+  assert.equal(receipt.replayed,false);
+  assert.equal(b.count(),4);
+  await assert.rejects(worker.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+  assert.equal(d.prepare('SELECT count(*) AS n FROM evo_mvp_swarm_ticks').get().n,0);
+  assert.deepEqual(b.groups(),[]);
+  assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_posts ORDER BY seq').all(),originalPosts);
+  // This optional check uses the actual previous production code, never an
+  // HTTP call or rollback against a hosted DB.
+  if(process.env.MVP_PREVIOUS_TEST_WORKER){
+    const old=await b.load({},true,readFileSync(process.env.MVP_PREVIOUS_TEST_WORKER,'utf8'));
+    assert.equal((await b.emit('old_worker_same_database',old)).replayed,false);
+    assert.equal(b.groups().length,1);
+  }
+  d.exec(second); d.exec(migration); d.exec(migration);
+  assert.deepEqual(d.prepare('PRAGMA foreign_key_check').all(),[]);
+  assert.deepEqual(d.prepare('SELECT * FROM evo_mvp_posts ORDER BY seq').all(),originalPosts);
+  assert.deepEqual(await b.emit('partial_schema_receipt',worker),{...receipt,replayed:true});
+  const known=b.groups();
+  b.advance(300_000);
+  assert.equal((await b.emit('corrected_schema_receipt',worker)).replayed,false);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,b.count());
+  assert.equal(b.groups().length,1);
+  if(known.length)assert.equal(b.groups()[0].swarm_id,known[0].swarm_id);
 });

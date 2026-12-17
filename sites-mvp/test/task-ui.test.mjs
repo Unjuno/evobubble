@@ -384,7 +384,7 @@ test('directory pagination layers the 65th group into existing views without cha
   const extra = {...pageGroup(65),member_count:81};
   const {get,requests,select,submit}=await browser([
     ok({items:firstSixtyFour,tasks:[task],next_cursor:cursorOne}),
-    ok({items:[{...firstSixtyFour[0],revision:9,label:'changed'},extra,{...pageGroup(66),member_count:1}],tasks:[]}),
+    ok({items:[{...firstSixtyFour[0],revision:9,label:'changed'},extra,{...pageGroup(66),member_count:0}],tasks:[]}),
     ok({id:'e'.repeat(32),replayed:false}),
     ok({...task,id:'e'.repeat(32),swarm_id:extra.swarm_id,replies:[]})
   ]);
@@ -563,4 +563,37 @@ test('confirmed stop remains visible beside a usable group; an unconfirmed state
     assert.equal(get('send').disabled,false);
     assert.equal(get('observation-status').textContent.includes('停止中'),state==='disabled');
   }
+});
+
+
+test('first 429 retains the original key; pausing and resuming do not send or imply cancellation',async()=>{
+ const {get,requests,select,submit}=await browser([
+   ok({items:[swarm],tasks:[]}),new Response(null,{status:429}),
+   ok({id:task.id,replayed:true}),ok({...task,replies:[]})
+ ]);
+ select(); await submit();
+ const posts=()=>requests.filter(r=>r.method==='POST').map(r=>JSON.parse(r.body));
+ assert.equal(posts().length,1);
+ assert.match(get('notice').textContent,/未確認/);
+ assert.equal(get('send').textContent,'前の送信を確認');
+ await get('hold-receipt').onclick();
+ assert.equal(get('send').disabled,true);
+ assert.match(get('notice').textContent,/取り消されておらず、掲載されたかは不明/);
+ await submit();
+ assert.equal(posts().length,1);
+ get('past').onclick(); get('new').onclick();
+ assert.equal(get('send').disabled,true);
+ await get('hold-receipt').onclick();
+ assert.equal(posts().length,1);
+ assert.equal(get('send').textContent,'前の送信を確認');
+ await submit();
+ assert.deepEqual(posts()[0],posts()[1]);
+ assert.equal(get('hold-receipt').hidden,true);
+});
+
+test('an existing roster with exactly one currently eligible recipient remains selectable', async()=>{
+  const {get,select}=await browser([ok({items:[{...swarm,member_count:1}],tasks:[]})]);
+  select();
+  assert.equal(get('recipient').textContent,swarm.label+'（1体）');
+  assert.equal(get('send').disabled,false);
 });

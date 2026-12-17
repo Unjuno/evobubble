@@ -68,6 +68,25 @@ class ReceiptClientTest(unittest.TestCase):
 
 
 
+    def test_first_429_is_unknown_for_a_write_and_does_not_send_again(self):
+        error = HTTPError(None, 429, "private synthetic refusal", {}, None)
+        payload = {"request_id": "first_429", "body": "original"}
+        calls = []
+
+        def send(tool, args):
+            calls.append((tool, args.copy()))
+            raise error
+
+        with self.assertRaises(CLIENT.ResultUnknown) as result:
+            CLIENT.call_with_receipt(send, "post_create", payload)
+        self.assertIn("original request_id and arguments", str(result.exception))
+        self.assertNotIn("private", str(result.exception))
+        self.assertEqual(calls, [("post_create", payload)])
+        with self.assertRaises(HTTPError) as read_result:
+            CLIENT.call_with_receipt(send, "feed_get")
+        self.assertIs(read_result.exception, error)
+        self.assertEqual(calls, [("post_create", payload), ("feed_get", {})])
+
     def test_read_backoff_budget_and_cancellation_without_a_second_write(self):
         logical_time = [10.0]
         sleeps = []

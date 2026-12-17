@@ -16,14 +16,23 @@ export async function hasSwarmScan(db,getBatch) {
 }
 
 async function advancePage(db,getBatch,stmt,g,run,windowMs) {
-  const [rows]=await getBatch(db,[stmt(`WITH page AS MATERIALIZED (
+  const [raw]=await getBatch(db,[stmt(`WITH page AS MATERIALIZED (
     SELECT seq,created_at,agent_id,parent_post_id FROM evo_mvp_replies INDEXED BY evo_mvp_replies_detection_time
-    WHERE created_at>=? AND created_at<? AND (created_at,seq)>(?,?) ORDER BY created_at,seq LIMIT ${RAW_PAGE}
-  ) SELECT q.seq,q.created_at,q.agent_id AS src,p.agent_id AS dst,p.created_at AS parent_at,
+    WHERE created_at>=? AND created_at<? AND (created_at,seq)>(?,?) AND seq<=?
+    ORDER BY created_at,seq LIMIT ${RAW_PAGE}
+  ) SELECT page_size.expected,q.seq,q.created_at,q.agent_id AS src,p.agent_id AS dst,p.created_at AS parent_at,
     a.enrolled_at AS src_enrolled,z.enrolled_at AS dst_enrolled
-  FROM page q LEFT JOIN evo_mvp_posts p ON p.id=q.parent_post_id
+  FROM (SELECT count(*) AS expected FROM page) page_size LEFT JOIN page q ON true
+    LEFT JOIN evo_mvp_posts p ON p.id=q.parent_post_id
     LEFT JOIN evo_mvp_agents a ON a.agent_id=q.agent_id LEFT JOIN evo_mvp_agents z ON z.agent_id=p.agent_id
-  ORDER BY q.created_at,q.seq`,run.cut_ms-windowMs,run.cut_ms,run.cursor_at,run.cursor_seq)]);
+  ORDER BY q.created_at,q.seq`,run.cut_ms-windowMs,run.cut_ms,run.cursor_at,run.cursor_seq,run.hi)]);
+  const expected=raw[0]?.expected;
+  // An explicit empty sentinel distinguishes a complete empty page from a
+  // failed adapter that silently returned no rows or dropped part of a page.
+  if(!Number.isSafeInteger(expected)||expected<0||expected>RAW_PAGE||
+    (expected===0?(raw.length!==1||raw[0].seq!==null):
+      (raw.length!==expected||raw.some(r=>r.expected!==expected))))throw invalid();
+  const rows=expected===0?[]:raw;
   const byPair=new Map();
   let priorAt=run.cursor_at,priorSeq=run.cursor_seq;
   for(const row of rows){

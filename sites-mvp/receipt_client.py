@@ -9,6 +9,7 @@ import json
 import re
 import random
 import time
+from urllib.error import HTTPError
 
 READS = frozenset(("feed_get", "reply_list", "task_list"))
 WRITES = frozenset(("post_create", "reply_create", "post_like",
@@ -52,6 +53,9 @@ def call_with_receipt(call_once, tool, arguments=None, *, cancelled=None, deadli
             lost = (isinstance(error, (http.client.RemoteDisconnected, http.client.IncompleteRead))
                     and getattr(error, "status", None) is None)
             if index == 0 and not lost:
+                status = error.code if isinstance(error, HTTPError) else getattr(error, "status", None)
+                if tool in WRITES and not isinstance(error, (InterruptedError, TimeoutError)) and status == 429:
+                    raise ResultUnknown("The original result is unknown after HTTP 429; keep the original request_id and arguments for a manual check.") from None
                 raise
             if not lost or index == retries:
                 raise ResultUnknown("The original result is unknown after interrupted delivery.") from None
