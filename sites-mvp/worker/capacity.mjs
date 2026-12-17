@@ -1,7 +1,6 @@
 // Independent operational controls retain distinct names even if values coincide.
 export const MVP_CAPACITY=Object.freeze({
   directoryPage:64,
-  swarmMembers:80,
   swarmGroups:128,
   swarmFreshMs:7*86_400_000,
   swarmWindowMs:48*3_600_000,

@@ -23,6 +23,7 @@ function setup(t, size = 4) {
     prepare(text) {
       const statement = sql.prepare(text);
       return {bind(...args) {
+        assert.ok(args.length <= 100,'fixed SQL binding budget');
         return () => ({success:true, results:statement.all(...args).map(row => ({...row}))});
       }};
     },
@@ -119,11 +120,19 @@ test('failed member insertion rolls back both new swarm and roster change', asyn
   assert.deepEqual(roster(first), [a,b].sort());
 });
 
-test('largest permitted roster fits the statement budget', async t => {
-  const {db,agents,roster} = setup(t,81);
-  await assert.rejects(applySwarmDetection(db, detection(agents,10)));
-  const first = await applySwarmDetection(db, detection(agents.slice(0,80),11));
-  assert.deepEqual(roster(first),agents.slice(0,80).sort());
-  const next = await applySwarmDetection(db, {...ref(first), ...detection(agents.slice(1),12)});
-  assert.deepEqual(roster(next),agents.slice(1).sort());
+test('a 161-member operator roster fits the binding budget and refreshes without truncation',async t=>{
+  const {sql,db,agents,roster}=setup(t,162);
+  const old=agents.slice(0,161), next=agents.slice(1);
+  const first=await applySwarmDetection(db,detection(old,10));
+  assert.deepEqual(roster(first),[...old].sort());
+  const same=await applySwarmDetection(db,{...ref(first),...detection([...old].reverse(),11)});
+  assert.equal(same.revision,first.revision);
+  const changed=await applySwarmDetection(db,{...ref(same),...detection(next,12)});
+  assert.equal(changed.revision,same.revision+1);
+  assert.deepEqual(roster(changed),[...next].sort());
+  assert.deepEqual(roster(first),[...old].sort());
+  sql.prepare('UPDATE evo_mvp_agents SET revoked_at=13 WHERE agent_id=?').run(next.at(-1));
+  await assert.rejects(applySwarmDetection(db,{...ref(changed),...detection(next,14)}),/stale_or_ineligible_swarm/);
+  assert.deepEqual(roster(changed),[...next].sort());
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
