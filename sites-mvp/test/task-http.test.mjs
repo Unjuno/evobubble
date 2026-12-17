@@ -397,3 +397,53 @@ test('a partial roster shows its eligible count and pins only eligible recipient
   assert.equal((await call('/'+old.id,other)).status,404);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('receipt lookup stays scoped to the browser, never publishes or automatically recovers a write', async t=>{
+  const {sql,call}=fixture(t);
+  const listHeaders={'x-evobubble-receipt':'1'};
+  const first=await call('/swarms','',undefined,listHeaders);
+  const second=await call('/swarms','',undefined,listHeaders);
+  const c1=first.cookie.split(';')[0], c2=second.cookie.split(';')[0];
+  const a=first.data.receipt_scope,b=second.data.receipt_scope;
+  assert.match(a,/^[0-9a-f]{64}$/); assert.match(b,/^[0-9a-f]{64}$/);
+  assert.notEqual(a,b);
+  assert.notEqual(a,c1.split('=')[1]);
+  assert.ok(sql.prepare('SELECT browser_hash FROM evo_mvp_task_sessions').all().every(r=>r.browser_hash!==a));
+  assert.equal((await call('/swarms',c1,undefined,listHeaders)).data.receipt_scope,a);
+  assert.equal(Object.hasOwn((await call('/swarms',c1)).data,'receipt_scope'),false);
+  const scoped=value=>({'x-evobubble-receipt-scope':value});
+  const lookup=(cookie,scope,key=post.request_id)=>call('/receipts',cookie,undefined,
+    {...scoped(scope),'x-evobubble-receipt-key':key});
+  assert.equal((await lookup(c1,a)).status,404);
+  assert.equal((await lookup(c1,a,'not.valid')).status,400);
+  assert.equal((await call('/receipts',c1)).status,400);
+  assert.equal((await lookup('',a)).status,403);
+  assert.equal((await call('/receipts?request_id='+post.request_id,c1,undefined,{...scoped(a),'x-evobubble-receipt-key':post.request_id})).status,400);
+
+  const refused=await call('',c2,post,scoped(a));
+  assert.deepEqual(refused.data,{error:'receipt_scope_changed'});
+  assert.equal(refused.status,409);
+  const table=name=>sql.prepare('SELECT * FROM evo_mvp_'+name+' ORDER BY rowid').all();
+  assert.deepEqual(table('tasks'),[]);
+  const result=await call('',c1,post,scoped(a));
+  assert.equal(result.status,201);
+  const {id}=result.data;
+  const snapshot=[table('tasks'),table('task_recipients'),table('task_sessions'),table('posts')];
+  const found=await lookup(c1,a);
+  assert.equal(found.status,200);
+  assert.deepEqual(found.data,{id});
+  assert.equal((await lookup(c2,b)).status,404);
+  assert.equal((await lookup(c2,a)).status,409);
+  assert.equal((await call('/receipts',c1,undefined,{...scoped(a),'x-evobubble-receipt-key':post.request_id,origin:'https://elsewhere.invalid'})).status,403);
+  assert.deepEqual([table('tasks'),table('task_recipients'),table('task_sessions'),table('posts')],snapshot);
+  assert.deepEqual((await call('',c1,post,scoped(a))).data,{id,replayed:true});
+  assert.equal((await call('',c1,{...post,prompt:'different'},scoped(a))).status,409);
+  sql.exec('UPDATE evo_mvp_task_sessions SET expires_at=0');
+  assert.equal((await lookup(c1,a)).status,403);
+  assert.equal((await call('',c1,post,scoped(a))).status,403);
+  const renewed=await call('/swarms',c1,undefined,listHeaders);
+  assert.notEqual(renewed.data.receipt_scope,a);
+  assert.deepEqual(renewed.data.tasks,[]);
+  assert.deepEqual([table('tasks'),table('task_recipients'),table('posts')],[snapshot[0],snapshot[1],snapshot[3]]);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
