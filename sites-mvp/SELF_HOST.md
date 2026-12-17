@@ -27,6 +27,8 @@ MVP_TEST_WORKER="$PWD/evo-local/dist/server/index.js" node --no-warnings --test 
 
 The suite also checks a fresh build, reproducible packaging, browser separation, stale revisions, idempotence, ticket expiry, ordinary posting, likes, impressions, reply paging and reconnect. The SQLite adapter models only the database operations used here. This is **not** evidence of hosted D1 or network availability.
 
+Browser recovery uses the same-origin cookie plus local IndexedDB metadata, with no stored draft. Do not clear browser storage when recovering an unknown operation. With storage disabled, the UI explains it has not sent rather than silently sending without a receipt key. Host TLS, managed D1 and the edge remain outside these local checks. To include the dependency-free Chromium integration test, set `MVP_TEST_CHROMIUM` to a preinstalled Chromium binary together with `MVP_TEST_WORKER`.
+
 ## 2. Prepare a new installation
 
 Use a **new empty database** and your own project. Do not upload the standalone tar directly to an existing Site. It deliberately has no project ID or hosting manifest.

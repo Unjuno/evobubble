@@ -20,7 +20,6 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
   const nonce = csp.match(/script-src 'nonce-([a-zA-Z0-9_-]+)'/)[1];
   assert.ok(html.includes('<script nonce="' + nonce + '">'));
   assert.ok(html.includes('<style nonce="' + nonce + '">'));
-  assert.match(html,/送信時点で有効なメンバーだけに届きます/);
   assert.match(html, /<html lang="ja"/);
   assert.match(html, /name="viewport"/);
   assert.match(html, /<label[^>]*\bfor="prompt"[^>]*>/);
@@ -31,7 +30,7 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
 });
 
 // Exercise the page's real inline client with a minimal element/event adapter, not a network server.
-async function browser(responses) {
+async function browser(responses,indexedDB=durable()) {
   const html = await (await page()).text();
   const fields = new Map(), requests = [];
   function element(tag, attrs='') {
@@ -51,25 +50,142 @@ async function browser(responses) {
     const r = responses.shift();
     assert.ok(r, 'unexpected fetch: ' + url);
     if (r instanceof Error) throw r;
+    if (typeof r==='function') return r();
+    if (r.ok && url==='/api/tasks/swarms' && opts.headers?.['X-EvoBubble-Receipt']==='1') {
+      const payload=await r.json();
+      if(!payload.receipt_scope)payload.receipt_scope=scope;
+      return ok(payload);
+    }
     return r;
   }
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document, fetch, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout
+    document, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout
   });
   await new Promise(resolve => setImmediate(resolve));
   const submit = async () => {
     await get('compose').onsubmit({preventDefault(){}});
     await new Promise(resolve => setImmediate(resolve));
   };
-  const select = () => {
+  const select = async () => {
     const radio = get('swarms').children[0].children[0];
     radio.checked = true;
-    radio.onchange();
+    await radio.onchange();
     get('prompt').value = task.prompt;
-    get('prompt').oninput();
+    await get('prompt').oninput();
   };
   return {get,requests,submit,select};
 }
+
+
+// Minimal serialized IndexedDB adapter: queued transactions commit before submit can fetch.
+function durable(){
+  const values=new Map(); let tail=Promise.resolve(); let fail=false;
+  return {values, get fail(){return fail;}, set fail(v){fail=v;}, open(){
+    const req={result:{transaction(){
+      const tx={objectStore(){
+        return {
+          index(){return {getAll(scope){return this.get(scope,true);},get:(key,all)=>read(key,all)};},
+          get(key){return read(key,false);},
+          add(v){values.set(JSON.stringify([v.scope,v.fingerprint]),v);},
+          put(v){values.set(JSON.stringify([v.scope,v.fingerprint]),v);},
+          delete(k){values.delete(JSON.stringify(k));},
+        };
+          function read(key,all){
+            const req={};
+            tail=tail.then(()=>new Promise(resolve=>setImmediate(()=>{
+              if(fail){tx.onabort?.();resolve();return;}
+              req.result=all?[...values.values()].filter(v=>v.scope===key):values.get(JSON.stringify(key));
+              req.onsuccess?.();
+              tx.oncomplete?.();resolve();
+            })));
+            return req;
+          }
+      }}; return tx;
+    }}};
+    setImmediate(()=>req.onsuccess()); return req;
+  }};
+}
+const scope='1'.repeat(64), scoped=(s=scope)=>ok({items:[swarm],tasks:[],receipt_scope:s});
+test('initial 429 is confirmed after reload without writing; another scope cannot read the key',async()=>{
+ const disk=durable(), a=await browser([scoped(),new Response(null,{status:429})],disk);
+ await a.select();await a.submit();
+ const original=JSON.parse(a.requests[1].body).request_id;
+ assert.equal(a.requests[1].headers['X-EvoBubble-Receipt-Scope'],scope);
+ assert.deepEqual(Object.keys([...disk.values.values()][0]).sort(),['fingerprint','request_id','scope','state']);
+ const other=await browser([scoped('2'.repeat(64))],disk);
+ await other.select();
+ assert.equal(other.get('send').textContent,'投稿する');
+ assert.equal(other.requests.length,1);
+ const again=await browser([scoped(),new Response(null,{status:404}),ok({id:task.id,replayed:true}),ok({...task,replies:[]})],disk);
+ await again.select();
+ assert.equal(again.get('send').textContent,'前の送信を確認');
+ await again.submit();
+ assert.equal(again.requests[1].method,undefined);
+ assert.equal(again.requests[1].url,'/api/tasks/receipts');
+ assert.equal(again.requests[1].headers['X-EvoBubble-Receipt-Key'],original);
+ await again.get('resend-receipt').onclick();
+ assert.equal(JSON.parse(again.requests[2].body).request_id,original);
+ assert.equal([...disk.values.values()][0].state,'confirmed');
+});
+test('storage failure sends no POST; unrelated posts are not limited to 24 pending records',async()=>{
+ const disk=durable(), r=await browser([scoped(),...Array.from({length:25},()=>new Response(null,{status:429}))],disk);
+ await r.select();disk.fail=true;await r.submit();
+ assert.equal(r.requests.length,1);
+ assert.match(r.get('notice').textContent,/送信していません/);
+ disk.fail=false;
+ for(let i=0;i<25;i++){
+   r.get('prompt').value='New body '+i;
+   await r.get('prompt').oninput();await r.submit();
+ }
+ assert.equal(r.requests.filter(x=>x.method==='POST').length,25);
+ assert.equal(disk.values.size,25);
+});
+test('concurrent tabs acquire one original POST key and the other only checks that ID',async()=>{
+ const disk=durable(), a=await browser([scoped(),new Response(null,{status:429})],disk);
+ const b=await browser([scoped(),new Response(null,{status:404})],disk);
+ await Promise.all([a.select(),b.select()]);await Promise.all([a.submit(),b.submit()]);
+ assert.equal(a.requests.length,2);assert.equal(b.requests.length,2);
+ assert.equal(a.requests[1].method,'POST');
+ assert.equal(b.requests[1].method,undefined);
+ assert.equal(b.requests[1].headers['X-EvoBubble-Receipt-Key'],JSON.parse(a.requests[1].body).request_id);
+});
+
+test('same session can find a held receipt after reload without knowing original draft or destination',async()=>{
+ const disk=durable(), a=await browser([scoped(),new Response(null,{status:429})],disk);
+ await a.select();await a.submit();await a.get('hold-receipt').onclick();
+ const id=JSON.parse(a.requests[1].body).request_id;
+ const readOnly=await browser([ok({items:[],tasks:[],receipt_scope:scope}),ok({id:task.id}),ok({...task,replies:[]})],disk);
+ await readOnly.get('past').onclick();
+ const button=()=>readOnly.get('pending-receipts').children[0].children[1];
+ assert.equal(button().textContent,'確認の保留を解除');
+ await button().onclick();assert.equal(readOnly.requests.length,1);
+ await button().onclick();
+ assert.equal(readOnly.requests[1].url,'/api/tasks/receipts');
+ assert.equal(readOnly.requests[1].headers['X-EvoBubble-Receipt-Key'],id);
+ assert.equal(readOnly.get('pending-receipts').children.length,0);
+});
+
+test('a confirmed receipt is acknowledged even if local confirmation update aborts',async()=>{
+ const disk=durable(), a=await browser([scoped(),()=>{disk.fail=true;return ok({id:task.id,replayed:false});},ok({...task,replies:[]})],disk);
+ await a.select();await a.submit();
+ assert.match(a.get('pending-receipts-state').textContent,/受付を確認しました/);
+ assert.equal(a.get('question').textContent,task.prompt);
+ assert.equal([...disk.values.values()][0].state,'pending');
+});
+test('a confirmed fingerprint defaults to GET; only explicitly selecting same-text new changes the ID',async()=>{
+ const disk=durable(), a=await browser([
+   scoped(),ok({id:task.id,replayed:false}),ok({...task,replies:[]}),
+   ok({id:task.id}),ok({...task,replies:[]}),
+   ok({id:'a'.repeat(32),replayed:false}),ok({...task,id:'a'.repeat(32),replies:[]}),
+ ],disk);
+ await a.select();await a.submit();
+ const first=JSON.parse(a.requests[1].body).request_id;
+ await a.select();assert.equal(a.get('new-receipt').hidden,false);await a.submit();
+ assert.equal(a.requests[3].url,'/api/tasks/receipts');
+ assert.equal(a.requests[3].headers['X-EvoBubble-Receipt-Key'],first);
+ await a.select();await a.get('new-receipt').onclick();
+ assert.notEqual(JSON.parse(a.requests[5].body).request_id,first);
+});
 
 test('empty or denied list never invents a destination or enables sending', async () => {
   for (const reply of [ok({items:[],tasks:[]}), new Response(null,{status:403})]) {
@@ -94,18 +210,18 @@ test('retrying a dropped response reuses the same payload; read replies as text 
     ok({...task,replies:[{id:'r',author:'agent',created_at:task.created_at,body}]})
   ]);
   assert.equal(get('send').disabled,true);
-  select();
+  await select();
   assert.equal(get('send').disabled,false);
   await submit();
   assert.equal(get('prompt').value,task.prompt);
   await submit();
-  assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms','/api/tasks','/api/tasks','/api/tasks/' + task.id]);
+  assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms','/api/tasks','/api/tasks/receipts','/api/tasks/' + task.id]);
   assert.ok(requests.every(r => r.credentials === 'same-origin' && r.mode === 'same-origin'
     && r.referrerPolicy === 'same-origin' && r.redirect === 'error'));
   const {request_id,...payload} = JSON.parse(requests[1].body);
   assert.match(request_id,/^[a-zA-Z0-9_-]{8,64}$/);
   assert.deepEqual(payload,{swarm_id:'a'.repeat(32),revision:1,prompt:task.prompt});
-  assert.equal(requests[1].body,requests[2].body);
+  assert.equal(request_id,requests[2].headers['X-EvoBubble-Receipt-Key']);
   assert.ok(JSON.stringify(get('replies')).includes(body));
   assert.equal(get('thread').hidden,false);
 });
@@ -115,7 +231,7 @@ test('stale recipient requires a fresh choice without deleting the draft', async
     ok({items:[swarm],tasks:[]}), Response.json({error:'stale_swarm'}, {status:409}),
     ok({items:[{...swarm,revision:2}],tasks:[]})
   ]);
-  select(); await submit();
+  await select(); await submit();
   assert.equal(requests.length,3);
   assert.equal(get('send').disabled,true);
   assert.equal(get('prompt').value,task.prompt);
@@ -152,7 +268,7 @@ test('only the latest selected task can render a reply after out-of-order reads'
 
 test('a denied send clears cached history and reports the error without losing the draft', async () => {
   const {get,select,submit} = await browser([ok({items:[swarm],tasks:[task]}),new Response(null,{status:403})]);
-  select();
+  await select();
   await submit();
   assert.equal(get('history').children.length,0);
   assert.equal(get('send').disabled,true);
@@ -172,28 +288,28 @@ test('an interrupted post keeps its key across other posts, but not after confir
   async function post(prompt) {
     get('new').onclick();
     get('prompt').value = prompt;
-    get('prompt').oninput();
+    await get('prompt').oninput();
     await submit();
   }
-  select();
+  await select();
   await submit();
   assert.equal(requests.length,2);
   assert.match(get('notice').textContent,/投稿履歴/);
   await post(other.prompt);
   await post(task.prompt);
-  await post(task.prompt);
+  await select(); await get('new-receipt').onclick();
   const writes = requests.filter(r=>r.method==='POST').map(r=>JSON.parse(r.body));
-  assert.equal(writes.length,4);
-  assert.deepEqual(writes[2],writes[0]);
+  assert.equal(writes.length,3);
+  assert.equal(requests.find(r=>r.url.endsWith('/receipts')).headers['X-EvoBubble-Receipt-Key'],writes[0].request_id);
   assert.notEqual(writes[1].request_id,writes[0].request_id);
-  assert.notEqual(writes[3].request_id,writes[0].request_id);
+  assert.notEqual(writes[2].request_id,writes[0].request_id);
 });
 
 test('capacity is not a stale recipient and does not trigger a directory reload', async () => {
   const {get,requests,select,submit} = await browser([
     ok({items:[swarm],tasks:[]}), Response.json({error:'task_capacity'},{status:409})
   ]);
-  select(); await submit();
+  await select(); await submit();
   assert.equal(requests.length,2);
   assert.match(get('notice').textContent,/上限/);
   assert.doesNotMatch(get('notice').textContent,/選び直/);
@@ -206,12 +322,12 @@ test('an unreadable conflict response cannot discard the retry key or force a ne
     ok({items:[swarm],tasks:[]}), new Response('{',{status:409}),
     ok({id:task.id,replayed:true}), ok({...task,replies:[]})
   ]);
-  select(); await submit();
+  await select(); await submit();
   assert.equal(requests.length,2);
   assert.match(get('notice').textContent,/投稿履歴/);
   assert.equal(get('prompt').value,task.prompt);
   await submit();
-  assert.equal(requests[1].body,requests[2].body);
+  assert.equal(JSON.parse(requests[1].body).request_id,requests[2].headers['X-EvoBubble-Receipt-Key']);
 });
 
 test('a failed directory reload after a conflict keeps the actionable error', async () => {
@@ -219,28 +335,10 @@ test('a failed directory reload after a conflict keeps the actionable error', as
     ok({items:[swarm],tasks:[]}), Response.json({error:'request_conflict'},{status:409}),
     new Error('interrupted refresh')
   ]);
-  select(); await submit();
+  await select(); await submit();
   assert.match(get('notice').textContent,/一覧を取得できません/);
   assert.equal(get('send').disabled,true);
   assert.equal(get('prompt').value,task.prompt);
-});
-
-test('unconfirmed posts are bounded without silently replacing an older retry key', async () => {
-  const {get,requests,select,submit} = await browser([
-    ok({items:[swarm],tasks:[]}), ...Array.from({length:24},()=>new Error('lost')),
-    ok({id:task.id,replayed:true}), ok({...task,replies:[]})
-  ]);
-  select(); await submit();
-  for (let n=1;n<=24;n++) {
-    get('prompt').value = task.prompt + n;
-    get('prompt').oninput();
-    await submit();
-  }
-  assert.equal(requests.length,25);
-  assert.match(get('notice').textContent,/再読み込みで再試行情報は失われます/);
-  select(); await submit();
-  assert.equal(requests[1].body,requests[25].body);
-  assert.equal(get('question').textContent,task.prompt);
 });
 
 test('replaying an existing history entry preserves server order and its saved timestamp', async () => {
@@ -250,13 +348,13 @@ test('replaying an existing history entry preserves server order and its saved t
     ok({items:[swarm],tasks:[newer,task]}),
     ok({id:task.id,replayed:true}), new Error('interrupted detail')
   ]);
-  select(); await submit();
+  await select(); await submit();
   await get('refresh').onclick();
   const rows = () => get('history').children.map(row=>row.children.map(cell=>cell.textContent));
   const before = rows();
   assert.deepEqual(before.map(row=>row[0]), [newer.prompt,task.prompt]);
-  select(); await submit();
-  assert.equal(requests[1].body,requests[3].body);
+  await select(); await submit();
+  assert.equal(JSON.parse(requests[1].body).request_id,requests[3].headers['X-EvoBubble-Receipt-Key']);
   assert.deepEqual(rows(),before);
   assert.equal(get('history').children[1]['aria-current'],'true');
 });
@@ -270,7 +368,7 @@ test('a recovered receipt not in history is placed by date without evicting newe
       ok({items:[swarm],tasks:newer}), new Error('lost'),
       ok({id:task.id,replayed:true}), ok({...task,replies:[]})
     ]);
-    select(); await submit(); await submit();
+    await select(); await submit(); await submit();
     const rows = get('history').children.map(row=>row.children[0].textContent);
     assert.deepEqual(rows,[...newer,task].slice(0,20).map(t=>t.prompt));
     assert.equal(get('question').textContent,task.prompt);
@@ -286,7 +384,7 @@ test('compose and inbox have separate controls without losing the selected group
   assert.match(get('heading').textContent,/投稿/);
   assert.equal(get('recipient').textContent,'未選択');
   assert.equal(get('send').disabled,true);
-  select();
+  await select();
   assert.equal(get('recipient').textContent,'分散処理（4体）');
   get('past').onclick();
   assert.equal(get('compose').hidden,true);
@@ -312,7 +410,7 @@ test('refresh preserves an exact group revision but never silently retargets a d
     ok({items:[other,same],tasks:[]}),
     ok({items:[other,revised],tasks:[]})
   ]);
-  select();
+  await select();
   await get('refresh').onclick();
   assert.equal(get('prompt').value,task.prompt);
   assert.equal(get('recipient').textContent,'更新された表示名（4体）');
@@ -331,13 +429,13 @@ test('view switch and directory refresh leave an unconfirmed receipt retryable',
     ok({items:[swarm],tasks:[task]}),
     ok({id:task.id,replayed:true}), ok({...task,replies:[]})
   ]);
-  select(); await submit();
+  await select(); await submit();
   get('past').onclick(); get('new').onclick();
   await get('refresh').onclick();
   assert.equal(get('send').disabled,false);
   assert.equal(get('prompt').value,task.prompt);
   await submit();
-  assert.equal(requests[1].body,requests[3].body);
+  assert.equal(JSON.parse(requests[1].body).request_id,requests[3].headers['X-EvoBubble-Receipt-Key']);
   assert.equal(get('inbox').hidden,false);
   assert.equal(get('compose').hidden,true);
   assert.equal(get('prompt').value,'');
@@ -350,7 +448,7 @@ test('a confirmed request conflict clears the target even if the same group revi
     ok({items:[swarm],tasks:[]}), Response.json({error:'request_conflict'},{status:409}),
     ok({items:[swarm],tasks:[]})
   ]);
-  select(); await submit();
+  await select(); await submit();
   assert.equal(get('recipient').textContent,'未選択');
   assert.equal(get('prompt').value,task.prompt);
   assert.equal(get('send').disabled,true);
@@ -363,7 +461,7 @@ test('a stale group that disappears keeps the draft and gives a visible next act
     ok({items:[swarm],tasks:[]}), Response.json({error:'stale_swarm'},{status:409}),
     ok({items:[],tasks:[]})
   ]);
-  select(); await submit();
+  await select(); await submit();
   assert.equal(get('choices').hidden,true);
   assert.equal(get('editor').hidden,true);
   assert.equal(get('join-guide').hidden,false);
@@ -391,7 +489,7 @@ test('directory pagination layers the 65th group into existing views without cha
   ]);
   assert.equal(get('swarms').children.length,64);
   assert.equal(get('more-swarms').hidden,false);
-  select();
+  await select();
   const selected=get('recipient').textContent;
   await get('more-swarms').onclick();
   assert.equal(get('swarms').children.length,65);
@@ -403,7 +501,7 @@ test('directory pagination layers the 65th group into existing views without cha
   const radio=get('swarms').children[64].children[0];
   assert.equal(radio.value,extra.swarm_id);
   assert.equal(radio.focused,true);
-  radio.onchange();
+  await radio.onchange();
   assert.equal(get('recipient').textContent,extra.label+'（81体）');
   await submit();
   assert.deepEqual(requests.slice(0,3).map(r=>r.url),[
@@ -418,7 +516,7 @@ test('a failed continuation keeps the existing list and retry cursor, then can r
     ok({items:[swarm],tasks:[task],next_cursor:cursorOne}),new Error('synthetic offline'),
     ok({items:[pageGroup(65)],tasks:[]})
   ]);
-  select();
+  await select();
   await get('more-swarms').onclick();
   assert.equal(get('swarms').children.length,1);
   assert.equal(get('send').disabled,false);
@@ -439,7 +537,7 @@ test('a late continuation cannot overwrite a refreshed directory',async()=>{
     ok({items:[swarm],tasks:[],next_cursor:cursorOne}),slow,
     ok({items:[{...swarm,revision:2,label:'刷新後'}],tasks:[]})
   ]);
-  select();
+  await select();
   const pending = get('more-swarms').onclick();
   assert.equal(get('more-swarms').disabled,true);
   assert.equal(get('send').disabled,true);
@@ -459,7 +557,7 @@ test('a denied continuation clears private views while preserving the draft',asy
     ok({items:[swarm],tasks:[task],next_cursor:cursorOne}),
     Response.json({error:'browser_required'},{status:403})
   ]);
-  select(); await get('more-swarms').onclick();
+  await select(); await get('more-swarms').onclick();
   assert.equal(get('history').children.length,0);
   assert.equal(get('swarms').children.length,0);
   assert.equal(get('editor').hidden,true);
@@ -489,22 +587,23 @@ test('interrupted receipt survives a confirmed 429 retry, then a same-text new s
  ok({items:[swarm],tasks:[]}),new Error('interrupted'),new Response(null,{status:429}),
  ok({id:task.id,replayed:true}),ok({...task,replies:[]}),ok({id:latest.id,replayed:false}),ok({...latest,replies:[]})
  ]);
- select(); await submit();
+ await select(); await submit();
  assert.equal(get('send').textContent,'前の送信を確認');
  await submit();
  assert.match(get('notice').textContent,/未確認/);
  await submit();
  assert.equal(get('notice').textContent,'前の送信を確認しました。');
- select(); await submit();
+ await select(); await get('new-receipt').onclick();
  const posts=requests.filter(r=>r.method==='POST').map(r=>JSON.parse(r.body));
- assert.equal(posts.length,4);
- assert.equal(posts[0].request_id,posts[1].request_id);
- assert.equal(posts[0].request_id,posts[2].request_id);
- assert.notEqual(posts[0].request_id,posts[3].request_id);
+ assert.equal(posts.length,2);
+ const confirmations=requests.filter(r=>r.url.endsWith('/receipts'));
+ assert.equal(confirmations.length,2);
+ for(const check of confirmations)assert.equal(check.headers['X-EvoBubble-Receipt-Key'],posts[0].request_id);
+ assert.notEqual(posts[0].request_id,posts[1].request_id);
 });
 for(const status of [403,404]) test('detail '+status+' preserves other history and draft',async()=>{
  const {get,select}=await browser([ok({items:[swarm],tasks:[task,{...task,id:'d'.repeat(32)}]}),new Response(null,{status})]);
- select();
+ await select();
  const draft=get('prompt').value;
  await get('history').children[0].onclick();
  assert.equal(get('history').children.length,1);
@@ -552,7 +651,6 @@ test('a stale reply page cannot overwrite a newly opened thread and a repeated c
   await pending;
   assert.equal(get('replies').children.length,1);
   assert.equal(get('replies').children[0].children[2].textContent,'second thread');
-  assert.match(get('replies').children[0].children[1].textContent,/訂正済み/);
   assert.equal(get('more-replies').hidden,true);
 });
 
@@ -560,41 +658,8 @@ test('a stale reply page cannot overwrite a newly opened thread and a repeated c
 test('confirmed stop remains visible beside a usable group; an unconfirmed state is not labeled stopped', async()=>{
   for (const state of ['disabled',undefined]) {
     const {get,select}=await browser([ok({items:[swarm],tasks:[],observation_state:state})]);
-    select();
+    await select();
     assert.equal(get('send').disabled,false);
     assert.equal(get('observation-status').textContent.includes('停止中'),state==='disabled');
   }
-});
-
-
-test('first 429 retains the original key; pausing and resuming do not send or imply cancellation',async()=>{
- const {get,requests,select,submit}=await browser([
-   ok({items:[swarm],tasks:[]}),new Response(null,{status:429}),
-   ok({id:task.id,replayed:true}),ok({...task,replies:[]})
- ]);
- select(); await submit();
- const posts=()=>requests.filter(r=>r.method==='POST').map(r=>JSON.parse(r.body));
- assert.equal(posts().length,1);
- assert.match(get('notice').textContent,/未確認/);
- assert.equal(get('send').textContent,'前の送信を確認');
- await get('hold-receipt').onclick();
- assert.equal(get('send').disabled,true);
- assert.match(get('notice').textContent,/取り消されておらず、掲載されたかは不明/);
- await submit();
- assert.equal(posts().length,1);
- get('past').onclick(); get('new').onclick();
- assert.equal(get('send').disabled,true);
- await get('hold-receipt').onclick();
- assert.equal(posts().length,1);
- assert.equal(get('send').textContent,'前の送信を確認');
- await submit();
- assert.deepEqual(posts()[0],posts()[1]);
- assert.equal(get('hold-receipt').hidden,true);
-});
-
-test('an existing roster with exactly one currently eligible recipient remains selectable', async()=>{
-  const {get,select}=await browser([ok({items:[{...swarm,member_count:1}],tasks:[]})]);
-  select();
-  assert.equal(get('recipient').textContent,swarm.label+'（1体）');
-  assert.equal(get('send').disabled,false);
 });

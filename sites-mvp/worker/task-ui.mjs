@@ -23,17 +23,68 @@ function taskClient() {
   let busy = false, readVersion = 0;
   let directoryVersion = 0, nextCursor = null, loadingMore = false;
   const usedCursors = new Set();
-  // Bound this page's in-memory ambiguous receipt map, not the posting rate.
-  const pending = new Map(), held = new Set();
-  const hold = el('hold-receipt');
-  const maxPending = 24;
-
-  async function call(suffix, payload) {
+  // Only a session-scoped fingerprint, opaque request ID, and hold state are persisted.
+  let scope=null, database;
+  function db() {
+    return database ??= new Promise((resolve,reject)=>{
+      const req=indexedDB.open('evobubble-receipts',1);
+      req.onupgradeneeded=()=>req.result.createObjectStore('pending',{keyPath:['scope','fingerprint']}).createIndex('scope','scope');
+      req.onerror=()=>reject(req.error);
+      req.onblocked=()=>reject(new Error('blocked'));
+      req.onsuccess=()=>resolve(req.result);
+    }).catch(error=>{database=null;throw error;});
+  }
+  async function receiptKey(session,fields) {
+    const bytes=new TextEncoder().encode(JSON.stringify([session,fields.swarm_id,fields.revision,fields.prompt.trim()]));
+    const digest=await crypto.subtle.digest('SHA-256',bytes);
+    return [session,[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')];
+  }
+  async function saved(key, action, expected) {
+    const connection=await db();
+    return new Promise((resolve,reject)=>{
+      const tx=connection.transaction('pending',action==='read'||action==='list'?'readonly':'readwrite');
+      const store=tx.objectStore('pending'), req=action==='list'?store.index('scope').getAll(key):store.get(key);
+      let result;
+      tx.oncomplete=()=>resolve(result);
+      tx.onabort=()=>reject(tx.error || new Error('storage aborted'));
+      req.onsuccess=()=>{
+        if(action==='list'){result=req.result.filter(row=>row.state!=='confirmed');return;}
+        const current=req.result??null;
+        result={record:current,created:false};
+        if ((action==='reserve'&&!current)||(action==='renew'&&current?.state==='confirmed'&&current.request_id===expected)) {
+          const record={scope:key[0],fingerprint:key[1],request_id:crypto.randomUUID(),state:'pending'};
+          if(current)store.put(record);else store.add(record);
+          result={record,created:true};
+        } else if(current?.request_id===expected&&current) {
+          if(action==='hold'&&current.state!=='confirmed') store.put({...current,state:current.state==='held'?'pending':'held'});
+          if(action==='confirm') store.put({...current,state:'confirmed'});
+        }
+      };
+    });
+  }
+  const hold=el('hold-receipt'), resend=el('resend-receipt'), newReceipt=el('new-receipt');
+  const receipts=el('pending-receipts'), receiptsState=el('pending-receipts-state');
+  let record=null, lookup=0, looking=false, allowedRetry=null;
+  async function refreshReceipt(){
+    const version=++lookup, s=scope, fields=chosen&&{...chosen,prompt:prompt.value};
+    record=null;looking=!!(s&&fields?.prompt.trim());sync();
+    if(!looking)return;
+    try {
+      const found=await saved(await receiptKey(s,fields),'read');
+      if(version===lookup)record=found.record;
+    } catch {
+      if(version===lookup&&!note.textContent)note.textContent='受付情報を開けません。「投稿と返信」で履歴を確認してください。';
+    } finally {
+      if(version===lookup){looking=false;sync();}
+    }
+  }
+  async function call(suffix, payload, headers) {
     const response = await fetch(endpoint + suffix, {
       mode:'same-origin', referrerPolicy:'same-origin',
       credentials:'same-origin', cache:'no-store', redirect:'error',
       signal:AbortSignal.timeout(15000),
-      ...(payload && {method:'POST', headers:{'Content-Type':'application/json'}, body:JSON.stringify(payload)})
+      ...(headers && {headers}),
+      ...(payload && {method:'POST',headers:{...headers,'Content-Type':'application/json'},body:JSON.stringify(payload)})
     });
     if (!response.ok) {
       const error = new Error('request');
@@ -51,10 +102,6 @@ function taskClient() {
     return fallback;
   }
 
-  function submissionKey({swarm_id, revision}, text) {
-    return JSON.stringify({swarm_id, revision, prompt:text.trim()});
-  }
-
   function sync() {
     el('length').textContent = prompt.value.length + ' / 800';
     send.disabled = busy || loadingMore || !chosen || !prompt.value.trim() || prompt.value.length > 800;
@@ -66,13 +113,14 @@ function taskClient() {
     el('refresh').disabled = busy;
     el('new').disabled = busy;
     el('past').disabled = busy;
-    const key = chosen && submissionKey(chosen, prompt.value);
-    const check = key && pending.has(key), paused = check && held.has(key);
-    if (paused) send.disabled = true;
-    send.textContent = paused ? '送信確認を保留中' : check ? '前の送信を確認' : '投稿する';
-    hold.hidden = !check;
-    hold.disabled = busy;
-    hold.textContent = paused ? '確認の保留を解除' : '送信結果の確認を保留';
+    const paused=record?.state==='held', confirmed=record?.state==='confirmed';
+    send.disabled ||= !scope || looking || paused;
+    send.textContent=paused?'送信確認を保留中':record?'前の送信を確認':'投稿する';
+    hold.hidden=!record||confirmed; hold.disabled=busy||looking;
+    hold.textContent=paused?'確認の保留を解除':'送信結果の確認を保留';
+    resend.hidden=!record||paused||confirmed||allowedRetry!==record?.request_id;
+    newReceipt.hidden=!confirmed; newReceipt.disabled=busy||looking;
+    resend.disabled=busy||looking;
   }
 
   function view(inbox) {
@@ -152,7 +200,7 @@ function taskClient() {
   function appendReplies(data) {
     const rows = data.replies.map(reply => {
       const row = node('li');
-      row.append(node('strong', reply.author), node('small', stamp(reply.created_at) + (reply.correction_revision > 0 ? ' ・ 訂正済み' : '')), node('p', reply.body));
+      row.append(node('strong', reply.author), node('small',stamp(reply.created_at)+(reply.correction_revision>0?' · 訂正済み':'')), node('p', reply.body));
       return row;
     });
     const next = data.next_reply_cursor ?? null;
@@ -193,6 +241,7 @@ function taskClient() {
   function resetLists() {
     ++readVersion;
     ++directoryVersion;
+    scope=null;++lookup;record=null;looking=false;allowedRetry=null; receipts.replaceChildren();receiptsState.textContent='';
     nextCursor = null;
     loadingMore = false;
     usedCursors.clear();
@@ -240,9 +289,9 @@ function taskClient() {
     radio.value = s.swarm_id;
     radio.checked = s === chosen;
     radio.addEventListener('change', () => {
-      chosen = s;
+      chosen = s; allowedRetry=null;
       note.textContent = '';
-      sync();
+      return refreshReceipt();
     });
     const title = node('span',s.label);
     title.setAttribute('dir','auto');
@@ -293,7 +342,8 @@ function taskClient() {
     el('history-state').textContent = '投稿履歴を読み込み中…';
     note.textContent = '投稿先を読み込み中…';
     try {
-      const data = await call('/swarms');
+      const data = await call('/swarms',null,{'X-EvoBubble-Receipt':'1'});
+      scope=/^[a-f0-9]{64}$/.test(data.receipt_scope??'')?data.receipt_scope:null;
       swarms = swarmRows(data.items);
       if (observation) {
         const state=data.observation_state;
@@ -318,79 +368,116 @@ function taskClient() {
     } finally {
       busy = false;
       sync();
+      await refreshReceipt();
     }
   }
 
-  hold.addEventListener('click', () => {
-    if (busy || !chosen) return;
-    const key=submissionKey(chosen,prompt.value);
-    if (!pending.has(key)) return;
-    if (held.delete(key)) {
-      note.textContent='掲載されたかはまだ不明です。確認する場合は「前の送信を確認」を選んでください。';
-      sync();
-      send.focus();
-    } else {
-      held.add(key);
-      note.textContent='確認を保留しました。送信は取り消されておらず、掲載されたかは不明です。「投稿と返信」で履歴を確認できます。';
-      sync();
-    }
+  hold.addEventListener('click',async()=>{
+    if(busy||!record||!scope||!chosen)return;
+    const old=record, s=scope, fields={...chosen,prompt:prompt.value};
+    try{
+      await saved(await receiptKey(s,fields),'hold',old.request_id);
+      allowedRetry=null;
+      note.textContent=old.state==='held'?'掲載されたかは不明です。確認する場合は「前の送信を確認」を選んでください。'
+        :'確認を保留しました。投稿は取り消されておらず、掲載されたかは不明です。履歴を確認できます。';
+    }catch{note.textContent='保留状態を保存できませんでした。';}
+    await refreshReceipt();
   });
 
-  el('compose').addEventListener('submit', async event => {
-    event.preventDefault();
-    if (send.disabled || !chosen || busy) return;
-    const {swarm_id, revision} = chosen;
-    const fields = {swarm_id, revision, prompt:prompt.value.trim()};
-    // A failed POST response doesn't mean the server missed the write.
-    const key = submissionKey(chosen, prompt.value);
-    const checking = pending.has(key);
-    if (!pending.has(key) && pending.size >= maxPending) {
-      note.textContent = '未確認の投稿が多いため、「一覧を更新」で投稿履歴を確認し、同じ投稿先・本文で再試行してください。ページの再読み込みで再試行情報は失われます。';
-      note.focus();
-      return;
-    }
-    const payload = {...fields, request_id:pending.get(key) ?? crypto.randomUUID()};
-    busy = true;
-    sync();
-    send.textContent = checking ? '前の送信を確認中…' : '投稿中…';
-    note.textContent = '';
-    try {
-      const result = await call('', payload);
-      if (!validId(result.id)) throw new Error('invalid response');
-      if (!tasks.some(t => t.id === result.id) && (!result.replayed || tasks.length < 20)) {
-        tasks = [{...fields,id:result.id},...tasks].slice(0,20);
+  async function sendReceipt(retrying=false, renewing=false){
+    if(send.disabled||busy||!chosen||!scope)return;
+    const s=scope, fields={swarm_id:chosen.swarm_id,revision:chosen.revision,prompt:prompt.value.trim()};
+    const expected=record?.request_id, headers={'X-EvoBubble-Receipt-Scope':s};
+    let result, item, key, attempted=false, checking=false;
+    busy=true;sync();note.textContent='';
+    try{
+      key=await receiptKey(s,fields);
+      item=await saved(key,renewing?'renew':expected||retrying?'read':'reserve',expected);
+      if(s!==scope||item.record?.state==='held')return;
+      const id=item.record?.request_id;
+      if(!id||(!renewing&&expected&&id!==expected)||(renewing&&!item.created)||(retrying&&id!==allowedRetry)){
+        note.textContent='受付情報を確認できません。履歴を確認し、新しい投稿は改めて操作してください。';
+        return;
       }
-      pending.delete(key);
-      held.delete(key);
-      prompt.value = '';
-      await open(result.id, true);
-      if (checking) note.textContent = '前の送信を確認しました。';
-    } catch (error) {
-      if (error.status === 409 && (error.code === 'stale_swarm' || error.code === 'request_conflict')) {
-        pending.delete(key);
-        held.delete(key);
+      checking=!item.created&&!retrying;
+      attempted=true;
+      result=checking
+        ?await call('/receipts',null,{...headers,'X-EvoBubble-Receipt-Key':id})
+        :await call('',{...fields,request_id:id},headers);
+      if(!validId(result.id))throw new Error('invalid response');
+      let persistenceFailed=false;
+      try {await saved(key,'confirm',id);} catch {persistenceFailed=true;}
+      allowedRetry=null;
+      if(!tasks.some(t=>t.id===result.id)&&((!checking&&!retrying&&!result.replayed)||tasks.length<20))
+        tasks=[{...fields,id:result.id},...tasks].slice(0,20);
+      prompt.value='';
+      await open(result.id,true);
+      if(checking||retrying)note.textContent='前の送信を確認しました。';
+      if(persistenceFailed) {
+        note.textContent='受付を確認しました。この端末には確認済み状態を保存できませんでした。';
+        receiptsState.textContent=note.textContent;
+      }
+    }catch(error){
+      if(!attempted)note.textContent='受付情報を保存できなかったため送信していません。';
+      else if(checking&&error.status===404){
+        allowedRetry=item.record.request_id;
+        note.textContent='結果は未確認です。履歴を確認するか、同じ受付番号で再試行してください。';
+      }else if(error.status===403||error.code==='receipt_scope_changed'){
+        resetLists();
+        note.textContent='元の受付ブラウザを確認できません。結果は未確認です。';
+      }else if(!checking&&error.status===409&&['stale_swarm','request_conflict'].includes(error.code)){
         await load(true);
-        if (error.code === 'request_conflict' && swarms.length) note.textContent = '投稿履歴を確認してから、投稿先を選び直してください。';
-      } else if (error.status === 409 && error.code === 'task_capacity') {
-        note.textContent = '投稿数が上限に達したため、投稿できません。';
-      } else {
-        if (![400,403].includes(error.status)) pending.set(key,payload.request_id);
-        if (error.status === 403) {
-          resetLists();
-          el('history-state').textContent = '一覧を更新してください。';
-        }
-        note.textContent = error.status === 429
-          ? '前の送信結果は未確認です。少し待ってから、同じ投稿先・本文で「前の送信を確認」を選んでください。'
-          : failure(error, '投稿結果が不明です。「一覧を更新」で投稿履歴を確認してください。同じ投稿先・本文で再試行できます。');
-      }
+      }else if(!checking&&error.status===409&&error.code==='task_capacity'){
+        note.textContent='投稿数が上限に達したため、今回の受付は確認できません。';
+      }else note.textContent='送信結果は未確認です。「前の送信を確認」または投稿履歴を確認してください。';
       note.focus();
-    } finally {
-      busy = false;
-      sync();
-    }
-  });
+    }finally{busy=false;sync();await refreshReceipt();}
+  }
+  el('compose').addEventListener('submit',event=>{event.preventDefault();return sendReceipt();});
+  resend.addEventListener('click',()=>sendReceipt(true));
+  newReceipt.addEventListener('click',()=>sendReceipt(false,true));
+
+  async function loadReceipts(){
+    const s=scope;
+    receipts.replaceChildren();
+    if(!s)return;
+    try{
+      const items=await saved(s,'list');
+      if(s!==scope)return;
+      receipts.replaceChildren();
+      for(const rec of items){
+        const row=node('li'), button=node('button',rec.state==='held'?'確認の保留を解除':'受付を確認');
+        button.type='button';
+        const label=node('span','受付番号の末尾: '+rec.request_id.slice(-8)+' ');
+        row.append(label,button);receipts.append(row);
+        button.addEventListener('click',async()=>{
+          if(s!==scope||button.disabled)return;
+          button.disabled=true;
+          const key=[s,rec.fingerprint];
+          try{
+            const current=(await saved(key,'read')).record;
+            if(s!==scope||current?.request_id!==rec.request_id)return;
+            if(current.state==='held'){
+              await saved(key,'hold',rec.request_id);
+              receiptsState.textContent='保留を解除しました。掲載されたかは不明です。';
+              await loadReceipts();return;
+            }
+            const result=await call('/receipts',null,{'X-EvoBubble-Receipt-Scope':s,'X-EvoBubble-Receipt-Key':rec.request_id});
+            if(s!==scope||!validId(result.id))return;
+            let storageFailed=false;
+            try{await saved(key,'confirm',rec.request_id);}catch{storageFailed=true;}
+            await open(result.id,true);
+            receiptsState.textContent=storageFailed?'受付を確認しました。この端末には確認済み状態を保存できませんでした。':'前の送信を確認しました。';
+            await loadReceipts();
+          }catch(error){
+            if(s===scope)receiptsState.textContent=error.status===404?'掲載されたかはまだ不明です。':'受付を確認できませんでした。結果は未確認です。';
+          }finally{button.disabled=false;}
+        });
+      }
+    }catch{if(s===scope&&!receiptsState.textContent)receiptsState.textContent='未確認受付の保存先を開けません。';}
+  }
   el('new').addEventListener('click', () => view(false));
-  el('past').addEventListener('click', () => view(true));
+  el('past').addEventListener('click', () => {view(true); return loadReceipts();});
   el('empty-new').addEventListener('click', () => {
     view(false);
     el('heading').focus();
@@ -411,7 +498,7 @@ function taskClient() {
       status.textContent = '自動でコピーできませんでした。選択した文面をコピーしてください。';
     }
   });
-  prompt.addEventListener('input', sync);
+  prompt.addEventListener('input', () => {allowedRetry=null; return refreshReceipt();});
   view(false);
   load();
 }
@@ -601,6 +688,8 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       </div>
       <div class="actions">
         <button type="submit" class="primary" id="send" aria-describedby="recipient visibility" disabled>投稿する</button>
+        <button type="button" id="new-receipt" hidden>同じ内容で新しく投稿</button>
+        <button type="button" id="resend-receipt" hidden>同じ受付番号で再試行</button>
         <button type="button" id="hold-receipt" aria-describedby="notice" hidden>送信結果の確認を保留</button>
       </div>
     </section>
@@ -611,6 +700,9 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       <h2>送信済みの投稿</h2>
       <p class="hint" id="history-state" role="status"></p>
       <div id="history"></div>
+      <h3>未確認受付</h3>
+      <p class="hint" id="pending-receipts-state" role="status"></p>
+      <ul id="pending-receipts"></ul>
       <div id="history-empty" hidden>
         <h3>まだ投稿はありません</h3>
         <p class="hint">送った投稿と、集団から届いた返信をこのブラウザで確認できます。</p>
