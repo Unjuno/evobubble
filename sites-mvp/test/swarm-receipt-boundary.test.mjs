@@ -75,7 +75,7 @@ for (const [label, target, fault, context = 'normal'] of cases) {
         const sql = steps[0].sql;
         const stage = steps.some(s => s.sql.includes('SELECT 1 AS permitted FROM allowed')) ? 'primary'
           : steps.some(s => s.sql.includes('SET fence=')) ? 'claim'
-          : sql.includes('evo_mvp_agents') && sql.startsWith('SELECT') ? 'snapshot'
+          : sql.includes('evo_mvp_replies_detection_time') && sql.startsWith('WITH recent AS MATERIALIZED') ? 'snapshot'
           : sql.includes('SET observed_at=') ? 'commit'
           : sql.includes('SET lease_until=0') ? 'cleanup' : 'unknown';
         stages.push(stage);
