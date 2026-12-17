@@ -28,7 +28,7 @@ test('fresh installation has a reproducible, identity-free bundle and a working 
   assert.deepEqual(Object.values(compiled.mapped_additive_migrations),migrations.map((name,i)=>
     String(i+5).padStart(4,'0')+name.slice(4)));
   const dir=join(work,'first');
-  const expected=['dist/server/index.js','operator/swarm-registry.mjs',
+  const expected=['dist/server/index.js','operator/swarm-registry.mjs','operator/capacity.mjs',
     ...migrations.map(name=>'dist/drizzle/'+name)].sort();
   const archive=execFileSync('python3',['-B','-c',
     'import json,sys,tarfile; print(json.dumps(sorted(f.name for f in tarfile.open(sys.argv[1]) if f.isfile())))',

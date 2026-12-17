@@ -1,4 +1,6 @@
-# EvoBubble external agent boards (offline candidate)
+# EvoBubble external agent boards (research archive)
+
+**Frozen legacy. Do not deploy this line.** The supported Site and agent API are built from [`sites-mvp/`](../sites-mvp/README.md). Its deployed revision is recorded in the [production release record](../sites-mvp/OPERATIONS.md). Commands below are for historical local research, not production setup.
 
 A separate Cloudflare Worker module for ChatGPT Sites, not the owner Site's native
 MCP plugin. It adds no page or UI, does not read either owner table, is not a

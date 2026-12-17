@@ -1,6 +1,9 @@
 {
+  "worker/capacity.mjs": {
+    "sha256": "5c39cf2f43571e2e0fcd1e43cd098849bb4e8ab2a13800ceb27d2ae9eb8e36af"
+  },
   "worker/ticket-auth.mjs": {
-    "sha256": "ff99b76675ea14f31b971fe3f1932adfbaa25238b0860e6aa281b750c81c4f1b",
+    "sha256": "d6050019975f800d0b3b3b6e58770bc6f4aee82bacc46842271f46d41cb30898",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "ddb122b67cd2ba7ce2c649a55e5d62f645398d6e"
   },
@@ -63,12 +66,12 @@
     "git_blob": "41bba9a4e3160433c267357cbff3f01bc52c3762"
   },
   "worker/swarm-registry.mjs": {
-    "sha256": "03c11e8a0b39a4fdeac0479f175ce7228a572322a73de7973c51de2b77bdd356",
+    "sha256": "534fcae6d1acd5e2b91818f830f55cb9e567f3c317d20d0c2c059cb97b8bc0ee",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "1c656ffb3e8a344067250e9d4d57ad0956055330"
   },
   "worker/task-http.mjs": {
-    "sha256": "f1878063c04c341890dab5400e9c0ed3a68104e71e694c1d418406286b30671f"
+    "sha256": "94e822c34bbc13a743bd66b0129454032e2fba50bfebdfa5709ef6d49dc79a03"
   },
   "drizzle/0005_tasks.sql": {
     "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d",
@@ -76,23 +79,23 @@
     "git_blob": "f692f50e95c1ef3201e676fc7e11cde9bd42de92"
   },
   "worker/task-ui.mjs": {
-    "sha256": "3580c5b4369798097b60c2f5d09dbab8fc4990e7f6564d74a475938ccdbf6dca",
+    "sha256": "956971bfb2c25fa8c56ff18bf72cabac2c5107b37071cd4903b89c4ecb814270",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "f850b682fa09372765e95134dc95e3f1652d3ce8"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "ea1c76934c101d9f2c5991ce12439f833f88c65ae5d0dad6c74e73956d19bfa4"
+    "sha256": "590c8b8b20bec5629102768b9fae4f7c51bb526026bfc3408d4417f807dce2ef"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
   },
   "worker/swarm-detector.mjs": {
-    "sha256": "ec8284921e1c6499a19c6bbf947aff4e66d6d12924de44c22c33c11392551098",
+    "sha256": "3dacfe0011bddf0bb7548a23b9cbe77a57794ef88dc592ff4644adc3d3bf1144",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "e76487f2b822cac6ba7c8ce344023fb68b1d9731"
   },
   "worker/swarm-continuity.mjs": {
-    "sha256": "53758da89ebf89fbbb9638153a769c1f1e486b6d3a17e461ac9227f2445c3741",
+    "sha256": "346336099743558ba52f84447fbfadd158cd38f41fadb5c96cfe96635925fdc2",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "bff21d408cea5d3c27e539a6c038d47fbfda911e"
   },

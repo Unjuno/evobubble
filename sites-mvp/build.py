@@ -9,6 +9,7 @@ import re
 
 ROOT = Path(__file__).resolve().parent
 MODS = {
+ "capacity.mjs": ("MVP_CAPACITY",),
  "ticket-auth.mjs": ("mvpAuth",),
  "post-feed.mjs": ("MVP_POST_FEED_TOOLS","prepareMvpPostFeed","finishMvpPostFeed"),
  "signals.mjs": ("SIGNAL_TOOLS","SIGNAL_NAMES","parseSignal","signalStatements","signalResult"),
@@ -22,9 +23,14 @@ MODS = {
  "swarm-continuity.mjs": ("planSwarmContinuity",),
  "swarm-observer.mjs": ("observeOrdinaryReply","observePendingSwarm"),
 }
-# The detector and planner are private dependencies of the observer; neither is
-# imported into the request handler directly. Order above is dependency-first.
-OBSERVER_DEPS = {"swarm-detector.mjs","swarm-continuity.mjs"}
+# This dependency allow-list and the module order above keep the Worker deterministic.
+PRIVATE_DEPS = {"capacity.mjs","swarm-detector.mjs","swarm-continuity.mjs"}
+COMPONENT_DEPS = {
+    name: {"capacity.mjs"} for name in (
+        "ticket-auth.mjs","task-http.mjs","task-ui.mjs","swarm-detector.mjs","swarm-continuity.mjs"
+    )
+}
+COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs"}
 IMPORT = re.compile(r"^import \{ ([^\n{}]+) \} from '\./([^'\n]+)';$",re.M)
 
 MIGRATIONS = {
@@ -63,7 +69,7 @@ def strip_imports(code, expected, source):
 def assemble_worker(files):
     parts=[]
     for i,(name,names) in enumerate(MODS.items()):
-        deps=OBSERVER_DEPS if name=="swarm-observer.mjs" else set()
+        deps=COMPONENT_DEPS.get(name,set())
         code=strip_imports(files["worker/"+name].decode(),deps,name)
         code=re.sub(r"^export\s+\{[^{}\n]+\};?\s*$","",code,flags=re.M)
         code=re.sub(r"^export (?=(?:async )?(?:function|const|class) )","",code,flags=re.M)
@@ -73,7 +79,7 @@ def assemble_worker(files):
         parts.append(f"const __mvp_module_{i}=(()=>{{\n{code}\nreturn {{{exports}}};\n}})();\n"
                      f"const {{{exports}}}=__mvp_module_{i};\n")
     entry=files["worker/entry.mjs"].decode()
-    entry=strip_imports(entry,set(MODS)-OBSERVER_DEPS,"entry.mjs")
+    entry=strip_imports(entry,set(MODS)-PRIVATE_DEPS,"entry.mjs")
     if re.search(r"^import\b",entry,re.M) or len(re.findall(r"^export default ",entry,re.M))!=1:
         raise ValueError("Expected one deployable Worker entry export")
     return ("".join(parts)+entry).encode()
@@ -84,6 +90,7 @@ def standalone(files):
     return {
         "dist/server/index.js": assemble_worker(files),
         "operator/swarm-registry.mjs": files["worker/swarm-registry.mjs"],
+        "operator/capacity.mjs": files["worker/capacity.mjs"],
         **{"dist/drizzle/"+name: files["drizzle/"+name] for name in MIGRATIONS},
     }
 

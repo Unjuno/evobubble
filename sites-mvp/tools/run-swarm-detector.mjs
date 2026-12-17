@@ -8,7 +8,7 @@ import { planSwarmContinuity } from '../worker/swarm-continuity.mjs';
 import { applySwarmDetection } from '../worker/swarm-registry.mjs';
 import { readSwarmObservations,swarmObservationWindow } from './swarm-observations.mjs';
 
-const GROUPS_MAX=128, MEMBERS_MAX=MVP_SWARM_LIMITS.members;
+const {groups:GROUPS_MAX,members:MEMBERS_MAX}=MVP_SWARM_LIMITS;
 // In-memory watermark also orders empty ticks that never touch a registry row.
 const lastObservation = new WeakMap();
 

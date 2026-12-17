@@ -1,3 +1,5 @@
+import { MVP_CAPACITY } from './capacity.mjs';
+
 // Trusted detector output only. Not a request handler, MCP tool or classifier.
 // A detector identifies continuity with the previous {swarm_id, revision}.
 // A new observation omits both. A split/merge can retire old identities and
@@ -25,7 +27,7 @@ export async function applySwarmDetection(db, observation) {
 
   if (typeof label !== 'string' || !label.trim() || [...label].length > 80 ||
       /[\u0000-\u001f\u007f]/u.test(label) || !Array.isArray(agent_ids) ||
-      agent_ids.length < 2 || agent_ids.length > 80 || new Set(agent_ids).size !== agent_ids.length ||
+      agent_ids.length < 2 || agent_ids.length > MVP_CAPACITY.swarmMembers || new Set(agent_ids).size !== agent_ids.length ||
       !agent_ids.every(id => typeof id === 'string' && id.length === 42)) {
     throw new TypeError('invalid_swarm_observation');
   }
