@@ -554,3 +554,13 @@ test('a stale reply page cannot overwrite a newly opened thread and a repeated c
   assert.match(get('replies').children[0].children[1].textContent,/訂正済み/);
   assert.equal(get('more-replies').hidden,true);
 });
+
+
+test('confirmed stop remains visible beside a usable group; an unconfirmed state is not labeled stopped', async()=>{
+  for (const state of ['disabled',undefined]) {
+    const {get,select}=await browser([ok({items:[swarm],tasks:[],observation_state:state})]);
+    select();
+    assert.equal(get('send').disabled,false);
+    assert.equal(get('observation-status').textContent.includes('停止中'),state==='disabled');
+  }
+});
