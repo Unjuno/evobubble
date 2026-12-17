@@ -232,9 +232,9 @@ export async function serveTaskHttp(request,env) {
     const first = results[0].results, second = results[1]?.results??[];
     if (list) {
       const directory=directoryResult(first,second);
-      if (!cursor&&!directory.items.length) {
+      if (!cursor) {
         const state=await emptyDirectoryObservation(db,env.EVO_AGENT_MVP_SWARMS_ENABLED==='1');
-        if (state) directory.observation_state=state;
+        if (state&&(!directory.items.length||state==='pending')) directory.observation_state=state;
       }
       return json(200,directory);
     }
