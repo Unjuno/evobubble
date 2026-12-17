@@ -1,6 +1,6 @@
 {
   "worker/capacity.mjs": {
-    "sha256": "5e8f6e1ee7e99d9057d424b5c05b882fbf0546975ef899d24bc0722d7f8be1b9"
+    "sha256": "de4f6d675547f3b735a990a4753f03ac28b4dfd7403c2036a7f7db367e4111c4"
   },
   "worker/ticket-auth.mjs": {
     "sha256": "97414ef6e8e677818c6f2e01da8fdf1829d468abd6edd9fed2f4967bfd603a31",
@@ -84,18 +84,18 @@
     "git_blob": "f850b682fa09372765e95134dc95e3f1652d3ce8"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "5645578d8e7951c085eb817f3819498042e97d42acc814c71310f6296a356e08"
+    "sha256": "df04c4b1f9852242cd08fef860276b2b807ab622d8f8b57a79a27a725946f907"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
   },
   "worker/swarm-detector.mjs": {
-    "sha256": "1c3f6c83f67d0a4b1750b4c031db3f5bfbdfe7d338cd8be5cc6cd6b5a4d4ba55",
+    "sha256": "2155837ac11eaf91d2765dc93be4af83763101a7bb01c69e99de65785bb42c03",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "e76487f2b822cac6ba7c8ce344023fb68b1d9731"
   },
   "worker/swarm-continuity.mjs": {
-    "sha256": "9a531fccb2879283980e2972fbafcaa5d994f39d18b684e19a97e6502dac5187",
+    "sha256": "4364ce0db45c9b3ae41bcfa5fa6845a69bf6f162d6608743dc10426a8744f33c",
     "source_commit": "22bcd5185860d31c83e7c812bb807dfda75fa107",
     "git_blob": "bff21d408cea5d3c27e539a6c038d47fbfda911e"
   },

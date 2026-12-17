@@ -4,7 +4,6 @@ import { MVP_CAPACITY } from './capacity.mjs';
 // a classifier, a transaction, or a public API. Apply inside the operator's
 // serialized write and keep its observation watermark even for an empty tick.
 const CONTINUITY_TTL = MVP_CAPACITY.swarmFreshMs;
-const CONTINUITY_LIMIT = 4096;
 const compare = (a,b) => a < b ? -1 : a > b ? 1 : 0;
 const ms = n => Number.isSafeInteger(n) && n >= 0;
 function invalid() { throw new TypeError('invalid_swarm_snapshot'); }
@@ -17,8 +16,7 @@ function members(input, active = true) {
 }
 
 export function planSwarmContinuity({observed_at,current,candidates}) {
-  if (!ms(observed_at) || !Array.isArray(current) || !Array.isArray(candidates) ||
-      current.length > CONTINUITY_LIMIT) invalid();
+  if (!ms(observed_at) || !Array.isArray(current) || !Array.isArray(candidates)) invalid();
   const ids = new Set();
   let watermark = -1;
   const prior = Array.from(current, row => {
