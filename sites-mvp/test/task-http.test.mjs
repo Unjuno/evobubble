@@ -250,7 +250,7 @@ test('authorized empty directory exposes only a coarse optional observation stat
   const {sql,open,call}=fixture(t);
   const cookie=await open();
   sql.exec('UPDATE evo_mvp_swarms SET active=0');
-  assert.deepEqual((await call('/swarms')).data,{items:[],tasks:[]});
+  assert.deepEqual((await call('/swarms')).data,{items:[],tasks:[],observation_state:'disabled'});
   assert.deepEqual((await call('/swarms',cookie)).data,{items:[],tasks:[],observation_state:'disabled'});
   const active={EVO_AGENT_MVP_SWARMS_ENABLED:'1'};
   // A partial installation has no status; the directory itself still works.
