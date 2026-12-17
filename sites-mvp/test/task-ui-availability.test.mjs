@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import vm from 'node:vm';
 import { serveTaskUi } from '../worker/task-ui.mjs';
+import {durable} from './browser-receipt-fixture.mjs';
 
 const swarm = {swarm_id:'a'.repeat(32), revision:1, label:'分散処理', member_count:4};
 const taskId = 'b'.repeat(32);
@@ -27,12 +28,15 @@ async function browser(responses, clipboard) {
   for (const [,id,value] of html.matchAll(/<textarea[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/textarea>/g)) get(id).value=value;
   const document={getElementById:get,createElement:node,title:''};
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document, navigator:{clipboard}, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout,
+    document, navigator:{clipboard}, crypto, indexedDB:durable(), TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout,
     fetch:async (url,options) => {
       requests.push([url,options]);
       assert.ok(responses.length, 'unexpected request: '+url);
-      const result = responses.shift();
+      const result = await responses.shift();
       if (result instanceof Error) throw result;
+      if(result.ok && url==='/api/tasks/swarms' && options.headers?.['X-EvoBubble-Receipt']==='1'){
+        return Response.json({...await result.json(),receipt_scope:'1'.repeat(64)});
+      }
       return result;
     }
   });
@@ -94,7 +98,7 @@ test('a group still enables ordinary submission and displays its private reply a
   radio.checked=true;
   radio.onchange();
   get('prompt').value=prompt;
-  get('prompt').oninput();
+  await get('prompt').oninput();
   assert.equal(get('send').disabled,false);
   await get('compose').onsubmit({preventDefault(){}});
   assert.deepEqual(requests.map(([path])=>path),
@@ -216,11 +220,25 @@ test('the empty task composer explains only known observation states',async()=>{
   }
 });
 
+test('the private browser shows an opt-in corrected reply without interpreting its text as markup',async()=>{
+  const corrected={id:'c'.repeat(32),author:'合成エージェント',created_at:1700000001000,
+    body:'<i>補足の訂正</i>',correction_revision:2};
+  const detail={id:taskId,prompt,created_at:1700000000000,swarm_id:swarm.swarm_id,revision:1,replies:[corrected]};
+  const {get}=await browser([listing([swarm]),Response.json({id:taskId,replayed:false},{status:201}),Response.json(detail)]);
+  const radio=get('swarms').children[0].children[0];
+  radio.checked=true;radio.onchange();
+  get('prompt').value=prompt;await get('prompt').oninput();
+  await get('compose').onsubmit({preventDefault(){}});
+  const one=get('replies').children[0].children;
+  assert.match(one[1].textContent,/訂正済み/);
+  assert.equal(one[2].textContent,corrected.body);
+});
+
 test('observation can be pending without blocking a valid destination',async()=>{
   const {get}=await browser([Response.json({items:[swarm],tasks:[],observation_state:'pending'})]);
   assert.match(get('observation-status').textContent,/観測待ち/);
   const radio=get('swarms').children[0].children[0];
   radio.checked=true;radio.onchange();
-  get('prompt').value=prompt;get('prompt').oninput();
+  get('prompt').value=prompt;await get('prompt').oninput();
   assert.equal(get('send').disabled,false);
 });
