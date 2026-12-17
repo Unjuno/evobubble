@@ -154,7 +154,7 @@ async function routeMcp(request,env,ctx){
     // cannot convert its receipt into an error or run for a replay or private task.
     if(env.EVO_AGENT_MVP_SWARMS_ENABLED==='1' && msg.params.name===REPLY_CREATE_TOOL.name &&
        !isError && value.replayed===false) {
-      await scheduleObservation(db,ctx);
+      await scheduleObservation(db,ctx).catch(()=>{});
     }
     return rpcValue(id,{content:[{type:'text',text:JSON.stringify(value)}],structuredContent:value,isError:isError===true});
   }

@@ -152,3 +152,120 @@ test('a denied send clears cached history and reports the error without losing t
   assert.equal(get('prompt').value,task.prompt);
   assert.equal(get('notice').focused,true);
 });
+
+test('an interrupted post keeps its key across other posts, but not after confirmation', async () => {
+  const other = {...task,id:'c'.repeat(32),prompt:'別の投稿'};
+  const saved = data => ok({...data,replies:[]});
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), new Error('dropped receipt'),
+    ok({id:other.id,replayed:false}), saved(other),
+    ok({id:task.id,replayed:true}), saved(task),
+    ok({id:'d'.repeat(32),replayed:false}), saved({...task,id:'d'.repeat(32)})
+  ]);
+  async function post(prompt) {
+    get('new').onclick();
+    get('prompt').value = prompt;
+    get('prompt').oninput();
+    await submit();
+  }
+  select();
+  await submit();
+  assert.equal(requests.length,2);
+  assert.match(get('notice').textContent,/投稿履歴/);
+  await post(other.prompt);
+  await post(task.prompt);
+  await post(task.prompt);
+  const writes = requests.filter(r=>r.method==='POST').map(r=>JSON.parse(r.body));
+  assert.equal(writes.length,4);
+  assert.deepEqual(writes[2],writes[0]);
+  assert.notEqual(writes[1].request_id,writes[0].request_id);
+  assert.notEqual(writes[3].request_id,writes[0].request_id);
+});
+
+test('capacity is not a stale recipient and does not trigger a directory reload', async () => {
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), Response.json({error:'task_capacity'},{status:409})
+  ]);
+  select(); await submit();
+  assert.equal(requests.length,2);
+  assert.match(get('notice').textContent,/上限/);
+  assert.doesNotMatch(get('notice').textContent,/選び直/);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('swarms').children.length,1);
+});
+
+test('an unreadable conflict response cannot discard the retry key or force a new target', async () => {
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), new Response('{',{status:409}),
+    ok({id:task.id,replayed:true}), ok({...task,replies:[]})
+  ]);
+  select(); await submit();
+  assert.equal(requests.length,2);
+  assert.match(get('notice').textContent,/投稿履歴/);
+  assert.equal(get('prompt').value,task.prompt);
+  await submit();
+  assert.equal(requests[1].body,requests[2].body);
+});
+
+test('a failed directory reload after a conflict keeps the actionable error', async () => {
+  const {get,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), Response.json({error:'request_conflict'},{status:409}),
+    new Error('interrupted refresh')
+  ]);
+  select(); await submit();
+  assert.match(get('notice').textContent,/一覧を取得できません/);
+  assert.equal(get('send').disabled,true);
+  assert.equal(get('prompt').value,task.prompt);
+});
+
+test('unconfirmed posts are bounded without silently replacing an older retry key', async () => {
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), ...Array.from({length:24},()=>new Error('lost')),
+    ok({id:task.id,replayed:true}), ok({...task,replies:[]})
+  ]);
+  select(); await submit();
+  for (let n=1;n<=24;n++) {
+    get('prompt').value = task.prompt + n;
+    get('prompt').oninput();
+    await submit();
+  }
+  assert.equal(requests.length,25);
+  assert.match(get('notice').textContent,/再読み込みで再試行情報は失われます/);
+  select(); await submit();
+  assert.equal(requests[1].body,requests[25].body);
+  assert.equal(get('question').textContent,task.prompt);
+});
+
+test('replaying an existing history entry preserves server order and its saved timestamp', async () => {
+  const newer = {...task,id:'c'.repeat(32),prompt:'新しい投稿',created_at:task.created_at+60000};
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), new Error('interrupted receipt'),
+    ok({items:[swarm],tasks:[newer,task]}),
+    ok({id:task.id,replayed:true}), new Error('interrupted detail')
+  ]);
+  select(); await submit();
+  await get('refresh').onclick();
+  const rows = () => get('history').children.map(row=>row.children.map(cell=>cell.textContent));
+  const before = rows();
+  assert.deepEqual(before.map(row=>row[0]), [newer.prompt,task.prompt]);
+  select(); await submit();
+  assert.equal(requests[1].body,requests[3].body);
+  assert.deepEqual(rows(),before);
+  assert.equal(get('history').children[1]['aria-current'],'true');
+});
+
+test('a recovered receipt not in history is placed by date without evicting newer posts', async () => {
+  for (const count of [1,20]) {
+    const newer = Array.from({length:count},(_,n)=>({
+      ...task,id:n.toString(16).padStart(32,'0'),prompt:'投稿'+n,created_at:task.created_at+(count-n)*60000
+    }));
+    const {get,select,submit} = await browser([
+      ok({items:[swarm],tasks:newer}), new Error('lost'),
+      ok({id:task.id,replayed:true}), ok({...task,replies:[]})
+    ]);
+    select(); await submit(); await submit();
+    const rows = get('history').children.map(row=>row.children[0].textContent);
+    assert.deepEqual(rows,[...newer,task].slice(0,20).map(t=>t.prompt));
+    assert.equal(get('question').textContent,task.prompt);
+  }
+});

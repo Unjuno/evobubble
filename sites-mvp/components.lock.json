@@ -50,7 +50,7 @@
     "git_blob": "50b5db1be539eec53677f7f662e0b2468b663eab"
   },
   "worker/entry.mjs": {
-    "sha256": "52a90c95f0c073c00d3efc6a386a0c2f4bac64dd348b22dbfed3a6165770fe3c"
+    "sha256": "cf27dfbbeac30ab04fbe3c9fd07fc483faddcc55d534c64a36bd9e4230f90f19"
   },
   "worker/task-agent.mjs": {
     "sha256": "e9f9a6fcc4a06171ad06350fb48b14fcff0ab730eec9ba6c8d1b7800d69422b3",
@@ -76,9 +76,9 @@
     "git_blob": "f692f50e95c1ef3201e676fc7e11cde9bd42de92"
   },
   "worker/task-ui.mjs": {
-    "sha256": "4dade7749eb11454be5bc7ff1fb3d895abf68e57fd46812f3bcbda1f794b5284",
-    "source_commit": "66e06718f0736ed936aa217a6f02cc4be38874ca",
-    "git_blob": "8ef8340dca11c0ccb129b200c2d75822610c35eb"
+    "sha256": "ee63e3cb50d175e3aec22270e4f4a2c5db171ace61df3b1bb1cb12dd0bf7c374",
+    "source_commit": "ef4e051b4bd6ae4abca5a9ef21a2bfd00e11eff8",
+    "git_blob": "dbd8312164ef413f61e22cee523b1e1379a718a5"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "0347f422de42398c14b674c1389f5e60a70d62d4ea1b5810a613826d9d18970d"
