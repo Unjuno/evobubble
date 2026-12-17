@@ -45,13 +45,13 @@
     "sha256": "534fcae6d1acd5e2b91818f830f55cb9e567f3c317d20d0c2c059cb97b8bc0ee"
   },
   "worker/task-http.mjs": {
-    "sha256": "ffb230a4b41b348a4be348b075baabeee6f81507e52c9d65230a291b5add5f13"
+    "sha256": "5cc237837e8d7e591047b9020e1a33d579eccf6b3f387c2c1130b7cb7ae6cd59"
   },
   "drizzle/0005_tasks.sql": {
     "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d"
   },
   "worker/task-ui.mjs": {
-    "sha256": "7e2fbe865630834502527474941ed2351cb63caebd2268447137764755a74906"
+    "sha256": "c976c200360968e8c6ad506a08e29a0f2af6df3bbb455bed68d093d2cd13f2de"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "7a9cdfdee81f555cd09eb2b8824654077b2b4553b279af9edf41f5d37317159f"

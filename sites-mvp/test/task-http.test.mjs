@@ -72,7 +72,7 @@ test('private swarm tasks rely on issued browser cookies; the directory exposes 
   const {sql,call} = fixture(t);
   const {status,data,cookie} = await call('/swarms');
   assert.equal(status,200);
-  assert.deepEqual(data,{items:[{swarm_id:swarm,revision:1,label:'Energy',member_count:2}],tasks:[]});
+  assert.deepEqual(data,{items:[{swarm_id:swarm,revision:1,label:'Energy',member_count:2}],tasks:[],observation_state:'disabled'});
   assert.match(cookie,/^__Host-evobubble_tasks=[a-f0-9]{64};/);
   for (const f of ['Secure','HttpOnly','SameSite=Strict','Path=/','Max-Age=2592000']) assert.ok(cookie.split('; ').includes(f));
   assert.doesNotMatch(cookie,/Domain=/i);
@@ -249,7 +249,7 @@ test('authorized empty directory exposes only a coarse optional observation stat
   const {sql,open,call}=fixture(t);
   const cookie=await open();
   sql.exec('UPDATE evo_mvp_swarms SET active=0');
-  assert.deepEqual((await call('/swarms')).data,{items:[],tasks:[]});
+  assert.deepEqual((await call('/swarms')).data,{items:[],tasks:[],observation_state:'disabled'});
   assert.deepEqual((await call('/swarms',cookie)).data,{items:[],tasks:[],observation_state:'disabled'});
   const active={EVO_AGENT_MVP_SWARMS_ENABLED:'1'};
   // A partial installation has no status; the directory itself still works.
@@ -331,4 +331,17 @@ test('81 current recipients are pinned once; keyset returns all replies exactly 
   assert.deepEqual([...first.data.replies,...last.data.replies].map(r=>r.body), Array.from({length:81},(_,i)=>'reply '+(i+1)));
   assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n,0);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+
+test('confirmed stop is displayed on first and existing sessions even with a sendable group', async t => {
+  const {call}=fixture(t);
+  const first=await call('/swarms');
+  assert.equal(first.data.observation_state,'disabled');
+  assert.equal(first.data.items.length,1);
+  const c=first.cookie.split(';')[0];
+  const again=await call('/swarms',c);
+  assert.equal(again.data.observation_state,'disabled');
+  assert.deepEqual(again.data.items,first.data.items);
+  assert.equal((await call('',c,post)).status,201);
 });
