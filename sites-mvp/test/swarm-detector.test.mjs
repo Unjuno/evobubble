@@ -73,8 +73,7 @@ test('input limits fail closed instead of interpreting a partial observation as 
   assert.equal(detectSwarmCandidates(fiftyPlus(63),horizon).metrics.agent_count,64);
   assert.equal(detectSwarmCandidates(fiftyPlus(64),horizon).metrics.agent_count,65);
   assert.equal(detectSwarmCandidates(fiftyPlus(127),horizon).metrics.agent_count,128);
-  assert.throws(() => detectSwarmCandidates(fiftyPlus(128),horizon),
-    {name:'RangeError',message:'swarm_observation_too_large'});
+  assert.equal(detectSwarmCandidates(fiftyPlus(128),horizon).metrics.agent_count,129);
 });
 
 test('a short midpoint-straddling burst cannot mimic persistent reciprocal exchanges', () => {
@@ -139,4 +138,13 @@ test('large sparse blocks do not hide a dyad; only qualified oversized blocks ar
     assert.equal(metrics.rejected_blocks.low_density,Number(!dense));
     assert.equal(metrics.rejected_blocks.roster_capacity,Number(dense));
   }
+});
+
+test('an iterative walk handles large sparse activity without hiding an independent group',()=>{
+  const ids=Array.from({length:2048},(_,i)=>'node_'+i);
+  const cycle=ids.map((name,i)=>[name,ids[(i+1)%ids.length]]);
+  const x=detectSwarmCandidates(stable([...cycle,['separate_a','separate_b']]),horizon);
+  assert.equal(x.metrics.agent_count,2050);
+  assert.equal(x.metrics.rejected_blocks.low_density,1);
+  assert.deepEqual(members(x.candidates),[['separate_a','separate_b']]);
 });

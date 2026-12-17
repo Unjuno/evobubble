@@ -740,3 +740,21 @@ test('a partial observation defers an expired exact roster without stopping an i
   assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
   assert.equal(warning.mock.callCount(),1);
 });
+
+test('idle credentials outside the observation no longer suppress a real reciprocal cohort',needsBuild,async t=>{
+  const b=await setup(t);
+  const {ids}=addCapacityFixture(b,130);
+  const old=b.sql.prepare('SELECT count(*) n FROM evo_mvp_agents WHERE revoked_at IS NULL AND expires_at>?').get(b.now()).n;
+  assert.equal(old,132);
+  b.partialPair();
+  assert.equal((await b.emit('after_idle_enrollments')).replayed,false);
+  const [cohort,...extra]=await b.directory();
+  assert.equal(extra.length,0);
+  assert.equal(cohort.member_count,2);
+  const users=b.sql.prepare('SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=? ORDER BY agent_id')
+    .all(cohort.swarm_id).map(r=>r.agent_id);
+  assert.deepEqual(users,b.agents.map(a=>a.id).sort());
+  assert.ok(users.every(id=>!ids.includes(id)));
+  assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,4);
+  assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});

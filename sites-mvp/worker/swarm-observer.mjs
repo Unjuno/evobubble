@@ -3,7 +3,7 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const {events:REPLY_CAP,actors:AGENT_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS}=MVP_SWARM_LIMITS;
+const {events:REPLY_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS}=MVP_SWARM_LIMITS;
 const WINDOW=86400000;
 const TICK_RATE=900000, LEASE_MS=60000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -64,16 +64,19 @@ export async function observeOrdinaryReply(db) {
     // Use the same fixed cut for reading and committing. Expired automatic
     // rows stay stored for history, but no longer consume live registry slots.
     const cutoff=observed_at-1-GROUP_FRESH_MS; // observed_at is the inclusive attempt cut plus one.
-    const [agents,raw,currentRows]=await getBatch(db,[
-      stmt(`SELECT agent_id,enrolled_at FROM evo_mvp_agents INDEXED BY evo_mvp_agents_live
-        WHERE revoked_at IS NULL AND expires_at>${CLOCK} ORDER BY expires_at LIMIT ?`,AGENT_CAP+1),
+    const [raw,currentRows]=await getBatch(db,[
       // Apply the bound before joining or filtering to physically cap sorted index work.
       stmt(`WITH recent AS MATERIALIZED (
         SELECT seq,parent_post_id,agent_id,created_at FROM evo_mvp_replies INDEXED BY evo_mvp_replies_detection_time
         WHERE created_at>=? AND created_at<? ORDER BY created_at,seq LIMIT ?
-      ) SELECT r.seq,r.agent_id AS "from",r.created_at AS "at",p.agent_id AS "to",p.created_at AS parent_at
-        FROM recent r LEFT JOIN evo_mvp_posts p ON p.id=r.parent_post_id`,
-        observed_at-2*WINDOW,observed_at,REPLY_CAP+1),
+      ) SELECT r.seq,r.agent_id AS "from",r.created_at AS "at",p.agent_id AS "to",p.created_at AS parent_at,
+        src.enrolled_at AS source_enrolled,dst.enrolled_at AS destination_enrolled
+        FROM recent r LEFT JOIN evo_mvp_posts p ON p.id=r.parent_post_id
+          LEFT JOIN evo_mvp_agents src ON src.agent_id=r.agent_id AND src.revoked_at IS NULL
+            AND src.expires_at>${CLOCK} AND src.enrolled_at<=?
+          LEFT JOIN evo_mvp_agents dst ON dst.agent_id=p.agent_id AND dst.revoked_at IS NULL
+            AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?`,
+        observed_at-2*WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at),
       stmt(`WITH recent AS MATERIALIZED (
         SELECT swarm_id,revision,label,updated_at,active,automatic FROM evo_mvp_swarms
         WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
@@ -81,7 +84,6 @@ export async function observeOrdinaryReply(db) {
           SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
           ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,GROUP_CAP+1,ROSTER_CAP+1),
     ]);
-    if (agents.length>AGENT_CAP) throw atCapacity('actors');
     if (raw.length>REPLY_CAP) throw atCapacity('events');
     const registryOverflow=currentRows.length>GROUP_CAP;
     const current=currentRows.slice(0,GROUP_CAP).map(({roster,...state})=>({...state,agent_ids:JSON.parse(roster)}));
@@ -90,11 +92,11 @@ export async function observeOrdinaryReply(db) {
     const mayHaveUnseenMembers=current.some(c=>c.agent_ids.length>ROSTER_CAP);
     const automatic=current.filter(c=>c.automatic===1&&c.agent_ids.length>=2&&c.agent_ids.length<=ROSTER_CAP);
     if (automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
-    const eligible=new Map(agents.filter(a=>a.enrolled_at<=observed_at).map(a=>[a.agent_id,a.enrolled_at]));
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
-    const events=raw.filter(r=>r.seq<=hi && eligible.has(r.from) && eligible.has(r.to) &&
-      r.at>=eligible.get(r.from) && r.parent_at>=eligible.get(r.to) && r.parent_at<=r.at)
+    const events=raw.filter(r=>r.seq<=hi && Number.isSafeInteger(r.source_enrolled) &&
+      Number.isSafeInteger(r.destination_enrolled) && r.at>=r.source_enrolled &&
+      r.parent_at>=r.destination_enrolled && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
     let candidates, metrics;
     try { ({candidates,metrics}=detectSwarmCandidates(events,{observed_at,window_ms:WINDOW})); }
