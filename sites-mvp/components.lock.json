@@ -76,9 +76,9 @@
     "git_blob": "f692f50e95c1ef3201e676fc7e11cde9bd42de92"
   },
   "worker/task-ui.mjs": {
-    "sha256": "eea3d452f6aa4b261ea9c0223f0e1fa5b38dcf15a9b645921a5889969cd6e928",
-    "source_commit": "7e81efc60312068dacab42c75227f543e643d71e",
-    "git_blob": "171d0af46318692e81931b8ae44382623451e3aa"
+    "sha256": "eaedd9969cc5a5dd5df134a72dfd30f8333497b9043b3d1d053778b51a266a68",
+    "source_commit": "6686ecf9b6cbc553f6d14c2429d521a08e180dcd",
+    "git_blob": "555639cdd3ee090d2ea450a22c7ddcebfb7e7d76"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "0347f422de42398c14b674c1389f5e60a70d62d4ea1b5810a613826d9d18970d"
