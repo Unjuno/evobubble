@@ -33,6 +33,16 @@ function getBatch(db, queries) {
   });
 }
 
+// An authorized ordinary read may resume work left by a prior reply. Idle
+// checks only read the durable high-water mark; they do not create a tick.
+export async function observePendingSwarm(db) {
+  const [[ready]]=await getBatch(db,[db.prepare(`SELECT 1 AS ready FROM (SELECT ${HIGH_SEQ} AS hi) r
+    LEFT JOIN evo_mvp_swarm_ticks t ON t.singleton=1
+    WHERE COALESCE(t.consumed_seq,0)<r.hi AND COALESCE(t.lease_until,0)<=${CLOCK}
+      AND COALESCE(t.attempted_at,0)<=${CLOCK}-?`).bind(TICK_RATE)]);
+  return ready ? observeOrdinaryReply(db) : false;
+}
+
 export async function observeOrdinaryReply(db) {
   const fence=crypto.randomUUID();
   const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
