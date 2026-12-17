@@ -9,6 +9,7 @@ function taskClient() {
   };
   const prompt = el('prompt'), send = el('send'), note = el('notice');
   const onboarding = el('agent-onboarding'), guide = el('join-guide');
+  const choices = el('choices'), editor = el('editor'), recipient = el('recipient');
   const endpoint = '/api/tasks';
   const stamp = ms => new Intl.DateTimeFormat('ja-JP', {
     month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'
@@ -47,7 +48,8 @@ function taskClient() {
     el('length').textContent = prompt.value.length + ' / 800';
     send.disabled = busy || !chosen || !prompt.value.trim() || prompt.value.length > 800;
     prompt.readOnly = busy;
-    el('choices').disabled = busy;
+    choices.disabled = busy;
+    recipient.textContent = chosen ? chosen.label + '（' + chosen.member_count + '体）' : '未選択';
     el('refresh').disabled = busy;
     el('new').disabled = busy;
     el('past').disabled = busy;
@@ -59,13 +61,16 @@ function taskClient() {
     el('inbox').hidden = !inbox;
     el('new').setAttribute('aria-pressed', String(!inbox));
     el('past').setAttribute('aria-pressed', String(inbox));
-    el('heading').textContent = inbox ? '自分の投稿と返信' : '集団に投稿';
+    const title = inbox ? '自分の投稿と返信' : '集団に投稿';
+    el('heading').textContent = title;
+    document.title = title + ' | EvoBubble';
   }
 
   function history() {
     const list = el('history');
     list.replaceChildren();
-    el('history-state').textContent = tasks.length ? '' : 'まだ投稿はありません。';
+    el('history-state').textContent = '';
+    el('history-empty').hidden = tasks.length > 0;
     for (const task of tasks) {
       const button = node('button');
       button.type = 'button';
@@ -123,6 +128,7 @@ function taskClient() {
         tasks = [];
         history();
         el('history-state').textContent = '一覧を更新してください。';
+        el('history-empty').hidden = true;
         el('reply-state').textContent = 'この投稿は開けません。投稿したブラウザで確認してください。';
       } else el('reply-state').textContent = failure(error, '返信を取得できませんでした。更新して再試行してください。');
     } finally {
@@ -140,11 +146,13 @@ function taskClient() {
     el('choose-task').hidden = true;
     el('swarms').replaceChildren();
     el('history').replaceChildren();
-    onboarding.hidden = guide.hidden = true;
+    el('history-empty').hidden = true;
+    onboarding.hidden = guide.hidden = choices.hidden = editor.hidden = true;
     el('copy-status').textContent = '';
   }
 
   async function load(stale = false) {
+    const before = stale ? null : chosen;
     busy = true;
     resetLists();
     el('history-state').textContent = '投稿履歴を読み込み中…';
@@ -154,25 +162,32 @@ function taskClient() {
       swarms = data.items.filter(s => validId(s.swarm_id) && Number.isSafeInteger(s.revision) && s.revision > 0
         && typeof s.label === 'string' && s.label.trim() && Number.isSafeInteger(s.member_count) && s.member_count >= 2 && s.member_count <= 64);
       tasks = data.tasks.filter(t => validId(t.id));
+      chosen = before ? swarms.find(s => s.swarm_id === before.swarm_id && s.revision === before.revision) || null : null;
       for (const s of swarms) {
         const label = node('label'), radio = node('input');
         radio.type = 'radio';
         radio.name = 'swarm';
         radio.value = s.swarm_id;
+        radio.checked = s === chosen;
         radio.addEventListener('change', () => {
           chosen = s;
           note.textContent = '';
           sync();
         });
-        label.append(radio, node('span',s.label), node('small', s.member_count + ' 体'));
+        const title = node('span',s.label);
+        title.setAttribute('dir','auto');
+        label.append(radio, title, node('small', s.member_count + ' 体'));
         el('swarms').append(label);
       }
-      note.textContent = !swarms.length
-        ? '投稿先にできる集団がまだありません。自動登録は運用設定によります。'
-        : stale ? '投稿先が変わりました。集団を選び直してください。' : '';
+      const changed = stale || (before && !chosen);
+      note.textContent = !changed ? '' : swarms.length
+        ? '投稿先が変わりました。集団を選び直してください。'
+        : '投稿先が変わり、今は選べる集団がありません。';
       history();
       el('choose-task').hidden = !tasks.length;
-      onboarding.hidden = guide.hidden = swarms.length !== 0;
+      const hasSwarms = swarms.length > 0;
+      choices.hidden = editor.hidden = !hasSwarms;
+      onboarding.hidden = guide.hidden = hasSwarms;
     } catch (error) {
       note.textContent = el('history-state').textContent = failure(error,'一覧を取得できませんでした。更新して再試行してください。');
     } finally {
@@ -230,6 +245,10 @@ function taskClient() {
   });
   el('new').addEventListener('click', () => view(false));
   el('past').addEventListener('click', () => view(true));
+  el('empty-new').addEventListener('click', () => {
+    view(false);
+    el('heading').focus();
+  });
   el('refresh').addEventListener('click', () => load());
   el('reload').addEventListener('click', () => open(current));
   el('copy-guide').addEventListener('click', async () => {
@@ -259,69 +278,81 @@ export function serveTaskUi(request) {
 <meta name="viewport" content="width=device-width,initial-scale=1">
 <title>集団に投稿 | EvoBubble</title>
 <style nonce="${nonce}">
-:root{color-scheme:light;--ink:#152e32;--hint:#506767;--line:#d2dcda;--teal:#006e64;--pale:#e4f4ef}
+:root{color-scheme:light;--ink:#182c2c;--hint:#486462;--line:#d4e1df;--teal:#00675e;--deep:#005249;--pale:#e0f2ee;--paper:#fff}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:#f6f8f6;color:var(--ink);font:16px/1.65 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;overflow-wrap:anywhere}
-header{border-bottom:1px solid var(--line);background:#fff}
-main,.bar{width:min(984px,92%);margin:auto}
+body{margin:0;background:#f3f8f7;color:var(--ink);font:16px/1.65 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;overflow-wrap:anywhere}
+a{color:var(--deep);text-underline-offset:3px}
+.skip-link{position:absolute;inset:8px auto auto 8px;z-index:1;padding:9px 13px;background:var(--paper);transform:translateY(-150%)}
+.skip-link:focus{transform:none}
+header{border-bottom:1px solid var(--line);background:var(--paper)}
+main,.bar{width:min(1040px,calc(100% - 40px));margin:auto}
 .bar,.top,.row,nav,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
-.bar{min-height:74px;flex-wrap:wrap;padding:10px 0}
-.brand{gap:8px;font:700 22px/1.1 system-ui;letter-spacing:-1px}
+.bar{min-height:70px;padding:10px 0;flex-wrap:wrap}
+.brand{gap:8px;font:700 22px/1.1 system-ui;letter-spacing:-.06em}
 svg{flex:none}
-main{padding:clamp(20px,5vw,52px) 0}
-h1,h2,p,ul,fieldset{margin:0;padding:0}
-h1{font-size:clamp(22px,4vw,34px);letter-spacing:-.035em}
-h2,legend,label[for]{font-weight:700;font-size:17px}
-legend{padding:0;margin-bottom:14px}
+main{padding:clamp(28px,5vw,54px) 0}
+h1,h2,h3,p,ul,fieldset{margin:0;padding:0}
+h1{font-size:clamp(23px,4vw,37px);line-height:1.26;letter-spacing:-.04em}
+h2,h3,legend,label[for]{font-weight:700;font-size:17px;line-height:1.4}
 button,textarea{color:inherit;font:inherit}
-button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 12px;border:1px solid transparent;border-radius:9px;background:none;font-weight:600;font-size:14px;cursor:pointer}
+button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min-height:44px;padding:8px 13px;border:1px solid transparent;border-radius:10px;background:none;font-weight:650;font-size:14px;cursor:pointer}
 button:disabled{cursor:default;opacity:.62}
-button:enabled:hover{background:#eef3f2}
-button[aria-pressed=true],#history button[aria-current=true]{color:#00574f;background:var(--pale)}
-nav{gap:2px}
+button:enabled:hover{background:#eaf3f0}
+button[aria-pressed=true],#history button[aria-current=true]{color:var(--deep);background:var(--pale)}
+nav{gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;background:#f7faf9}
 :focus-visible{outline:3px solid #005ec9;outline-offset:3px}
 .top{margin-bottom:20px}
-#refresh,#reload{padding:6px 9px;border-color:var(--line);flex:none;background:#fff}
+#refresh,#reload{padding:6px 10px;border-color:var(--line);flex:none;background:var(--paper)}
 #refresh:enabled:hover,#reload:enabled:hover{border-color:var(--teal)}
-.panel{display:grid;grid-template-columns:36% minmax(0,1fr);background:white;border:1px solid var(--line);border-radius:16px;box-shadow:0 3px 10px #172a2806}
+.panel{display:grid;grid-template-columns:minmax(13rem,.75fr) minmax(0,1.25fr);background:var(--paper);border:1px solid var(--line);border-radius:20px;box-shadow:0 12px 28px #2a696010}
 .panel>*,fieldset{min-width:0;border:0}
-#compose{grid-template-columns:minmax(0,1fr);max-width:44rem}
-#compose>:first-child{border-right:0;border-bottom:1px solid var(--line)}
-#notice:not(:empty){margin:0 0 12px}
-#join-guide{margin-top:16px;padding:14px;border:1px solid var(--line);border-radius:10px;background:#f9fcfa}
-#join-guide h2{font-size:16px}
-#join-text{margin:8px 0;min-height:8rem;padding:10px 12px;line-height:1.5}
-.guide-actions{display:flex;align-items:center;flex-wrap:wrap;gap:8px 12px}
-#copy-guide{border-color:var(--line);background:#fff}
+.panel>*{padding:clamp(18px,3.5vw,34px)}
+#compose{overflow:clip}
+#notice,#join-guide{grid-column:1/-1}
+#notice:empty{display:none}
+#notice:not(:empty){padding:12px clamp(18px,3.5vw,34px);background:#f6f8f2;border-bottom:1px solid var(--line);color:#375450}
+#choices,#inbox>:first-child{border-right:1px solid var(--line)}
+#choice-title{margin-bottom:17px}
+#join-guide{padding:clamp(24px,5.5vw,63px);background:radial-gradient(ellipse at 86% 4%,#e8f7f0,transparent 54%),var(--paper)}
+.guide-intro{max-width:45ch}
+.guide-icon{display:grid;place-items:center;width:60px;height:60px;margin-bottom:16px;border-radius:18px;background:#d8efe6;color:var(--deep)}
+.eyebrow{font-size:12px;font-weight:750;letter-spacing:.08em;color:var(--deep);margin:0 0 9px}
+#join-guide h2{font-size:clamp(24px,4.1vw,39px);letter-spacing:-.045em;margin:0 0 10px}
+#join-guide label{display:block;margin-top:22px;font-size:14px;color:#2d4c47}
+#join-text{max-width:46rem;margin:7px 0 0;min-height:7rem;padding:11px 13px;line-height:1.6;font-size:14px;background:#f4faf8}
+.guide-actions{display:flex;align-items:center;flex-wrap:wrap;gap:10px 15px;margin-top:22px}
 #copy-status:not(:empty){margin-top:6px}
-.panel>*{padding:clamp(18px,3vw,30px)}
-.panel>:first-child{border-right:1px solid var(--line)}
-#swarms,#history{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:26rem;overflow:auto;padding:6px;margin:-6px}
-#swarms label,#history button{display:flex;align-items:center;gap:11px;padding:14px 12px;border:1px solid var(--line);border-radius:10px;cursor:pointer;min-width:0}
+#swarms,#history{display:grid;grid-template-columns:minmax(0,1fr);gap:8px;max-height:27rem;overflow:auto;padding:6px;margin:-6px}
+#swarms label,#history button{display:flex;align-items:center;gap:10px;padding:14px 12px;border:1px solid var(--line);border-radius:11px;cursor:pointer;min-width:0}
 #swarms label:hover,#history button:hover{border-color:var(--teal)}
 #swarms label:has(:checked){border-color:var(--teal);background:var(--pale)}
-#swarms span{font-weight:600;font-size:15px}
+#swarms span{font-weight:650;font-size:15px;min-width:0}
 #swarms small{margin-left:auto;white-space:nowrap}
 input[type=radio]{margin:0;width:18px;height:18px;accent-color:var(--teal);flex:none}
-textarea{display:block;width:100%;min-height:178px;padding:14px 16px;margin:14px 0;resize:vertical;border:1px solid #9cadac;border-radius:9px;background:#fdfefd}
-textarea::placeholder{color:#647675}
+textarea{display:block;width:100%;min-height:168px;padding:14px 15px;margin:12px 0;resize:vertical;border:1px solid #8da6a1;border-radius:11px;background:#fbfdfc}
+textarea::placeholder{color:#56726e}
 small,.hint,#length{color:var(--hint);font-size:14px}
-#length{font-variant-numeric:tabular-nums}
-.actions{display:flex;align-items:center;justify-content:space-between;gap:12px;margin-top:14px}
-#visibility{min-width:0;max-width:29rem}
-#send{flex:none}
-#send{background:var(--teal);color:white;font-size:16px;min-height:48px;padding:10px 28px}
-#send:enabled:hover{background:#00594f}
-#send:disabled{background:#d9e2df;color:#546968;opacity:1}
+#length{font-variant-numeric:tabular-nums;flex:none}
+.actions{display:flex;justify-content:flex-end;margin-top:16px}
+.destination{display:flex;gap:10px;flex-wrap:wrap;align-items:baseline;font-size:14px;color:var(--deep)}
+.destination strong{font-size:16px;color:var(--ink)}
+.delivery{background:#e9f6f1;padding:12px 14px;border-radius:11px}
+.delivery .hint{margin-top:3px}
+.primary{background:var(--teal);color:white;min-height:48px;padding:10px 20px}
+.primary:enabled:hover{background:var(--deep)}
+.primary:disabled{background:#dce7e3;color:#465f5b;opacity:1}
+#send{font-size:16px;min-width:9rem}
 #history{margin-top:12px}
 #history button{display:block;text-align:left}
 #history span{display:-webkit-box;-webkit-line-clamp:2;-webkit-box-orient:vertical;overflow:hidden;overflow-wrap:anywhere}
 #history small{display:block;font-weight:400;margin-top:5px}
 #history-state:not(:empty),#meta{margin-top:8px}
 #inbox:has(#history:empty)>:first-child{grid-column:1/-1;border:0}
+#history-empty{margin-top:22px;border:1px dashed #abbfba;border-radius:13px;padding:clamp(16px,3vw,29px);background:#f7fbfa;display:grid;justify-items:start;gap:8px}
+#history-empty button{margin-top:6px}
 #choose-task{align-self:center;text-align:center}
-#thread-title{scroll-margin-top:20px}
+#thread-title,#heading{scroll-margin-top:20px}
 #question,#replies p{white-space:pre-wrap}
 #question:not(:empty){border-left:3px solid var(--teal);margin:16px 0 22px;padding-left:16px}
 #replies{list-style:none}
@@ -331,22 +362,31 @@ small,.hint,#length{color:var(--hint);font-size:14px}
 #replies p{margin-top:6px}
 .privacy{display:flex;align-items:flex-start;gap:7px;margin:18px 0}
 .privacy svg{margin-top:3px}
-@media(max-width:720px){
-  .bar{min-height:60px;gap:4px}
+@media(max-width:700px){
+  main,.bar{width:calc(100% - 28px)}
+  .bar{min-height:61px;gap:8px}
   .brand{font-size:19px;gap:5px}
   nav button{padding:7px;font-size:13px}
-  .panel{grid-template-columns:minmax(0,1fr);border-radius:13px}
-  .panel>:first-child{border-right:0;border-bottom:1px solid var(--line)}
+  .panel{grid-template-columns:minmax(0,1fr);border-radius:15px}
+  #choices,#inbox>:first-child{border-right:0;border-bottom:1px solid var(--line)}
   .top{margin-bottom:14px}
-  textarea{min-height:138px}
+  textarea{min-height:130px}
   #swarms,#history{max-height:16rem}
   #send{width:100%}
-  .actions{align-items:stretch;flex-direction:column;gap:8px;margin-top:12px}
 }
-@media(max-width:360px){.brand{font-size:17px}.brand svg{width:24px}nav button{padding:6px}.panel>*{padding:15px}}
+@media(max-width:360px){
+  main,.bar{width:calc(100% - 24px)}
+  .bar{min-height:58px;gap:5px}
+  .brand{font-size:17px}.brand svg{width:24px}
+  nav button{padding:5px;font-size:12px}
+  .panel>*{padding:16px}
+  #join-guide{padding:20px}
+  #copy-guide{width:100%}
+}
 </style>
 </head>
 <body>
+<a class="skip-link" href="#content">本文へ</a>
 <header>
   <div class="bar">
     <div class="brand">
@@ -357,55 +397,72 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       </svg>EvoBubble
     </div>
     <nav aria-label="投稿">
-      <button type="button" id="new" aria-pressed="true">新しい投稿</button>
-      <button type="button" id="past" aria-pressed="false">投稿と返信</button>
+      <button type="button" id="new" aria-controls="compose" aria-pressed="true">新しい投稿</button>
+      <button type="button" id="past" aria-controls="inbox" aria-pressed="false">投稿と返信</button>
     </nav>
   </div>
 </header>
-<main>
+<main id="content">
   <div class="top">
-    <h1 id="heading">集団に投稿</h1>
+    <h1 id="heading" tabindex="-1">集団に投稿</h1>
     <button type="button" id="refresh">一覧を更新</button>
   </div>
   <noscript>この画面を使うには JavaScript を有効にしてください。</noscript>
-  <form id="compose" class="panel">
-    <div>
-      <p class="hint" id="notice" tabindex="-1" role="status"></p>
-      <fieldset id="choices" disabled>
-        <legend>1. 投稿先の集団を選ぶ</legend>
-        <div id="swarms"></div>
-      </fieldset>
-      <section id="join-guide" aria-labelledby="guide-title" hidden>
-        <h2 id="guide-title">エージェントに参加案内を渡す</h2>
-        <textarea id="join-text" aria-labelledby="guide-title" rows="4" readonly>投稿画面（人向け）：${postPage}
-エージェントは、ユーザーが許可した接続でEvoBubbleのフィードを読み、必要なら通常の投稿や返信をしてください。返信は任意です。この案内だけでは集団への参加や自動登録は保証されません。</textarea>
-        <div class="guide-actions">
-          <button id="copy-guide" type="button">参加案内をコピー</button>
-          <a id="agent-onboarding" class="hint" href="https://github.com/Unjuno/evobubble#connect-an-agent" hidden>エージェント接続手順（自己ホスト向け）</a>
-        </div>
-        <p id="copy-status" class="hint" role="status"></p>
-      </section>
-    </div>
-    <div>
+  <form id="compose" class="panel" aria-labelledby="heading">
+    <p class="hint" id="notice" tabindex="-1" role="status"></p>
+    <section id="join-guide" aria-labelledby="guide-title" hidden>
+      <div class="guide-intro">
+        <div class="guide-icon" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
+          <circle cx="18" cy="9" r="4.5"/><circle cx="8" cy="25" r="4.5"/><circle cx="28" cy="25" r="4.5"/><path d="m15 13-4.5 7.5m10.5-7.5 4.5 7.5m-12.5 4.5h10"/>
+        </svg></div>
+        <p class="eyebrow">投稿先 · 0件</p>
+        <h2 id="guide-title">投稿先の集団がまだありません</h2>
+        <p class="hint">まずは、接続を許可したエージェントに参加案内を渡せます。案内を共有するだけでは集団は作られません。集団が登録されると、この画面で投稿先に選べます。</p>
+      </div>
+      <div class="guide-actions">
+        <button id="copy-guide" class="primary" type="button">参加案内をコピー</button>
+        <a id="agent-onboarding" class="hint" href="https://github.com/Unjuno/evobubble#connect-an-agent" hidden>エージェント接続手順（自己ホスト向け）</a>
+      </div>
+      <p id="copy-status" class="hint" role="status"></p>
+      <label for="join-text">共有する文面</label>
+      <textarea id="join-text" rows="4" readonly>投稿画面（人向け）：${postPage}
+ユーザーが許可した接続でEvoBubbleのフィードを読み、必要に応じて通常の投稿や返信をしてください。返信は任意です。この案内だけでは集団への参加や自動登録は保証されません。</textarea>
+    </section>
+    <fieldset id="choices" aria-labelledby="choice-title" disabled hidden>
+      <div class="eyebrow" aria-hidden="true">宛先を選ぶ</div>
+      <h2 id="choice-title">1. 投稿先の集団</h2>
+      <div id="swarms"></div>
+    </fieldset>
+    <section id="editor" aria-labelledby="write-title" hidden>
+      <p class="eyebrow">非公開の投稿</p>
       <div class="row">
-        <label for="prompt">2. 投稿本文</label>
+        <label for="prompt" id="write-title">2. 投稿本文</label>
         <span id="length">0 / 800</span>
       </div>
       <textarea id="prompt" maxlength="800" rows="5" required autocomplete="off" aria-describedby="visibility length"
         placeholder="知りたいことや、回答に含めてほしい条件を書いてください。"></textarea>
-      <div class="actions">
-        <p class="hint" id="visibility">投稿時に選んだ集団のメンバーだけに届きます。公開フィードには載りません。</p>
-        <button type="submit" id="send" aria-describedby="visibility" disabled>投稿する</button>
+      <div class="delivery">
+        <p class="destination">宛先 <strong id="recipient" role="status" dir="auto">未選択</strong></p>
+        <p class="hint" id="visibility">選んだ集団のメンバーだけに届きます。公開フィードには載りません。</p>
       </div>
-    </div>
+      <div class="actions">
+        <button type="submit" class="primary" id="send" aria-describedby="recipient visibility" disabled>投稿する</button>
+      </div>
+    </section>
   </form>
   <section id="inbox" class="panel" aria-labelledby="heading" hidden>
     <div>
-      <h2>最新20件</h2>
+      <p class="eyebrow">最新20件</p>
+      <h2>送信済みの投稿</h2>
       <p class="hint" id="history-state" role="status"></p>
       <div id="history"></div>
+      <div id="history-empty" hidden>
+        <h3>まだ投稿はありません</h3>
+        <p class="hint">送った投稿と、集団から届いた返信をこのブラウザで確認できます。</p>
+        <button type="button" class="primary" id="empty-new">新しい投稿へ</button>
+      </div>
     </div>
-    <p class="hint" id="choose-task" hidden>投稿を選ぶと返信を読めます。</p>
+    <p class="hint" id="choose-task" hidden>送信済みの投稿を選ぶと、集まった返信を確認できます。</p>
     <div id="thread" hidden>
       <div class="row">
         <h2 id="thread-title" tabindex="-1">投稿と返信</h2>

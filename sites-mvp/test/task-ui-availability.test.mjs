@@ -25,8 +25,9 @@ async function browser(responses, clipboard) {
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) nodes.set(id,node(tag,attrs));
   const get = id => { assert.ok(nodes.has(id), 'missing UI element: '+id); return nodes.get(id); };
   for (const [,id,value] of html.matchAll(/<textarea[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/textarea>/g)) get(id).value=value;
+  const document={getElementById:get,createElement:node,title:''};
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document:{getElementById:get,createElement:node}, navigator:{clipboard}, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout,
+    document, navigator:{clipboard}, crypto, AbortSignal, URL, Intl, setTimeout, clearTimeout,
     fetch:async (url,options) => {
       requests.push([url,options]);
       assert.ok(responses.length, 'unexpected request: '+url);
@@ -36,16 +37,19 @@ async function browser(responses, clipboard) {
     }
   });
   await new Promise(resolve=>setImmediate(resolve));
-  return {html,get,requests};
+  return {html,get,requests,document};
 }
 
-const empty = /投稿先にできる集団がまだありません/;
+const empty = /投稿先の集団がまだありません/;
 const help = 'agent-onboarding';
 test('successful empty list explains the setting and displays self-host instructions', async () => {
   const {html,get,requests} = await browser([listing([])]);
-  assert.match(get('notice').textContent,empty);
-  assert.match(get('notice').textContent,/自動登録は運用設定によります/);
-  assert.doesNotMatch(get('notice').textContent,/待てば|待つと|そのうち|見つかると/);
+  const instructions=html.match(/<section id="join-guide"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
+  assert.match(instructions,empty);
+  assert.match(instructions,/案内を共有するだけでは集団は作られません/);
+  assert.doesNotMatch(instructions,/待てば|待つと|そのうち|見つかると/);
+  assert.equal(get('notice').textContent,'');
+  assert.equal(get('join-guide').hidden,false);
   const a=html.match(/<a\b(?=[^>]*\bid="agent-onboarding")([^>]*)>([^<]+)<\/a>/);
   assert.ok(a);
   assert.match(a[1],/href="https:\/\/github\.com\/Unjuno\/evobubble#connect-an-agent"/);
@@ -105,10 +109,13 @@ test('a group still enables ordinary submission and displays its private reply a
 test('compose starts with a destination, body and a privacy notice at the submit button', async () => {
   const {html,get}=await browser([listing([swarm])]);
   assert.match(get('heading').textContent,/集団に投稿/);
-  assert.ok(html.indexOf('投稿先の集団を選ぶ') < html.indexOf('投稿本文'));
-  assert.ok(html.indexOf('投稿本文') < html.indexOf('id="send"'));
+  const choice=html.indexOf('id="choice-title"'), body=html.indexOf('id="write-title"');
+  const result=html.match(/<button[^>]*\bid="send"[^>]*>投稿する<\/button>/)?.[0] ?? '';
+  assert.ok(choice>=0 && body>choice && html.indexOf('id="send"')>body);
   assert.match(html, /id="visibility">[^<]*メンバーだけに届きます。公開フィードには載りません。/);
-  assert.match(html, /id="send" aria-describedby="visibility" disabled>投稿する/);
+  const descriptions=result.match(/\baria-describedby="([^"]+)"/)?.[1].split(/\s+/) ?? [];
+  assert.ok(descriptions.includes('recipient') && descriptions.includes('visibility'));
+  assert.match(result, /\sdisabled(?:\s|>)/);
   assert.equal(get('join-guide').hidden,true);
   assert.equal(get('send').disabled,true);
 });
@@ -140,6 +147,60 @@ test('the invitation points to this installation without request details', async
     headers:{Authorization:'Bearer synthetic-omit-this'}
   }));
   const html=await page.text();
-  assert.match(html, /投稿画面（人向け）：https:\/\/self-host\.invalid:8443\/tasks\s+エージェントは、ユーザーが許可した接続/);
+  assert.match(html, /投稿画面（人向け）：https:\/\/self-host\.invalid:8443\/tasks\s+ユーザーが許可した接続/);
   assert.doesNotMatch(html, /omit-me|private-hash|synthetic-omit-this/);
+});
+
+test('a pending or failed directory does not present an editor or a successful-empty guide', async () => {
+  let resolve;
+  const pending = new Promise(done=>{ resolve=done; });
+  const {html,get,requests}=await browser([listing([swarm]),pending,listing([]),listing([swarm])]);
+  for (const [control,region] of [['new','compose'],['past','inbox']]) {
+    const button=html.match(new RegExp('<button[^>]*\\bid="'+control+'"[^>]*>'))?.[0];
+    assert.ok(button,control);
+    assert.match(button,new RegExp('\\baria-controls="'+region+'"'));
+  }
+  const visibility = () => ['choices','editor','join-guide'].map(id=>get(id).hidden);
+  assert.deepEqual(visibility(),[false,false,true]);
+  const loading=get('refresh').onclick();
+  assert.deepEqual(visibility(),[true,true,true]);
+  assert.equal(get('send').disabled,true);
+  resolve(Response.json({error:'temporarily_unavailable'},{status:503}));
+  await loading;
+  assert.deepEqual(visibility(),[true,true,true]);
+  assert.match(get('notice').textContent,/取得できません/);
+  assert.equal(get('send').disabled,true);
+  await get('refresh').onclick();
+  assert.deepEqual(visibility(),[true,true,false]);
+  assert.equal(get('send').disabled,true);
+  await get('refresh').onclick();
+  assert.deepEqual(visibility(),[false,false,true]);
+  assert.equal(get('send').disabled,true);
+  assert.deepEqual(requests.map(([path])=>path),Array(4).fill('/api/tasks/swarms'));
+});
+
+test('successful empty history offers a focused return to compose, not an error state', async () => {
+  const {get,requests,document}=await browser([
+    listing([]), new Error('offline'), Response.json({items:[],tasks:[
+      {id:taskId,prompt,created_at:1700000000000,swarm_id:swarm.swarm_id,revision:1}
+    ]})
+  ]);
+  assert.equal(document.title,'集団に投稿 | EvoBubble');
+  get('past').onclick();
+  assert.equal(document.title,'自分の投稿と返信 | EvoBubble');
+  assert.equal(get('history-empty').hidden,false);
+  assert.equal(get('history').children.length,0);
+  get('empty-new').onclick();
+  assert.equal(get('inbox').hidden,true);
+  assert.equal(get('compose').hidden,false);
+  assert.equal(document.title,'集団に投稿 | EvoBubble');
+  assert.equal(get('heading').focused,true);
+  get('past').onclick();
+  await get('refresh').onclick();
+  assert.equal(get('history-empty').hidden,true);
+  assert.match(get('history-state').textContent,/取得できません/);
+  await get('refresh').onclick();
+  assert.equal(get('history-empty').hidden,true);
+  assert.equal(get('history').children.length,1);
+  assert.deepEqual(requests.map(([path])=>path),Array(3).fill('/api/tasks/swarms'));
 });

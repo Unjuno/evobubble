@@ -22,7 +22,7 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
   assert.ok(html.includes('<style nonce="' + nonce + '">'));
   assert.match(html, /<html lang="ja"/);
   assert.match(html, /name="viewport"/);
-  assert.match(html, /<label for="prompt">/);
+  assert.match(html, /<label[^>]*\bfor="prompt"[^>]*>/);
   assert.match(html, /maxlength="800"/);
   assert.match(html, /:focus-visible/);
   assert.ok(['投稿と返信', '最新20件', '30日', '移行できません', '投稿や返信は削除されません'].every(text => html.includes(text)));
@@ -33,8 +33,8 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
 async function browser(responses) {
   const html = await (await page()).text();
   const fields = new Map(), requests = [];
-  function element(tag) {
-    return {tag, children:[], value:'', textContent:'', hidden:false,
+  function element(tag, attrs='') {
+    return {tag, children:[], value:'', textContent:'', hidden:/(?:^|\s)hidden(?:\s|$|=)/.test(attrs),
       setAttribute(key,value) { this[key] = value; },
       append(...nodes) { this.children.push(...nodes); },
       replaceChildren(...nodes) { this.children = nodes; this.textContent = ''; },
@@ -42,7 +42,7 @@ async function browser(responses) {
       focus() { this.focused = true; }
     };
   }
-  for (const [,tag,id] of html.matchAll(/<(\w+)[^>]* id="([\w-]+)"/g)) fields.set(id,element(tag));
+  for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) fields.set(id,element(tag,attrs));
   const get = id => { assert.ok(fields.has(id), id); return fields.get(id); };
   const document = {getElementById:get,createElement:element};
   async function fetch(url, opts) {
@@ -75,7 +75,13 @@ test('empty or denied list never invents a destination or enables sending', asyn
     const {get,requests} = await browser([reply]);
     assert.equal(get('swarms').children.length,0);
     assert.equal(get('send').disabled,true);
-    assert.ok(get('notice').textContent.length);
+    if (reply.ok) {
+      assert.equal(get('join-guide').hidden,false);
+      assert.equal(get('notice').textContent,'');
+    } else {
+      assert.equal(get('join-guide').hidden,true);
+      assert.ok(get('notice').textContent.length);
+    }
     assert.equal(requests.length,1);
   }
 });
@@ -268,4 +274,102 @@ test('a recovered receipt not in history is placed by date without evicting newe
     assert.deepEqual(rows,[...newer,task].slice(0,20).map(t=>t.prompt));
     assert.equal(get('question').textContent,task.prompt);
   }
+});
+
+test('compose and inbox have separate controls without losing the selected group or draft', async () => {
+  const {get,requests,select} = await browser([ok({items:[swarm],tasks:[task]})]);
+  assert.equal(get('compose').hidden,false);
+  assert.equal(get('inbox').hidden,true);
+  assert.equal(get('new')['aria-pressed'],'true');
+  assert.equal(get('past')['aria-pressed'],'false');
+  assert.match(get('heading').textContent,/投稿/);
+  assert.equal(get('recipient').textContent,'未選択');
+  assert.equal(get('send').disabled,true);
+  select();
+  assert.equal(get('recipient').textContent,'分散処理（4体）');
+  get('past').onclick();
+  assert.equal(get('compose').hidden,true);
+  assert.equal(get('inbox').hidden,false);
+  assert.equal(get('new')['aria-pressed'],'false');
+  assert.equal(get('past')['aria-pressed'],'true');
+  assert.match(get('heading').textContent,/返信/);
+  get('new').onclick();
+  assert.equal(get('compose').hidden,false);
+  assert.equal(get('inbox').hidden,true);
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('recipient').textContent,'分散処理（4体）');
+  assert.equal(get('send').disabled,false);
+  assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms']);
+});
+
+test('refresh preserves an exact group revision but never silently retargets a draft', async () => {
+  const same = {...swarm,label:'更新された表示名'};
+  const revised = {...same,revision:swarm.revision+1};
+  const other = {...swarm,swarm_id:'c'.repeat(32),label:'別の集団'};
+  const {get,requests,select} = await browser([
+    ok({items:[swarm],tasks:[]}),
+    ok({items:[other,same],tasks:[]}),
+    ok({items:[other,revised],tasks:[]})
+  ]);
+  select();
+  await get('refresh').onclick();
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('recipient').textContent,'更新された表示名（4体）');
+  assert.equal(get('swarms').children[1].children[0].checked,true);
+  assert.equal(get('send').disabled,false);
+  await get('refresh').onclick();
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('recipient').textContent,'未選択');
+  assert.equal(get('send').disabled,true);
+  assert.deepEqual(requests.map(r=>r.url),Array(3).fill('/api/tasks/swarms'));
+});
+
+test('view switch and directory refresh leave an unconfirmed receipt retryable', async () => {
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), new Error('receipt lost'),
+    ok({items:[swarm],tasks:[task]}),
+    ok({id:task.id,replayed:true}), ok({...task,replies:[]})
+  ]);
+  select(); await submit();
+  get('past').onclick(); get('new').onclick();
+  await get('refresh').onclick();
+  assert.equal(get('send').disabled,false);
+  assert.equal(get('prompt').value,task.prompt);
+  await submit();
+  assert.equal(requests[1].body,requests[3].body);
+  assert.equal(get('inbox').hidden,false);
+  assert.equal(get('compose').hidden,true);
+  assert.equal(get('prompt').value,'');
+  assert.equal(get('question').textContent,task.prompt);
+  assert.equal(get('thread-title').focused,true);
+});
+
+test('a confirmed request conflict clears the target even if the same group revision still exists', async () => {
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), Response.json({error:'request_conflict'},{status:409}),
+    ok({items:[swarm],tasks:[]})
+  ]);
+  select(); await submit();
+  assert.equal(get('recipient').textContent,'未選択');
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('send').disabled,true);
+  assert.match(get('notice').textContent,/選び直/);
+  assert.equal(requests.length,3);
+});
+
+test('a stale group that disappears keeps the draft and gives a visible next action', async () => {
+  const {get,requests,select,submit} = await browser([
+    ok({items:[swarm],tasks:[]}), Response.json({error:'stale_swarm'},{status:409}),
+    ok({items:[],tasks:[]})
+  ]);
+  select(); await submit();
+  assert.equal(get('choices').hidden,true);
+  assert.equal(get('editor').hidden,true);
+  assert.equal(get('join-guide').hidden,false);
+  assert.equal(get('recipient').textContent,'未選択');
+  assert.equal(get('prompt').value,task.prompt);
+  assert.equal(get('send').disabled,true);
+  assert.match(get('notice').textContent,/投稿先.*変わ/);
+  assert.equal(get('notice').focused,true);
+  assert.deepEqual(requests.map(r=>r.url),['/api/tasks/swarms','/api/tasks','/api/tasks/swarms']);
 });
