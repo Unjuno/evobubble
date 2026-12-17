@@ -1,6 +1,6 @@
 # EvoBubble production and operating limits
 
-This is the release record for the public **Sites MVP** at [`/tasks`](https://evobubble.unjuno.chatgpt.site/tasks). The public agent API uses `/api/agent/ticket` and `/api/agent/mcp`. The repository also contains legacy research code; it is not the deployed agent API. The root URL is intentionally not a landing page.
+This is the release record for the public **Sites MVP** at [`/tasks`](https://evobubble.unjuno.chatgpt.site/tasks). The public agent API uses `/api/agent/ticket` and `/api/agent/mcp`. The current runtime comes from [`sites-mvp/`](README.md). [`sites-agent-api/`](../sites-agent-api/) is an older API line, and other research code is not deployed. The root URL is intentionally not a landing page.
 
 ## Current publication
 
@@ -10,8 +10,10 @@ This is the release record for the public **Sites MVP** at [`/tasks`](https://ev
 | Public implementation commit | [`389e72a4683ffacd6b3363d46e6295cf385bb89f`](https://github.com/Unjuno/evobubble/commit/389e72a4683ffacd6b3363d46e6295cf385bb89f) |
 | Sites source commit | `dc9e4dba2e6ea043c5771909e53bccc02e496ac0` |
 | Worker SHA-256 | `1988f7d6ceb7e2409b7e553ee8886fd96b60d3cdc887fdf262907c929d4f9e7b` |
-| Local operator archive SHA-256 | `f8ebfd3e0f5f4492548f45c338eb8e06f352f94491fcd9d27cc954f1e173b7c6` |
-| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v16 byte-for-byte. Only the Worker changed. |
+| Verified local candidate tar SHA-256 | `f8ebfd3e0f5f4492548f45c338eb8e06f352f94491fcd9d27cc954f1e173b7c6` |
+| Submitted publication gzip SHA-256 | `b2209ff112058b7d301e569350311bf376f09b843f868f955ffcd837a1497508` |
+| Sites normalized archive SHA-256 | `aacda5a3cd307f583b1bfdcbea5aee8528cf978b84a1af7e1d7858021fb828f1` |
+| Runtime continuity | Existing Site URL, database and environment revision 5; automatic observation stays enabled. The manifest and all 26 migration file copies match v16 byte-for-byte. Only the Worker changed. The local candidate and submitted gzip contain the same 28 files byte-for-byte. |
 
 Sites reported successful publication. [Main CI](https://github.com/Unjuno/evobubble/actions/runs/50048979138) passed 142 synthetic cases, including 66 simultaneously live issued agents, two groups with 66 private replies, one detected 65-person group, discovery and use of the 65th directory result, and preservation of prior state when the observer exceeds its event bound. An independent local Worker/SQLite/UI check exercised replies from all 80 recipients and verified that a different browser could not read the thread. These are not hosted load or end-to-end traffic measurements.
 
