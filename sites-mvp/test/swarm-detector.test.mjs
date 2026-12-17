@@ -125,16 +125,15 @@ test('candidate blocks match an exhaustive independent connectivity oracle for a
   }
 });
 
-test('large sparse blocks do not hide a dyad; only qualified oversized blocks are deferred', () => {
+test('large sparse blocks do not hide a dyad and a qualifying 81-member roster is complete', () => {
   const actors=Array.from({length:81},(_,i)=>'peer'+i.toString().padStart(2,'0'));
   const ring=actors.map((a,i)=>[a,actors[(i+1)%actors.length]]);
   const complete=actors.flatMap((a,i)=>actors.slice(i+1).map(b=>[a,b]));
   const fixture=pairs=>detectSwarmCandidates(stable([...pairs,['separate_a','separate_b']]),horizon);
   for (const [pairs,dense] of [[ring,false],[complete,true]]) {
     const {candidates,metrics}=fixture(pairs);
-    assert.deepEqual(members(candidates),[['separate_a','separate_b']]);
+    assert.deepEqual(members(candidates),dense ? [actors,['separate_a','separate_b']] : [['separate_a','separate_b']]);
     assert.equal(metrics.rejected_blocks.low_density,Number(!dense));
-    assert.equal(metrics.rejected_blocks.roster_capacity,Number(dense));
   }
 });
 

@@ -599,14 +599,14 @@ for (const kind of ['sparse','dense','empty','overflow','full']) {
     assert.equal(status.lease_until,0);
     const readGroup=b.sql.prepare('SELECT revision,label,active,updated_at FROM evo_mvp_swarms WHERE swarm_id=?');
     const old=readGroup.get(stale);
-    if (kind==='sparse'||kind==='full') {
+    if (kind==='sparse'||kind==='dense'||kind==='full') {
       assert.equal(old.active,1,'expired automatic rows stay as old history');
       assert.equal(status.consumed_seq,b.count());
       assert.equal(warnings.mock.callCount(),0);
     } else {
       assert.deepEqual({...old},{revision:1,label:'Old automatic roster',active:1,updated_at:b.now()-(kind==='empty'?1:8*day)});
       assert.equal(status.consumed_seq,0,'partial publication must not consume work');
-      const expected={dense:'candidate_members',empty:'registry_roster',overflow:'groups'}[kind];
+      const expected={empty:'registry_roster',overflow:'groups'}[kind];
       assert.deepEqual(warnings.mock.calls.map(({arguments:[value]})=>JSON.parse(value)),
         [{event:'swarm_observation_partial',reason:'incomplete_snapshot',dimension:expected}]);
     }
@@ -616,6 +616,18 @@ for (const kind of ['sparse','dense','empty','overflow','full']) {
       .all(...b.agents.map(a=>a.id));
     assert.equal(matching.length,2);
     assert.equal(matching[0].swarm_id,matching[1].swarm_id);
+    if(kind==='dense') {
+      const rows=()=>b.sql.prepare(`SELECT s.swarm_id,s.revision,count(*) AS n FROM evo_mvp_swarms s
+        JOIN evo_mvp_swarm_members m USING(swarm_id,revision) WHERE s.automatic=1 AND s.active=1
+        GROUP BY s.swarm_id,s.revision HAVING count(*)=81`).all();
+      const [first]=rows();
+      assert.ok(first);
+      const browser=await b.load();
+      assert.ok((await (await browser('/api/tasks/swarms')).json()).items.some(g=>g.member_count===81));
+      b.advance(300_001);
+      assert.equal((await b.emit('retain_complete_81')).replayed,false);
+      assert.deepEqual(rows(),[first]);
+    }
     if(kind==='overflow') {
       const state=readGroup.get(known);
       assert.equal(state.revision,1);

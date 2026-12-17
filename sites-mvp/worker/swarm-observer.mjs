@@ -3,7 +3,7 @@ import { planSwarmContinuity } from './swarm-continuity.mjs';
 
 // An optional Worker-internal operation. The committed ordinary reply sequence
 // is the durable work signal; never make the reply depend on this migration.
-const {events:REPLY_CAP,members:ROSTER_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS,
+const {events:REPLY_CAP,groups:GROUP_CAP,freshMs:GROUP_FRESH_MS,
   windowMs:WINDOW,attemptMs:TICK_RATE}=MVP_SWARM_LIMITS;
 const LEASE_MS=60_000;
 const CLOCK="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -82,15 +82,14 @@ export async function observeOrdinaryReply(db) {
         WHERE active=1 AND (automatic=0 OR updated_at>?) ORDER BY updated_at DESC,swarm_id LIMIT ?
       ) SELECT s.*, (SELECT json_group_array(agent_id) FROM (
           SELECT agent_id FROM evo_mvp_swarm_members WHERE swarm_id=s.swarm_id AND revision=s.revision
-          ORDER BY agent_id LIMIT ?)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,GROUP_CAP+1,ROSTER_CAP+1),
+          ORDER BY agent_id)) AS roster FROM recent s ORDER BY updated_at DESC,swarm_id`,cutoff,GROUP_CAP+1),
     ]);
     if (raw.length>REPLY_CAP) throw atCapacity('events');
     const registryOverflow=currentRows.length>GROUP_CAP;
     const current=currentRows.slice(0,GROUP_CAP).map(({roster,...state})=>({...state,agent_ids:JSON.parse(roster)}));
     const currentMap=new Map(current.map(c=>[c.swarm_id,c]));
-    const invalidRoster=current.some(c=>c.agent_ids.length<2||c.agent_ids.length>ROSTER_CAP);
-    const mayHaveUnseenMembers=current.some(c=>c.agent_ids.length>ROSTER_CAP);
-    const automatic=current.filter(c=>c.automatic===1&&c.agent_ids.length>=2&&c.agent_ids.length<=ROSTER_CAP);
+    const invalidRoster=current.some(c=>c.agent_ids.length<2);
+    const automatic=current.filter(c=>c.automatic===1&&c.agent_ids.length>=2);
     if (automatic.some(c=>c.updated_at>=observed_at)) throw untrusted();
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
@@ -98,8 +97,8 @@ export async function observeOrdinaryReply(db) {
       Number.isSafeInteger(r.destination_enrolled) && r.at>=r.source_enrolled &&
       r.parent_at>=r.destination_enrolled && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
-    let candidates, metrics;
-    try { ({candidates,metrics}=detectSwarmCandidates(events,{observed_at})); }
+    let candidates;
+    try { ({candidates}=detectSwarmCandidates(events,{observed_at})); }
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
       throw error;
@@ -111,7 +110,7 @@ export async function observeOrdinaryReply(db) {
       candidates:candidates.filter(c=>!manual.has(rosterKey(c.agent_ids)))});
     const outputOverflow=current.length+plan.creates.length-plan.retirements.length>GROUP_CAP;
     const degraded=registryOverflow?'groups':invalidRoster?'registry_roster':
-      metrics.rejected_blocks.roster_capacity?'candidate_members':outputOverflow?'registry_capacity':null;
+      outputOverflow?'registry_capacity':null;
     if (degraded) {
       // Never interpret an incomplete roster or detector result as absence.
       // Refresh exact known matches without changing their identity. A novel,
@@ -120,7 +119,7 @@ export async function observeOrdinaryReply(db) {
       plan.retirements=[];
       plan.updates=plan.updates.filter(c=>rosterKey(c.agent_ids)===rosterKey(currentMap.get(c.swarm_id).agent_ids))
         .map(c=>({...c,label:currentMap.get(c.swarm_id).label}));
-      plan.creates=registryOverflow||mayHaveUnseenMembers||current.length>=GROUP_CAP ? [] : plan.creates
+      plan.creates=registryOverflow||current.length>=GROUP_CAP ? [] : plan.creates
         .filter(c=>!current.some(before=>sharesMultipleMembers(c.agent_ids,before.agent_ids)));
     }
     // An expired exact roster no longer owns a live slot, but an eligible
@@ -136,7 +135,7 @@ export async function observeOrdinaryReply(db) {
           WHERE s.active=1 AND s.automatic=1 AND s.updated_at<=?
           AND q.roster=(SELECT json_group_array(agent_id) FROM (
             SELECT agent_id FROM evo_mvp_swarm_members
-            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT ${ROSTER_CAP+1}))
+            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id))
           ORDER BY s.updated_at DESC,s.swarm_id LIMIT 1) AS id
         FROM requested q
       ) SELECT s.swarm_id,s.revision,s.label,s.updated_at,s.active,s.automatic,m.roster
@@ -185,7 +184,7 @@ export async function observeOrdinaryReply(db) {
         AND s.active=1 AND s.automatic=json_extract(old.value,'$[5]')
         WHERE s.swarm_id IS NULL OR json_extract(old.value,'$[4]') IS NOT
           (SELECT json_group_array(agent_id) FROM (SELECT agent_id FROM evo_mvp_swarm_members
-            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id LIMIT ${ROSTER_CAP+1})))
+            WHERE swarm_id=s.swarm_id AND revision=s.revision ORDER BY agent_id)))
       AND NOT EXISTS (SELECT 1 FROM json_each(?) ids LEFT JOIN evo_mvp_agents a
         ON a.agent_id=ids.value AND a.revoked_at IS NULL AND a.enrolled_at<=? AND a.expires_at>${CLOCK}
         WHERE a.agent_id IS NULL)
