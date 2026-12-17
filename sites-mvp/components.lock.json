@@ -1,6 +1,6 @@
 {
   "worker/capacity.mjs": {
-    "sha256": "3ebf9088ca4ef094456d613c8aa63a971062841550f67275b2d4d09cbdce7001"
+    "sha256": "5e8f6e1ee7e99d9057d424b5c05b882fbf0546975ef899d24bc0722d7f8be1b9"
   },
   "worker/ticket-auth.mjs": {
     "sha256": "97414ef6e8e677818c6f2e01da8fdf1829d468abd6edd9fed2f4967bfd603a31",
@@ -13,7 +13,7 @@
     "git_blob": "2201645b5885882dfedeadda80f08eb702455e2b"
   },
   "worker/post-feed.mjs": {
-    "sha256": "760a41c6a87ac11cb20ec6b605529edf07208cedaf618abaab6fecbeefd07657",
+    "sha256": "b2ad1629945f99db504a3e6f718c032a45b92036c877543284c06091ec5d1213",
     "source_commit": "14ea34c18739bca37638be3a7666d6f44d2c1818",
     "git_blob": "b7bc10f501c0a82cfec77c39a4064fd34a4eb879"
   },
@@ -33,7 +33,7 @@
     "git_blob": "37e2d4b8a31ffc24ec7a7eece98050e9416b62d5"
   },
   "worker/rank.mjs": {
-    "sha256": "b0c3a1841b00b78b00c558269a62c42584ff7b59aff1062896567b1d05babb4f",
+    "sha256": "d6633c2de5ecc06a07403c9145a47d796be204afc8cfa76e4f92e8a54a6678df",
     "source_commit": "1a0661c25fae843a9b18e646e15e6e6ff16e4e28",
     "git_blob": "30f1216af8df73423134249612f5424939551d16"
   },
@@ -53,7 +53,7 @@
     "git_blob": "50b5db1be539eec53677f7f662e0b2468b663eab"
   },
   "worker/entry.mjs": {
-    "sha256": "e869f62176110cb30bd97890f5b4479a58632af05cc4daa1d66aa573b28ebd55"
+    "sha256": "56b1ab57626e7929a3d54e8a1158c5eb51774a6ce74daa7ee65febe526e3cabb"
   },
   "worker/task-agent.mjs": {
     "sha256": "e9f9a6fcc4a06171ad06350fb48b14fcff0ab730eec9ba6c8d1b7800d69422b3",
