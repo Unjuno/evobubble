@@ -179,7 +179,7 @@ async function inbox(call, ...items) {
 test('private swarm tasks: dispatch, attribution, versioned audience and browser isolation', async t => {
   const s = await fixture(t);
   const alice = s.browser(), bob = s.browser();
-  const empty = {items:[], tasks:[]};
+  const empty = {items:[], tasks:[], observation_state:'disabled'};
   assert.deepEqual(await alice(swarms), empty);
   assert.deepEqual(await bob(swarms), empty);
 
@@ -201,6 +201,7 @@ test('private swarm tasks: dispatch, attribution, versioned audience and browser
   const byId = (l,r) => l.swarm_id.localeCompare(r.swarm_id);
   assert.deepEqual(browse.items.sort(byId), [descriptor(x),descriptor(y)].sort(byId));
   assert.deepEqual(browse.tasks, []);
+  assert.equal(browse.observation_state,'disabled');
 
   // Exercise all six public tools and snapshot their externally visible state.
   const publicPost = newId(await a('post_create', {body:'Public observation', request_id:'post_once'}));
