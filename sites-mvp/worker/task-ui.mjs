@@ -35,11 +35,11 @@ function taskClient() {
     }).catch(error=>{database=null;throw error;});
   }
   async function receiptKey(session,fields) {
-    const bytes=new TextEncoder().encode(JSON.stringify([session,fields.swarm_id,fields.revision,fields.prompt.trim()]));
+    const bytes=new TextEncoder().encode(JSON.stringify([session,fields.swarm_id,fields.revision,fields.prompt]));
     const digest=await crypto.subtle.digest('SHA-256',bytes);
     return [session,[...new Uint8Array(digest)].map(n=>n.toString(16).padStart(2,'0')).join('')];
   }
-  async function saved(key, action, expected) {
+  async function saved(key, action, expected, legacy) {
     const connection=await db();
     return new Promise((resolve,reject)=>{
       const tx=connection.transaction('pending',action==='read'||action==='list'?'readonly':'readwrite');
@@ -51,7 +51,16 @@ function taskClient() {
         if(action==='list'){result=req.result.filter(row=>row.state!=='confirmed');return;}
         const current=req.result??null;
         result={record:current,created:false};
-        if ((action==='reserve'&&!current)||(action==='renew'&&current?.state==='confirmed'&&current.request_id===expected)) {
+        if (action==='reserve'&&!current&&legacy) {
+          const fallback=store.get(legacy);
+          fallback.onsuccess=()=>{
+            if(fallback.result){result={record:null,legacyBlocked:true};return;}
+            const record={scope:key[0],fingerprint:key[1],request_id:crypto.randomUUID(),state:'pending'};
+            store.add(record);result={record,created:true};
+          };
+          return;
+        }
+        if (((action==='reserve'||action==='separate')&&!current)||(action==='renew'&&current?.state==='confirmed'&&current.request_id===expected)) {
           const record={scope:key[0],fingerprint:key[1],request_id:crypto.randomUUID(),state:'pending'};
           if(current)store.put(record);else store.add(record);
           result={record,created:true};
@@ -70,10 +79,13 @@ function taskClient() {
   }
   const hold=el('hold-receipt'), resend=el('resend-receipt'), newReceipt=el('new-receipt');
   const receipts=el('pending-receipts'), receiptsState=el('pending-receipts-state');
-  let record=null, lookup=0, looking=false, allowedRetry=null;
+  let record=null, lookup=0, looking=false, allowedRetry=null, legacyBlocked=false;
+  const moreHistory=el('more-history'), historyStatus=el('more-history-status');
+  let historyCursor=null, historyDepth=20;
+  const validHistoryCursor=validId;
   async function refreshReceipt(){
     const version=++lookup, s=scope, fields=chosen&&{...chosen,prompt:prompt.value};
-    record=null;looking=!!(s&&fields?.prompt.trim());sync();
+    record=null;legacyBlocked=false;looking=!!(s&&fields?.prompt.trim());sync();
     if(!looking)return;
     try {
       const found=await saved(await receiptKey(s,fields),'read');
@@ -125,7 +137,8 @@ function taskClient() {
     hold.hidden=!record||confirmed; hold.disabled=busy||looking;
     hold.textContent=paused?'確認の保留を解除':'送信結果の確認を保留';
     resend.hidden=!record||paused||confirmed||allowedRetry!==record?.request_id;
-    newReceipt.hidden=!confirmed; newReceipt.disabled=busy||looking;
+    newReceipt.hidden=!confirmed&&!legacyBlocked;
+    newReceipt.textContent=legacyBlocked?'空白を含む別の投稿として送る':'同じ内容で新しく投稿'; newReceipt.disabled=busy||looking;
     resend.disabled=busy||looking;
   }
 
@@ -184,7 +197,7 @@ function taskClient() {
         const rest = tasks.filter(t => t.id !== id);
         const at = rest.findIndex(t => t.created_at <= data.created_at);
         rest.splice(at < 0 ? rest.length : at, 0, {id,prompt:data.prompt,created_at:data.created_at});
-        tasks = rest.slice(0,20);
+        tasks = historyDepth>20?rest:rest.slice(0,20);
         history();
       }
       const group = swarms.find(s => s.swarm_id === data.swarm_id && s.revision === data.revision);
@@ -247,7 +260,7 @@ function taskClient() {
   function resetLists() {
     ++readVersion;
     ++directoryVersion;
-    scope=null;++lookup;record=null;looking=false;allowedRetry=null; receipts.replaceChildren();receiptsState.textContent='';
+    scope=null;historyCursor=null;historyDepth=20;moreHistory.hidden=true;++lookup;record=null;looking=false;allowedRetry=null; receipts.replaceChildren();receiptsState.textContent='';
     nextCursor = null;
     loadingMore = false;
     usedCursors.clear();
@@ -359,6 +372,8 @@ function taskClient() {
       }
       nextCursor = directoryCursor(data.next_cursor);
       tasks = data.tasks.filter(t => validId(t.id));
+      historyCursor=validHistoryCursor(data.next_history_cursor)?data.next_history_cursor:null;
+      moreHistory.hidden=!historyCursor;
       chosen = before ? swarms.find(s => s.swarm_id === before.swarm_id && s.revision === before.revision) || null : null;
       swarms.forEach(appendSwarm);
       const changed = stale || (before && !chosen);
@@ -393,13 +408,20 @@ function taskClient() {
 
   async function sendReceipt(retrying=false, renewing=false){
     if(send.disabled||busy||!chosen||!scope)return;
-    const s=scope, fields={swarm_id:chosen.swarm_id,revision:chosen.revision,prompt:prompt.value.trim()};
+    const s=scope, fields={swarm_id:chosen.swarm_id,revision:chosen.revision,prompt:prompt.value};
     const expected=record?.request_id, headers={'X-EvoBubble-Receipt-Scope':s};
     let result, item, key, attempted=false, checking=false;
     busy=true;sync();note.textContent='';
     try{
       key=await receiptKey(s,fields);
-      item=await saved(key,renewing?'renew':expected||retrying?'read':'reserve',expected);
+      const trimmed=fields.prompt.trim(), legacy=trimmed===fields.prompt?null:
+        await receiptKey(s,{...fields,prompt:trimmed});
+      const separate=renewing&&legacyBlocked;
+      item=await saved(key,separate?'separate':renewing?'renew':expected||retrying?'read':'reserve',expected,legacy);
+      if(item.legacyBlocked){
+        note.textContent='空白を除いた旧受付があります。履歴で確認するか、空白を含む別の投稿として明示的に送ってください。';
+        return;
+      }
       if(s!==scope||item.record?.state==='held')return;
       const id=item.record?.request_id;
       if(!id||(!renewing&&expected&&id!==expected)||(renewing&&!item.created)||(retrying&&id!==allowedRetry)){
@@ -415,8 +437,8 @@ function taskClient() {
       let persistenceFailed=false;
       try {await saved(key,'confirm',id);} catch {persistenceFailed=true;}
       allowedRetry=null;
-      if(!tasks.some(t=>t.id===result.id)&&((!checking&&!retrying&&!result.replayed)||tasks.length<20))
-        tasks=[{...fields,id:result.id},...tasks].slice(0,20);
+      if(!tasks.some(t=>t.id===result.id)&&((!checking&&!retrying&&!result.replayed)||tasks.length<historyDepth))
+        tasks=[{...fields,id:result.id},...tasks];
       prompt.value='';
       await open(result.id,true);
       if(checking||retrying)note.textContent='前の送信を確認しました。';
@@ -438,7 +460,7 @@ function taskClient() {
         note.textContent='投稿数が上限に達したため、今回の受付は確認できません。';
       }else note.textContent='送信結果は未確認です。「前の送信を確認」または投稿履歴を確認してください。';
       note.focus();
-    }finally{busy=false;sync();await refreshReceipt();}
+    }finally{busy=false;sync();await refreshReceipt();if(item?.legacyBlocked&&s===scope){legacyBlocked=true;sync();}}
   }
   el('compose').addEventListener('submit',event=>{event.preventDefault();return sendReceipt();});
   resend.addEventListener('click',()=>sendReceipt(true));
@@ -488,6 +510,27 @@ function taskClient() {
     }catch{if(s===scope&&!receiptsState.textContent)receiptsState.textContent='未確認受付の保存先を開けません。';}
   }
   el('new').addEventListener('click', () => view(false));
+  moreHistory.addEventListener('click',async()=>{
+    const cursor=historyCursor, version=directoryVersion, s=scope;
+    if(!cursor||moreHistory.disabled)return;
+    moreHistory.disabled=true;
+    try{
+      const data=await call('/history?cursor='+encodeURIComponent(cursor));
+      if(version!==directoryVersion||s!==scope)return;
+      if(!Array.isArray(data.tasks)||data.next_history_cursor===cursor)throw new Error('invalid history page');
+      const seen=new Set(tasks.map(t=>t.id));
+      for(const t of data.tasks){
+        if(validId(t.id)&&!seen.has(t.id)){seen.add(t.id);tasks.push(t);}
+      }
+      historyDepth=Math.max(historyDepth+20,tasks.length);
+      historyCursor=validHistoryCursor(data.next_history_cursor)?data.next_history_cursor:null;
+      moreHistory.hidden=!historyCursor;
+      historyStatus.textContent='';
+      history();
+    }catch{
+      if(version===directoryVersion)historyStatus.textContent='続きの履歴を取得できませんでした。もう一度お試しください。';
+    }finally{moreHistory.disabled=false;}
+  });
   el('past').addEventListener('click', () => {view(true); return loadReceipts();});
   el('empty-new').addEventListener('click', () => {
     view(false);
@@ -707,10 +750,12 @@ small,.hint,#length{color:var(--hint);font-size:14px}
   </form>
   <section id="inbox" class="panel" aria-labelledby="heading" hidden>
     <div>
-      <p class="eyebrow">最新20件</p>
+      <p class="eyebrow">最初に最新20件</p>
       <h2>送信済みの投稿</h2>
       <p class="hint" id="history-state" role="status"></p>
       <div id="history"></div>
+      <button type="button" id="more-history" aria-controls="history" hidden>続きの履歴を表示</button>
+      <p id="more-history-status" role="status"></p>
       <h3>未確認受付</h3>
       <p class="hint" id="pending-receipts-state" role="status"></p>
       <ul id="pending-receipts"></ul>
@@ -750,3 +795,4 @@ small,.hint,#length{color:var(--hint);font-size:14px}
     'Content-Security-Policy':`default-src 'none'; script-src 'nonce-${nonce}'; style-src 'nonce-${nonce}'; connect-src 'self'; base-uri 'none'; form-action 'none'; frame-ancestors 'self'`
   }});
 }
+
