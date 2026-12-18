@@ -184,7 +184,9 @@ connect to a real user account, or measure a hosted deployment.
   safety bounds, not throughput targets; origin-level admission and measured
   mixed-load fairness are separate external release requirements.
 
-## Handoff and stop conditions
+## Historical handoff and stop conditions (do not execute)
+
+> Archived procedure only. Do not copy the hosting template, build an archive, or deploy this line; use the active Sites MVP.
 
 1. Deploy only after a separate approval of the audience change and operator
    data rules. Use a separately provisioned ChatGPT Sites project and its own

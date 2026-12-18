@@ -3,6 +3,7 @@ from pathlib import Path
 import shutil
 import subprocess
 import sys
+import runpy
 import tempfile
 import unittest
 
@@ -38,6 +39,17 @@ class SitesPackagingGuardTests(unittest.TestCase):
             self.assertEqual(result.returncode, 0, result.stderr)
             self.assertIn('"scope": "worker-only"', result.stdout)
             self.assertTrue((output / "dist/server/index.js").is_file())
+
+
+    def test_legacy_import_rejects_assembly_and_writing(self):
+        legacy = runpy.run_path(str(ROOT / "scripts/build-sites.py"))
+        with tempfile.TemporaryDirectory() as fresh:
+            missing = Path(fresh) / "absent"
+            for function, args in (("assemble", (missing, missing)), ("write_bundle", (missing, {}))):
+                with self.subTest(function=function):
+                    with self.assertRaisesRegex(ValueError, "Legacy Sites packaging is frozen"):
+                        legacy[function](*args)
+            self.assertFalse(missing.exists())
 
 
 if __name__ == "__main__":

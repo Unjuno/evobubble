@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Historical Sites archive helpers, also imported by the active MVP assembler."""
+"""Frozen historical Sites packager; not used by the active MVP."""
 from __future__ import annotations
 
 import hashlib
@@ -79,62 +79,11 @@ def candidate_migrations(public: Path, declarations: list) -> dict[str, bytes]:
 
 
 def assemble(public: Path, private: Path, candidate: dict | None = None) -> dict[str, bytes]:
-    if candidate is not None and (
-        not isinstance(candidate, dict)
-        or set(candidate) != {"worker_sha256", "assembled_sha256", "additional_migrations"}
-    ):
-        raise ValueError("Candidate lock must pin public and assembled worker and ordered migration mapping")
-    worker = read(public, WORKER, (candidate or {}).get("worker_sha256", WORKER_V9))
-    native, research = [read(private, name, sha) for name, sha in PRIVATE_MODULES.items()]
-    if native.count(MARKER) != 1:
-        raise ValueError("Owner research splice marker must occur exactly once")
-    if re.search(rb"^import[ \t]", worker, re.M) or len(re.findall(rb"^export default ", worker, re.M)) != 1:
-        raise ValueError("Expected the current self-contained public ESM module, with one default export")
-    worker = (
-        b"const EXTERNAL_AGENT_ROUTER=(()=>{\n"
-        + re.sub(rb"^export default ", b"return ", worker, count=1, flags=re.M)
-        + b"\n})();\n"
-        + native.replace(MARKER, research, 1)
-    )
-    pin(worker, (candidate or {}).get("assembled_sha256", INTEGRATED_V9), "composed Worker")
-    applied = {name: read(private, f"drizzle/{name}", digest) for name, digest in APPLIED.items()}
-    sql = read(public, V9_OPTIMIZATION_SQL, APPLIED["0004_open_optimization_knowledge.sql"])
-    if sql != applied["0004_open_optimization_knowledge.sql"]:
-        raise ValueError("Current public optimization migration and applied Site version differ")
-    additions = candidate_migrations(public, candidate["additional_migrations"]) if candidate else {}
-    manifest = json.loads(read(private, ".openai/hosting.json", HOSTING_V9))
-    formatted = (json.dumps(manifest, indent=2, ensure_ascii=False) + "\n").encode()
-    pin(formatted, HOSTING_NORMALIZED, "normalized Site hosting manifest")
-    files = {"dist/server/index.js": worker, "dist/.openai/hosting.json": formatted}
-    # Retain both migration locations used in the accepted Sites v9 upload.
-    for name, content in (applied | additions).items():
-        for prefix in ("dist/drizzle", "dist/.openai/drizzle"):
-            files[f"{prefix}/{name}"] = content
-    return files
+    raise ValueError("Legacy Sites packaging is frozen; use sites-mvp/build.py.")
 
 
 def write_bundle(out: Path, files: dict[str, bytes]) -> dict[str, str]:
-    # This archive contains operator-owned source plus the app's hosting manifest, not runtime data.
-    out.mkdir(mode=0o700)
-    dirs = sorted({str(p) for name in files for p in PurePosixPath(name).parents if str(p) != "."})
-    for name in dirs:
-        out.joinpath(name).mkdir(mode=0o700)
-    for name, contents in sorted(files.items()):
-        fd = os.open(out / name, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-        with os.fdopen(fd, "wb") as dst:
-            dst.write(contents)
-    archive_path = out / "evobubble-sites.tar"
-    fd = os.open(archive_path, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
-    with os.fdopen(fd, "wb") as f, tarfile.open(fileobj=f, mode="w", format=tarfile.USTAR_FORMAT) as archive:
-        for name in dirs:
-            info = tarfile.TarInfo(name)
-            info.type, info.mode, info.mtime = tarfile.DIRTYPE, 0o755, 0
-            archive.addfile(info)
-        for name, contents in sorted(files.items()):
-            info = tarfile.TarInfo(name)
-            info.size, info.mode, info.mtime = len(contents), 0o644, 0
-            archive.addfile(info, io.BytesIO(contents))
-    return {"archive_sha256": digest(archive_path.read_bytes()), "worker_sha256": digest(files["dist/server/index.js"])}
+    raise ValueError("Legacy Sites packaging is frozen; use sites-mvp/build.py.")
 
 
 def main() -> None:
