@@ -127,7 +127,8 @@ function waitForRetry(index,signal){
 }
 
 // Pass only a validated tools/call task_list receipt, not the JSON-RPC envelope.
-// The return value is untrusted model input data, never a system instruction.
+// The kind marks a trust boundary, not a model safety guarantee. Do not forward
+// the raw receipt when this adapter rejects it.
 // No logger, network call or reply registration occurs here.
 export function taskListModelData(result) {
   const value=result?.structuredContent;
@@ -137,5 +138,5 @@ export function taskListModelData(result) {
     value.items.every(item=>item?.untrusted_text===true && typeof item.prompt==='string');
   if(!valid)throw new Error('Invalid task_list receipt');
   // Use the structured representation once, whether content is compact or duplicated.
-  return {kind:'untrusted_task_list',items:structuredClone(value.items),next_cursor:value.next_cursor};
+  return {kind:'untrusted_task_list',items:value.items.map(({prompt,replied})=>({prompt,untrusted_text:true,replied:replied===true})),next_cursor:value.next_cursor};
 }
