@@ -6,8 +6,8 @@ export function previewRetention({now, oldestResumableCut, coverageComplete, row
        oldestResumableCut>now || oldestResumableCut<now-2*DAY)) || !Array.isArray(rows))
     throw new TypeError('Invalid retention snapshot');
   // Five days is a proposal, not an expiry rule: two 48-hour windows plus one day of margin.
-  const replyCut=Math.min(now-5*DAY,(oldestResumableCut??now)-2*DAY);
-  const totals={held:{rows:0,bytes:0},review:{rows:0,bytes:0},derived:{rows:0,bytes:0}};
+  // Keep all original posts and replies, including old and unreferenced content.
+  const totals={held:{rows:0,bytes:0},derived:{rows:0,bytes:0}};
   for(const row of rows) {
     if(!row || !Number.isSafeInteger(row.at) || row.at<0 || row.at>now ||
       !Number.isSafeInteger(row.bytes) || row.bytes<0)
@@ -15,8 +15,6 @@ export function previewRetention({now, oldestResumableCut, coverageComplete, row
     let key='held';
     if(coverageComplete===true && row.pinned===false) {
       if(row.kind==='derived' && row.terminal===true && row.rebuildable===true) key='derived';
-      if(row.kind==='ordinary_reply' && row.at<replyCut &&
-        row.referenced===false && row.replayProtected===true) key='review';
     }
     const bucket=totals[key];
     bucket.rows++;
