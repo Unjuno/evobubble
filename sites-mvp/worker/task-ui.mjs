@@ -726,6 +726,47 @@ small,.hint,#length{color:var(--hint);font-size:14px}
   #join-guide{padding:20px}
   #copy-guide{width:100%}
 }
+/* Quiet mineral surround, with one legible working surface per view. */
+:root{--ink:#102c37;--hint:#42616a;--line:#c4d8db;--teal:#00665f;--deep:#004b48;--pale:#deefeb;--paper:#f2f7f7}
+body{background:radial-gradient(ellipse at 82% 14%,#28535b 0%,transparent 48%),linear-gradient(155deg,#0c1c29 0%,#172f40 56%,#153b43 100%);min-height:100vh}
+header{background:#122534;color:#ecf9f9;border-color:#365764}
+nav{background:#203c4b;border-color:#557581}
+nav button{color:#edf8f8}
+nav button[aria-pressed=true]{background:#b0d8d3;color:#102f38}
+nav button:enabled:hover:not([aria-pressed=true]){background:#365565}
+main{padding-top:clamp(19px,4.4vw,48px)}
+main>.top{color:#f1fbfa;gap:12px}
+main>.top h1{font-weight:750;letter-spacing:-.035em}
+main>.top #refresh{color:#ecf8f8;background:#203c4b;border-color:#73959e}
+main>.top #refresh:enabled:hover{background:#365565}
+main>.privacy{color:#c1d8db}
+#join-guide{border:1px solid #5e8790;background:#1d3b49;color:#eef9f9;border-radius:13px;padding:9px 16px;box-shadow:none}
+#join-guide summary,#join-guide label,#join-guide .hint{color:#e5f8f6}
+#join-guide[open]{background:#244853;border-color:#93bbb9;padding:12px 16px}
+#join-guide .primary{background:#b0d8d3;color:#113a42}
+#join-guide .primary:enabled:hover{background:#c5e5e1}
+#join-text{color:var(--ink)}
+#join-guide :focus-visible,main>.top :focus-visible{outline-color:#b7ebec}
+.panel{box-shadow:none;border-radius:14px}
+#compose{grid-template-columns:minmax(0,1fr)}
+#choices{border-right:0;border-bottom:1px solid var(--line)}
+#swarms{grid-template-columns:repeat(auto-fit,minmax(min(100%,17rem),1fr))}
+#swarms label,#history button{border-color:#c4d8db;background:transparent}
+#swarms label:has(:checked),#history button[aria-current=true]{background:#d7ece8;border-color:#477d80}
+#swarms span{overflow:hidden;text-overflow:ellipsis;white-space:nowrap}
+#editor,#thread{background:#f7fbfa}
+#inbox>:first-child{background:#eaf2f3}
+#editor>textarea,#replies p,#question{line-height:1.72}
+#replies p,#question{max-width:68ch}
+#replies li{padding-block:17px;margin-top:0}
+#replies li+li{margin-top:4px}
+@media(max-width:700px){
+  #swarms{grid-template-columns:minmax(0,1fr)}
+  #swarms,#history{max-height:13.5rem}
+  main>.top{margin-bottom:10px}
+  #join-guide{margin-bottom:10px}
+  #choices,#editor,#inbox>*{padding:16px}
+}
 </style>
 </head>
 <body>
