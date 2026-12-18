@@ -114,6 +114,30 @@ function schedulePendingObservation(db,ctx){
   } catch {warnObservationFailure('eligible_read','retain');}
 }
 
+// Opt-in isolated pilot. The verified host quota is configuration, never inferred
+// from an HTTP request. A missing table or an unknown sample cannot trigger a pause.
+async function pilotPostCapacity(db,env,auth){
+  if(env.EVO_CAPACITY_POST_GUARD!=='1'||!/^\d{4,15}$/.test(env.EVO_VERIFIED_DB_QUOTA_BYTES??''))return null;
+  const quota=Number(env.EVO_VERIFIED_DB_QUOTA_BYTES);
+  try {
+    const [table]=await db.batch([db.prepare("SELECT 1 AS configured FROM sqlite_schema WHERE type='table' AND name='evo_mvp_capacity_pilot'").bind()]);
+    if(!table?.success||table.results?.[0]?.configured!==1)return null;
+    const started=Date.now();
+    const [measurement]=await db.batch([db.prepare(auth.allowedSql+
+      'SELECT p.generation,p.paused,p.cleanup_exhausted FROM evo_mvp_capacity_pilot p WHERE singleton=1 AND EXISTS(SELECT 1 FROM allowed)').bind(...auth.bind)]);
+    const measuredAt=Date.now(), row=measurement?.results?.[0],size=measurement?.meta?.size_after;
+    if(!measurement?.success||!Number.isSafeInteger(size)||size<0||!Number.isSafeInteger(row?.generation)||
+      measuredAt<started||measuredAt-started>5_000)return null;
+    const free=quota-size;
+    const paused=free>=Math.ceil(quota/5)?0:row.paused===1||(free<=Math.floor(quota/20)&&row.cleanup_exhausted===1)?1:0;
+    const clock="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
+    return {update:db.prepare(auth.allowedSql+
+      `UPDATE evo_mvp_capacity_pilot SET generation=generation+1,paused=?,measured_at=? WHERE singleton=1 AND generation=?
+       AND ? BETWEEN ${clock}-5000 AND ${clock}+5000 AND EXISTS(SELECT 1 FROM allowed)`).bind(...auth.bind,paused,measuredAt,row.generation,measuredAt),
+      predicate:`EXISTS(SELECT 1 FROM evo_mvp_capacity_pilot WHERE singleton=1 AND paused=1
+       AND measured_at BETWEEN ${clock}-5000 AND ${clock}+5000)`};
+  }catch{return null;}
+}
 async function routeMcp(request,env,ctx){
   const corrections = env.EVO_TASK_CORRECTIONS_ENABLED==='1';
   const tokenHash=await mvpTokenHash(request);
@@ -129,7 +153,7 @@ async function routeMcp(request,env,ctx){
   const badVersion=!init&&version!==null&&!SUPPORTED.has(version);
   const call=valid&&!badVersion&&ownMvp(msg,'id')&&msg.method==='tools/call'
     &&keysMvp(msg.params,['name'],['arguments','_meta'])&&toolInput.has(msg.params.name)&&(corrections||msg.params.name!=='task_reply_correct');
-  let plan=null, finish=null;
+  let plan=null, finish=null, pilot=null;
   if(call){
     const name=msg.params.name,args=msg.params.arguments??{};
     if(SIGNAL_NAMES.has(name)){
@@ -140,6 +164,7 @@ async function routeMcp(request,env,ctx){
       }
     }else{
       const auth={allowedSql:mvpAllowedCte,bind};
+      if(name==='post_create')auth.capacity=pilot=await pilotPostCapacity(db,env,auth);
       let complete;
       if(TASK_AGENT_TOOLS.some(t=>t.name===name)){
         plan=await prepareTaskAgent(db,auth,name,args);
@@ -163,11 +188,13 @@ async function routeMcp(request,env,ctx){
   const core=plan&&!plan.error?plan.statements:[];
   // Keep the operation and the final live-ticket check in one D1 batch.
   // Every operation statement uses the same DB-side credential predicates.
-  const results=await db.batch([...core,
+  const guarded=pilot&&core.length;
+  const results=await db.batch([...(guarded?[pilot.update]:[]),...core,
     db.prepare(mvpAllowedCte+'SELECT 1 AS permitted FROM allowed').bind(...bind)]);
-  if(results.length!==core.length+1||results.some(x=>!x.success||!Array.isArray(x.results)))
+  if(results.length!==core.length+1+(guarded?1:0)||results.some(x=>!x.success||!Array.isArray(x.results)))
     return appError(503,'temporarily_unavailable');
   if(!results.pop().results.length)return mvpDenied();
+  if(guarded)results.shift();
   if(!valid)return rpcFailure(null,-32600,'Invalid request',400);
   const id=msg.id??null;
   if(badVersion)return rpcFailure(id,-32600,'Unsupported MCP protocol version',400);

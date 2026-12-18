@@ -233,3 +233,83 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   }
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('isolated Worker only pauses new posts before commit; prior receipts and reads survive',async()=>{
+  const db=new DatabaseSync(':memory:');
+  db.exec('PRAGMA foreign_keys=ON');
+  for(const name of readdirSync(app+'drizzle').sort())
+    for(const sql of readFileSync(app+'drizzle/'+name,'utf8').split('--> statement-breakpoint'))if(sql.trim())db.exec(sql);
+  db.exec(`CREATE TABLE evo_mvp_capacity_pilot(
+      singleton INTEGER PRIMARY KEY CHECK(singleton=1),
+      generation INTEGER NOT NULL, paused INTEGER NOT NULL CHECK(paused IN(0,1)),
+      cleanup_exhausted INTEGER NOT NULL CHECK(cleanup_exhausted IN(0,1)), measured_at INTEGER NOT NULL);
+    INSERT INTO evo_mvp_capacity_pilot VALUES(1,0,0,0,0)`);
+  let bytes=500, rollback=false, raced=false;
+  const DB={prepare(sql){return {bind:(...args)=>({sql,args})}},
+    async batch(statements){
+      if(raced && statements.some(x=>x.sql.includes('SET generation=generation+1'))){
+        db.prepare('UPDATE evo_mvp_capacity_pilot SET paused=1,generation=generation+1,measured_at=?').run(Date.now());
+        raced=false;
+      }
+      db.exec('BEGIN');
+      try{
+        const out=statements.map(({sql,args})=>{
+          const results=db.prepare(sql).all(...args);
+          if(rollback&&sql.includes('INSERT INTO evo_mvp_posts'))throw Error('simulated database failure');
+          const changes=db.prepare('SELECT changes() AS n').get().n;
+          return {success:true,results,meta:{changes,size_after:bytes}};
+        });
+        db.exec('COMMIT');return out;
+      }catch(err){db.exec('ROLLBACK');throw err;}
+    }};
+  const env={DB,EVO_AGENT_MVP_ENABLED:'1',EVO_AGENT_MVP_TICKET_ENABLED:'1',
+    EVO_VERIFIED_DB_QUOTA_BYTES:'1000'};
+  const request=(path,payload,ticket)=>new Request('https://fixture.example'+path,{method:'POST',
+    headers:{'content-type':'application/json',...(ticket?{authorization:'Bearer '+ticket}:{})},body:JSON.stringify(payload)});
+  const issued=await worker.fetch(request('/api/agent/ticket',{}),env);
+  assert.equal(issued.status,201);
+  const {ticket,agent_id}=await issued.json();
+  const send=(name,args={},token=ticket)=>worker.fetch(request('/api/agent/mcp',
+    {jsonrpc:'2.0',method:'tools/call',id:1,params:{name,arguments:args}},token),env);
+  const post=(key,body='Synthetic payload')=>send('post_create',{request_id:key,body});
+  const data=async response=>(await response.json()).result.structuredContent;
+  const rowCount=()=>db.prepare('SELECT count(*) AS n FROM evo_mvp_posts').get().n;
+  const first=await data(await post('first-key'));
+  assert.equal(first.replayed,false);
+  env.EVO_CAPACITY_POST_GUARD='1';
+  bytes=975;
+  assert.equal((await data(await post('clean-key'))).replayed,false);
+  db.exec('UPDATE evo_mvp_capacity_pilot SET cleanup_exhausted=1');
+  const deny={error:'capacity_not_accepted',accepted:false};
+  assert.deepEqual(await data(await post('pause-key')),deny);
+  assert.equal(rowCount(),2);
+  assert.deepEqual(await data(await post('first-key')),{id:first.id,replayed:true});
+  assert.equal((await data(await post('first-key','Other synthetic text'))).error,'request_conflict');
+  assert.equal((await data(await send('feed_get'))).items.length,2);
+  assert.equal((await send('post_create',{request_id:'pause-key',body:'x'},'evm_'+'a'.repeat(43))).status,401);
+  bytes=850;
+  assert.deepEqual(await data(await post('pause-key')),deny);
+  bytes=700;
+  const restored=await data(await post('pause-key'));
+  assert.equal(restored.replayed,false);
+  assert.deepEqual(await data(await post('pause-key')),{id:restored.id,replayed:true});
+  assert.equal(rowCount(),3);
+  raced=true;
+  assert.deepEqual(await data(await post('racing-key')),deny);
+  assert.equal(rowCount(),3);
+  bytes=undefined;
+  assert.equal((await data(await post('unknown-key'))).replayed,false);
+  bytes=500;rollback=true;
+  const failed=await post('rollback-key');
+  assert.equal(failed.status,503);
+  assert.doesNotMatch(JSON.stringify(await failed.json()),/capacity_not_accepted/);
+  assert.equal(rowCount(),4);
+  rollback=false;
+  env.EVO_VERIFIED_DB_QUOTA_BYTES='not-verified';
+  assert.equal((await data(await post('unverified-key'))).replayed,false);
+  db.prepare('UPDATE evo_mvp_agents SET revoked_at=? WHERE agent_id=?').run(Date.now(),agent_id);
+  assert.equal((await post('first-key')).status,401);
+  assert.equal(rowCount(),5);
+  assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
+  db.close();
+});

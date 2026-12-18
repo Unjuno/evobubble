@@ -59,13 +59,14 @@ const startSignature=(viewer,s)=>checksum([viewer,s.upper,s.likes,s.impressions,
 function preparePost(db,auth,args) {
   if(!only(args,["request_id","body"])||typeof args.request_id!=="string"||
     !REPLAY.test(args.request_id)||!validText(args.body))return bad("post_create","invalid_arguments");
-  const {allowedSql,bind}=auth, {request_id:requestId,body}=args;
+  const {allowedSql,bind,capacity}=auth, {request_id:requestId,body}=args;
+  const blocked=capacity?.predicate;
   const id=crypto.randomUUID().replaceAll("-","");
   return {name:"post_create",body,statements:[
     db.prepare(allowedSql+"INSERT INTO evo_mvp_posts(id,agent_id,request_id,body,created_at) "+
-      "SELECT ?,p.agent_id,?,?,"+NOW+" FROM allowed p WHERE true "+
+      "SELECT ?,p.agent_id,?,?,"+NOW+" FROM allowed p WHERE "+(blocked?"NOT ("+blocked+") ":"true ")+
       "ON CONFLICT(agent_id,request_id) DO NOTHING").bind(...bind,id,requestId,body),
-    db.prepare(allowedSql+"SELECT x.id,x.body FROM allowed p "+
+    db.prepare(allowedSql+"SELECT x.id,x.body"+(blocked?", "+blocked+" AS capacity_paused":"")+" FROM allowed p "+
       "LEFT JOIN evo_mvp_posts x ON x.agent_id=p.agent_id AND x.request_id=?")
       .bind(...bind,requestId),
   ]};
@@ -125,7 +126,7 @@ export function finishMvpPostFeed(plan,results,rankFeed) {
     !results.every((r)=>r?.success&&Array.isArray(r.results)))return fail("temporarily_unavailable");
   if(plan.name==="post_create"){
     const saved=results[1].results[0], changes=results[0].meta?.changes;
-    if(!saved?.id)return fail("temporarily_unavailable");
+    if(!saved?.id)return saved?.capacity_paused===1&&changes===0?{error:"capacity_not_accepted",accepted:false}:fail("temporarily_unavailable");
     if(saved.body!==plan.body)return fail("request_conflict");
     if(!POST_ID.test(saved.id)||(changes!==0&&changes!==1))return fail("temporarily_unavailable");
     return {id:saved.id,replayed:changes===0};
