@@ -45,7 +45,7 @@ async function browser(responses,indexedDB=durable(),options={}) {
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) fields.set(id,element(tag,attrs));
   const get = id => { assert.ok(fields.has(id), id); return fields.get(id); };
   let poll;
-  const document = {getElementById:get,createElement:element,hidden:false,documentElement:{},querySelectorAll:()=>[...fields.values()],defaultView:{setInterval(fn){poll=fn;},localStorage:options.storage}};
+  const document = {getElementById:get,createElement:element,hidden:false,documentElement:{},querySelectorAll:()=>[...fields.values()],defaultView:{setInterval(fn){poll=fn;},localStorage:options.storage??{getItem:()=> 'ja'}}};
   async function fetch(url, opts) {
     requests.push({url, ...opts});
     const r = responses.shift();
@@ -770,7 +770,7 @@ test('the two task views keep their existing controls inside the mineral layout'
 
 test('language selection preserves the draft and recipient without another request',async()=>{
   const saved=new Map(), storage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
-  const opts={navigator:{languages:['en-US']},storage};
+  const opts={navigator:{languages:['ja-JP']},storage};
   const {get,select,document,requests}=await browser([ok({items:[swarm],tasks:[]})],durable(),opts);
   assert.equal(document.documentElement.lang,'en');
   assert.equal(get('heading').textContent,'Post to a group');

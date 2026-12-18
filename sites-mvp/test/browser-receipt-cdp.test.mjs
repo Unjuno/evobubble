@@ -141,6 +141,7 @@ const base='https://127.0.0.1:'+server.address().port;
  if(launchError||proc.exitCode!==null)throw new Error('Chromium startup failed: '+(launchError?.message??proc.exitCode)+' '+log.slice(-1600));
  cdp=await devtools('ws://127.0.0.1:'+port+endpoint);
  const page=await tab(cdp), peer=await tab(cdp);
+ for(const p of [page,peer])await p.call('Page.addScriptToEvaluateOnNewDocument',{source:"try{localStorage.setItem('evobubble-ui-language','ja')}catch{}"});
  const phrase='Synthetic private task body, never stored locally';
  const amount=()=>db.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n;
  const pinCount=()=>db.prepare('SELECT count(*) AS n FROM evo_mvp_task_recipients').get().n;
