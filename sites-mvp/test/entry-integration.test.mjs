@@ -239,11 +239,7 @@ test('isolated Worker only pauses new posts before commit; prior receipts and re
   db.exec('PRAGMA foreign_keys=ON');
   for(const name of readdirSync(app+'drizzle').sort())
     for(const sql of readFileSync(app+'drizzle/'+name,'utf8').split('--> statement-breakpoint'))if(sql.trim())db.exec(sql);
-  db.exec(`CREATE TABLE evo_mvp_capacity_pilot(
-      singleton INTEGER PRIMARY KEY CHECK(singleton=1),
-      generation INTEGER NOT NULL, paused INTEGER NOT NULL CHECK(paused IN(0,1)),
-      cleanup_exhausted INTEGER NOT NULL CHECK(cleanup_exhausted IN(0,1)), measured_at INTEGER NOT NULL);
-    INSERT INTO evo_mvp_capacity_pilot VALUES(1,0,0,0,0)`);
+  assert.equal(db.prepare('SELECT paused FROM evo_mvp_capacity_pilot WHERE singleton=1').get().paused,0);
   let bytes=500, rollback=false, raced=false;
   const DB={prepare(sql){return {bind:(...args)=>({sql,args})}},
     async batch(statements){

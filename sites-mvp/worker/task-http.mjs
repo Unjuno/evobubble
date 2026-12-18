@@ -156,15 +156,51 @@ function detail(db,bind,id,cursor,corrections) {
   ];
 }
 
-function create(db,bind,{swarm_id,revision,prompt,request_id}) {
+// Optional, same-database pilot. Unknown or stale measurements never prove
+// capacity refusal. A previously saved receipt uses a read-only fast path.
+async function taskCapacityPilot(db,env,bind,submission) {
+  if (env.EVO_CAPACITY_TASK_GUARD!=='1'||!/^\d{4,15}$/.test(env.EVO_VERIFIED_DB_QUOTA_BYTES??'')) return null;
+  const quota=Number(env.EVO_VERIFIED_DB_QUOTA_BYTES);
+  if (quota<1000) return null;
+  const {swarm_id,revision,request_id}=submission;
+  try {
+    const started=Date.now();
+    const [measurement]=await db.batch([db.prepare(BROWSER+
+      'SELECT p.generation,p.paused,p.cleanup_exhausted,t.id,t.swarm_id,t.revision,t.prompt FROM browser b '+
+      'LEFT JOIN evo_mvp_capacity_pilot p ON p.singleton=1 '+
+      'LEFT JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash AND t.request_id=?')
+      .bind(...bind,request_id)]);
+    const measuredAt=Date.now(), row=measurement?.results?.[0], size=measurement?.meta?.size_after;
+    if (measurement?.success!==true||!row) return null;
+    if (row.id) return {prior:row};
+    if (!Number.isSafeInteger(row.generation)||row.generation<0||
+        !Number.isSafeInteger(size)||size<0||measurement.meta.served_by_primary===false||
+        measuredAt<started||measuredAt-started>5000) return null;
+    const free=quota-size;
+    const pause=free>=Math.ceil(quota/5)?0:row.paused===1||
+      (free<=Math.floor(quota/20)&&row.cleanup_exhausted===1)?1:0;
+    const fresh=' BETWEEN '+NOW+'-5000 AND '+NOW+'+5000';
+    return {
+      update:db.prepare(BROWSER+live(true)+
+        'UPDATE evo_mvp_capacity_pilot SET generation=generation+1,paused=?,measured_at=? '+
+        'WHERE singleton=1 AND generation=? AND ?'+fresh+
+        ' AND EXISTS (SELECT 1 FROM browser,live) AND NOT EXISTS (SELECT 1 FROM evo_mvp_tasks t '+
+        'JOIN browser b ON b.browser_hash=t.browser_hash WHERE t.request_id=?)')
+        .bind(...bind,swarm_id,revision,pause,measuredAt,row.generation,measuredAt,request_id),
+      predicate:'EXISTS (SELECT 1 FROM evo_mvp_capacity_pilot WHERE singleton=1 AND paused=1 AND measured_at'+fresh+')',
+    };
+  } catch { return null; }
+}
+
+function create(db,bind,{swarm_id,revision,prompt,request_id},capacity) {
   const id = crypto.randomUUID().replaceAll('-','');
   const gate = BROWSER+live(true);
-  const args = [...bind,swarm_id,revision];
+  const args = [...bind,swarm_id,revision], blocked=capacity?.predicate;
   return [
     db.prepare(gate+`INSERT INTO evo_mvp_tasks(id,browser_hash,swarm_id,revision,prompt,request_id,created_at)
       SELECT ?,b.browser_hash,s.swarm_id,s.revision,?,?,${NOW} FROM browser b,live s
       WHERE NOT EXISTS (SELECT 1 FROM evo_mvp_tasks t WHERE t.browser_hash=b.browser_hash AND t.request_id=?)
-      RETURNING id`)
+      ${blocked ? 'AND NOT '+blocked : ''} RETURNING id`)
       .bind(...args,id,prompt,request_id,request_id),
     // Pin only a freshly inserted task. A replay's newly generated ID cannot select its old row.
     db.prepare(`INSERT INTO evo_mvp_task_recipients(task_id,agent_id)
@@ -177,20 +213,28 @@ function create(db,bind,{swarm_id,revision,prompt,request_id}) {
       )`).bind(id,...bind),
     db.prepare(gate+`SELECT t.id,t.swarm_id,t.revision,t.prompt,
       CASE WHEN t.id IS NOT NULL THEN NULL WHEN NOT EXISTS (SELECT 1 FROM live) THEN 'stale_swarm'
+        ${blocked ? 'WHEN '+blocked+" THEN 'capacity_not_accepted'" : ''}
         ELSE 'temporarily_unavailable' END AS refusal
       FROM browser b LEFT JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash AND t.request_id=?`)
       .bind(...args,request_id),
   ];
 }
 
+function savedReceipt(submission,saved,replayed) {
+  if (!HEX_ID.test(saved.id??'')) return unavailable();
+  if (saved.swarm_id!==submission.swarm_id || saved.revision!==submission.revision ||
+      saved.prompt!==submission.prompt) return fail(409,'request_conflict');
+  return json(replayed?200:201,{id:saved.id,replayed});
+}
+
 function receipt(submission,results) {
   const saved = results[2].results[0];
   if (!saved) return unavailable();
-  if (saved.refusal) return saved.refusal==='stale_swarm' ? fail(409,'stale_swarm') : unavailable();
-  if (saved.swarm_id!==submission.swarm_id || saved.revision!==submission.revision ||
-      saved.prompt!==submission.prompt) return fail(409,'request_conflict');
-  const replayed = results[0].results.length===0;
-  return json(replayed?200:201,{id:saved.id,replayed});
+  if (saved.refusal==='stale_swarm') return fail(409,'stale_swarm');
+  if (saved.refusal==='capacity_not_accepted'&&results[0].results.length===0&&results[1].meta?.changes===0)
+    return json(503,{error:'capacity_not_accepted',accepted:false});
+  if (saved.refusal) return unavailable();
+  return savedReceipt(submission,saved,results[0].results.length===0);
 }
 
 async function openBrowser(db,enabled,scopeWanted) {
@@ -249,15 +293,18 @@ export async function serveTaskHttp(request,env) {
     const submission = post ? await readSubmission(request) : null;
     if (submission instanceof Response) return submission;
     const bind = [await hash(raw)];
+    const capacity = post ? await taskCapacityPilot(db,env,bind,submission) : null;
+    if (capacity?.prior) return savedReceipt(submission,capacity.prior,true);
     const active = db.prepare(`SELECT 1 AS active FROM evo_mvp_task_sessions
       WHERE browser_hash=? AND expires_at>${NOW}`).bind(bind[0]);
     const work = list ? directory(db,bind,cursor) : id ? detail(db,bind,id,cursor,false) : history ? [historyPage(db,bind,hc)] : lookup ? [
       db.prepare(BROWSER+`SELECT t.id FROM browser b JOIN evo_mvp_tasks t ON t.browser_hash=b.browser_hash
         WHERE t.request_id=?`).bind(...bind,lookupKey),
-    ] : create(db,bind,submission);
-    const batch = await db.batch([active,...work]);
+    ] : create(db,bind,submission,capacity);
+    const batch = await db.batch([active,...(capacity ? [capacity.update] : []),...work]);
     if (!batch.every(r=>r.success)) return unavailable();
-    const [state,...results] = batch;
+    const [state] = batch;
+    const results = batch.slice(capacity?2:1);
     if (!state.results.length) return await denied();
     if (post) return receipt(submission,results);
     const first = results[0].results, second = results[1]?.results??[];
