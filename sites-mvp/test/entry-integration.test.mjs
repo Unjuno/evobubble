@@ -310,12 +310,15 @@ test('isolated Worker only pauses new posts before commit; prior receipts and re
   db.close();
 });
 
-test('only the enabled HTTPS GET homepage redirects to the same-origin task desk',async()=>{
+test('the enabled HTTPS GET and HEAD homepage redirect to the same-origin task desk',async()=>{
  const env={EVO_AGENT_MVP_ENABLED:'1'};
  const start=await worker.fetch(new Request('https://fixture.example/?untrusted=https://other.example'),env);
  assert.equal(start.status,302); assert.equal(start.headers.get('Location'),'/tasks');
  assert.equal(start.headers.get('Cache-Control'),'no-store');
  assert.equal(start.headers.get('Set-Cookie'),null);
+ const head=await worker.fetch(new Request('https://fixture.example/',{method:'HEAD'}),env);
+ assert.equal(head.status,302); assert.equal(head.headers.get('Location'),'/tasks');
+ assert.equal(await head.text(),'');
  assert.equal((await worker.fetch(new Request('https://fixture.example/',{method:'POST'}),env)).status,404);
  assert.equal((await worker.fetch(new Request('https://fixture.example/'),{})).status,404);
 });

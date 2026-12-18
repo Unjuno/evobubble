@@ -749,3 +749,12 @@ test('the participation guide remains visible but folded beside a working compos
   assert.equal(get('editor').hidden,false);
   assert.equal(requests.length,1);
 });
+
+test('refresh does not close a guide the visitor has focused',async()=>{
+  const {get}=await browser([ok({items:[],tasks:[]}),ok({items:[swarm],tasks:[]})]);
+  assert.equal(get('join-guide').open,true);
+  get('join-guide').onfocusin();
+  await get('refresh').onclick();
+  assert.equal(get('join-guide').open,true);
+  assert.equal(get('editor').hidden,false);
+});
