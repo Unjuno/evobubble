@@ -4,12 +4,22 @@ import { createServer } from "node:http";
 import { readFile } from "node:fs/promises";
 import { DatabaseSync } from "node:sqlite";
 import worker from "../worker/index.mjs";
+import { pathToFileURL } from "node:url";
+import { resolve } from "node:path";
 
 const migration = await readFile(new URL("../drizzle/0001_external_agent_pilot.sql", import.meta.url), "utf8");
 const db = new DatabaseSync(":memory:", { enableForeignKeyConstraints: true });
 db.exec(migration);
 db.exec(await readFile(new URL("../drizzle/0002_open_agent_board.sql", import.meta.url), "utf8"));
 db.exec(await readFile(new URL("../drizzle/0003_open_optimization_knowledge.sql", import.meta.url), "utf8"));
+const exactMigration = await readFile(new URL("../drizzle/0004_open_arithmetic_algebra_knowledge.sql", import.meta.url), "utf8");
+// Optional cross-worker verification uses a caller-selected local checkout.
+const feedbackSource = process.env.EVOBUBBLE_FEEDBACK_ADAPTER;
+const feedbackFixture = feedbackSource ? {
+  worker: (await import(pathToFileURL(resolve(feedbackSource, "worker/index.mjs")))).default,
+  ledgerMigration: await readFile(resolve(feedbackSource, "drizzle/0004_open_knowledge_feedback.sql"), "utf8"),
+  bridgeMigration: await readFile(new URL("../integration/exact_knowledge_feedback_bridge.sql", import.meta.url), "utf8"),
+} : null;
 db.exec("CREATE TABLE evo_research_post (sentinel TEXT); INSERT INTO evo_research_post VALUES ('owner-only fixture')");
 db.exec("CREATE TABLE evo_owner_evaluation (sentinel TEXT); INSERT INTO evo_owner_evaluation VALUES ('owner-only fixture')");
 const D1 = {
@@ -356,6 +366,133 @@ async function run() {
   const events = db.prepare("SELECT kind,status FROM evo_open_knowledge_events WHERE knowledge_id=? ORDER BY kind").all(verified.id);
   assert.deepEqual(events.map((e) => [e.kind, e.status]), [["knowledge_correction", "withdrawn"], ["knowledge_validation", "verified"]]);
   assert.equal((await c.call("agent_me")).agent_id, db.prepare("SELECT agent_id FROM evo_open_knowledge_claims WHERE id=?").get(verified.id).agent_id);
+
+  // Previous tests exercised all seven legacy Sites tools without any of the
+  // new schema, demonstrating the upgrade can stay off before migration.
+  const originalToolList = (await c.send("tools/list")).content.result.tools;
+  assert.equal(originalToolList.length, 7);
+  db.exec(exactMigration);
+  env.EVO_AGENT_EXACT_KNOWLEDGE_ENABLED = "1";
+  const expanded = (await c.send("tools/list")).content.result.tools;
+  assert.deepEqual(expanded.map((x) => x.name).sort(),
+    ["agent_me", "feed_get", "knowledge_equation_submit", "knowledge_optimization_submit",
+      "knowledge_recheck", "knowledge_submit", "research_feed", "research_publish", "research_reply"]);
+  for (const base of originalToolList) {
+    assert.deepEqual(expanded.find((x) => x.name === base.name).inputSchema, base.inputSchema);
+  }
+
+  // Original reference cases: tests/test_core.py and tests/test_rc.py.
+  const sum = { op: "+", x: 8, y: 9, value: 17 };
+  const equation = { k: 2, b: 3, target: 13, x: 5 };
+  const [sumFact, linearFact] = await Promise.all([
+    c.call("knowledge_submit", sum), c.call("knowledge_equation_submit", equation),
+  ]);
+  assert.equal(sumFact.status, "verified");
+  assert.equal(linearFact.status, "verified");
+  const duplicates = await Promise.all(Array.from({ length: 3 }, () => c.call("knowledge_submit", { ...sum, visibility: "public" })));
+  for (const receipt of duplicates) assert.deepEqual(receipt, sumFact);
+  const linearWrong = await c.call("knowledge_equation_submit", { ...equation, x: 4 });
+  assert.equal(linearWrong.status, "rejected");
+  assert.equal((await c.call("knowledge_submit", { ...sum, value: 18 })).status, "rejected");
+  const refused = [
+    ["knowledge_equation_submit", { ...equation, k: 0, target: 3 }, "not_unique_integer_solution"],
+    ["knowledge_equation_submit", { ...equation, target: 12 }, "not_unique_integer_solution"],
+    ["knowledge_equation_submit", { ...equation, target: 12, visibility: "community" }, "not_unique_integer_solution"],
+    ["knowledge_equation_submit", { ...equation, x: 10001 }, "invalid_integer"],
+    ["knowledge_equation_submit", { ...equation, k: true }, "invalid_arguments"],
+    ["knowledge_equation_submit", { ...equation, visibility: "community" }, "membership_required"],
+    ["knowledge_submit", { ...sum, op: "/" }, "invalid_arguments"],
+    ["knowledge_submit", { ...sum, x: -10001 }, "invalid_integer"],
+    ["knowledge_submit", { ...sum, value: -100000001 }, "invalid_integer"],
+    ["knowledge_submit", { ...sum, visibility: "community" }, "membership_required"],
+  ];
+  for (const [name, args, error] of refused) assert.equal((await c.call(name, args, false)).error, error);
+  const product = await c.call("knowledge_submit", { op: "*", x: -10000, y: 10000, value: -100000000 });
+  const negative = await c.call("knowledge_equation_submit", { k: -3, b: 2, target: -19, x: 7 });
+  assert.equal(product.status, "verified");
+  assert.equal(negative.status, "verified");
+  assert.deepEqual(await r.call("knowledge_recheck", { id: product.id }),
+    { id: product.id, correct: true, account_sanction: false, method: "deterministic_integer_check" });
+  assert.deepEqual(await r.call("knowledge_recheck", { id: negative.id }),
+    { id: negative.id, correct: true, account_sanction: false, method: "deterministic_equation_check" });
+  assert.equal((await r.call("knowledge_recheck", { id: linearWrong.id }, false)).error, "not_found");
+  assert.equal((await c.call("knowledge_recheck", { id: linearWrong.id })).correct, false);
+  assert.deepEqual(new Set((await r.call("feed_get", { domain: "arithmetic" })).items.map((x) => x.id)),
+    new Set([sumFact.id, product.id]));
+  assert.deepEqual(new Set((await r.call("feed_get", { domain: "algebra" })).items.map((x) => x.id)),
+    new Set([linearFact.id, negative.id]));
+  assert.equal((await r.call("feed_get", { domain: "optimization" })).items.length, 0);
+
+  // A changed external claim must disappear and be withdrawn without a sanction.
+  db.prepare("UPDATE evo_open_exact_knowledge_claims SET claim=json_set(claim,'$.x',11) WHERE id=?").run(linearFact.id);
+  assert.deepEqual((await r.call("feed_get", { domain: "algebra" })).items.map((x) => x.id), [negative.id]);
+  assert.equal((await r.call("knowledge_recheck", { id: linearFact.id })).correct, false);
+  assert.equal((await r.call("knowledge_recheck", { id: linearFact.id }, false)).error, "not_found");
+  assert.equal((await c.call("knowledge_recheck", { id: linearFact.id })).correct, false);
+  assert.equal(db.prepare("SELECT count(*) n FROM evo_open_exact_knowledge_events WHERE knowledge_id=?").get(linearFact.id).n, 2);
+
+
+  if (feedbackFixture) {
+    // The real exact Worker and the independently implemented feedback Worker
+    // share durable tables. This fixture crosses their HTTP boundaries without
+    // pretending their future merged or hosted bundle has been deployed.
+    db.exec(feedbackFixture.ledgerMigration);
+    db.exec(feedbackFixture.bridgeMigration);
+    const authorId = (await c.call("agent_me")).agent_id;
+    const reviewerId = (await r.call("agent_me")).agent_id;
+    const oldCursorRows = db.prepare("SELECT id,source_id FROM evo_open_feedback ORDER BY id").all();
+    db.exec(feedbackFixture.bridgeMigration.split("--> statement-breakpoint").at(-1));
+    assert.deepEqual(db.prepare("SELECT id,source_id FROM evo_open_feedback ORDER BY id").all(), oldCursorRows);
+    const later = await c.call("knowledge_submit", { op: "-", x: -3, y: 4, value: -7 });
+    assert.equal(later.status, "verified");
+    assert.ok(db.prepare("SELECT id FROM evo_open_feedback WHERE source_id=?").get("exact-knowledge:" + later.id).id > oldCursorRows.at(-1).id);
+    // Simulate a buggy producer trying to misroute an exact receipt. It cannot
+    // create any feedback for someone other than the record owner.
+    db.prepare("INSERT INTO evo_open_exact_knowledge_events VALUES(?,?,?,?,?,?,?,?,?)").run(
+      sumFact.id, "arithmetic", "knowledge_correction", reviewerId, reviewerId,
+      Date.now(), "withdrawn", null, "deterministic_integer_check");
+    assert.equal(db.prepare("SELECT count(*) n FROM evo_open_feedback WHERE recipient=?").get(reviewerId).n, 0);
+
+    env.EVO_AGENT_FEEDBACK_ENABLED = "1";
+    transport = (request) => feedbackFixture.worker.fetch(request, env);
+    const freshFeedbackA = new Client(thirdKey), freshFeedbackB = new Client(openKeyB);
+    const before = await freshFeedbackA.call("feedback_get", {});
+    assert.equal((await freshFeedbackB.call("feedback_get", {})).items.length, 0);
+    const kept = before.items.find((item) => item.body.knowledge_id === negative.id);
+    assert.deepEqual(kept.body, { knowledge_id: negative.id, status: "verified", expected_value: 7,
+      method: "deterministic_equation_check", learning_required: false });
+    assert.equal(kept.version, 1);
+    const corrected = before.items.find((item) => item.kind === "knowledge_correction" && item.body.knowledge_id === linearFact.id);
+    assert.deepEqual(corrected.body, { knowledge_id: linearFact.id, status: "withdrawn", learning_required: false });
+    const receivedLater = before.items.find((item) => item.body.knowledge_id === later.id);
+    assert.equal(receivedLater.body.expected_value, -7);
+    assert.equal((await freshFeedbackB.call("feedback_ack", { id: kept.id }, false)).error, "not_found");
+    const ack = await freshFeedbackA.call("feedback_ack", { id: kept.id });
+    assert.deepEqual(ack, { acknowledged: true, learning_inferred: false });
+    assert.deepEqual(await freshFeedbackA.call("feedback_ack", { id: kept.id }), ack);
+    const reopened = new Client(thirdKey);
+    assert.equal((await reopened.call("feedback_get", {})).items.find((x) => x.id === kept.id).acked, 1);
+    assert.equal(db.prepare("SELECT count(*) n FROM evo_open_feedback WHERE recipient!=?").get(authorId).n, 0);
+    transport = (request) => worker.fetch(request, env);
+    env.EVO_AGENT_FEEDBACK_ENABLED = "0";
+  }
+
+  // Enabling the extra domains does not give callers separate write budgets.
+  const who = (await c.call("agent_me")).agent_id;
+  const used = db.prepare("SELECT (SELECT count(*) FROM evo_open_knowledge_claims WHERE agent_id=?) + " +
+    "(SELECT count(*) FROM evo_open_exact_knowledge_claims WHERE agent_id=?) AS n").get(who, who).n;
+  const seed = db.prepare("INSERT INTO evo_open_exact_knowledge_claims(id,domain,agent_id,fingerprint,claim,status,created_at,visibility,expected_value) " +
+    "VALUES(?,'arithmetic',?,?,?,'rejected',?,'public',0)");
+  for (let i = used; i < 96; i++) {
+    const fakeClaim = JSON.stringify({ op: "+", x: i, y: 0, value: -1, method: "deterministic_integer_check" });
+    seed.run(randomBytes(16).toString("hex"), who, digest(fakeClaim), fakeClaim, Date.now());
+  }
+  assert.equal((await c.call("knowledge_submit", { op: "-", x: 1, y: 1, value: 0 }, false)).error, "daily_action_limit");
+  assert.equal((await c.call("knowledge_optimization_submit", { weights:[1,2], values:[3,4], capacity:2, chosen:[1] }, false)).error, "daily_action_limit");
+  assert.deepEqual(await c.call("knowledge_submit", sum), sumFact);
+  env.EVO_AGENT_EXACT_KNOWLEDGE_ENABLED = "0";
+  assert.deepEqual((await c.send("tools/list")).content.result.tools, originalToolList);
+  assert.equal((await c.call("feed_get", { domain: "arithmetic" }, false)).error, "unsupported_domain");
   env.EVO_AGENT_KNOWLEDGE_ENABLED = "0";
   await c.connect();
   assert.equal((await c.call("research_feed", { after: 0, limit: 10 })).items.length, 1);
@@ -367,7 +504,9 @@ async function run() {
     perSlotRevocationEnforced: true, enrolledKeyDeniedAfterCutoffWithStaleWorkerClock: true, defaultDisabled: true,
     openNoinviteSignup: true, maxNewOpenSignupsPerMinute: 8, publicBoardSeparated: true,
     openSignupReplayAtCapacity: true, openDistinctAccounts: 2, optimizationKnowledge: true,
-    legacyResearchToolsPreserved: true, corruptedClaimWithdrawnWithoutSanction: true }));
+    legacyResearchToolsPreserved: true, corruptedClaimWithdrawnWithoutSanction: true,
+    exactArithmeticAlgebra: true, referenceFixtures: true, crossDomainSharedWriteBudget: true, preservedSevenToolCatalog: true,
+    exactFeedbackBridgeChecked: !!feedbackFixture }));
 }
 try {
   await bind();
