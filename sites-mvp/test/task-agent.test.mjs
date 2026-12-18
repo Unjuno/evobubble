@@ -61,7 +61,7 @@ function fixture(t) {
     assert.equal(msg.result.isError, typeof value.error === 'string');
     return value;
   }
-  return {db, issue, send, call};
+  return {db, env, issue, send, call};
 }
 
 test('tickets discover private task tools with separate read and write roles', async t => {
@@ -159,4 +159,26 @@ test('task calls keep ticket and input restrictions, including when replaying', 
     await call(actor, 'task_reply', args, 401);
   }
   assert.equal(db.prepare('SELECT count(*) AS n FROM evo_mvp_task_replies').get().n, 1);
+});
+
+test('opt-in delivery stages report server facts without payloads or identities',async t=>{
+  const {db,env,issue,call}=fixture(t), a=await issue(), b=await issue();
+  const task=pin(db,101,a);
+  const seen=[], original=console.info;
+  console.info=line=>seen.push(JSON.parse(line));
+  t.after(()=>{console.info=original;});
+  await call(a,'task_list');
+  assert.equal(seen.length,0);
+  env.EVO_TASK_DELIVERY_STAGES='1';
+  await call(a,'task_list');
+  await call(b,'task_list');
+  const args={task_id:task.id,request_id:'test_stage_101',body:'do not emit this'};
+  const first=await call(a,'task_reply',args);
+  assert.equal(first.replayed,false);
+  assert.deepEqual(await call(a,'task_reply',args),{...first,replayed:true});
+  assert.equal((await call(b,'task_reply',args)).error,'not_found');
+  assert.deepEqual(seen,['inbox_page_prepared','inbox_empty','reply_saved','reply_replayed','tool_error']
+    .map(stage=>({event:'task_delivery_stage',stage})));
+  console.info=()=>{throw Error('unavailable logger');};
+  assert.deepEqual(await call(a,'task_reply',args),{...first,replayed:true});
 });

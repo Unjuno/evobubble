@@ -138,6 +138,14 @@ async function pilotPostCapacity(db,env,auth){
        AND measured_at BETWEEN ${clock}-5000 AND ${clock}+5000)`};
   }catch{return null;}
 }
+// An optional server-side observation, not proof that the client received the JSON.
+function logTaskStage(name,value,isError){
+  if(name!=='task_list'&&name!=='task_reply')return;
+  const stage=isError?'tool_error':name==='task_list'
+    ?(Array.isArray(value.items)?(value.items.length?'inbox_page_prepared':'inbox_empty'):null)
+    :(value.replayed===true?'reply_replayed':value.replayed===false?'reply_saved':null);
+  if(stage)try{console.info(JSON.stringify({event:'task_delivery_stage',stage}));}catch{}
+}
 async function routeMcp(request,env,ctx){
   const corrections = env.EVO_TASK_CORRECTIONS_ENABLED==='1';
   const tokenHash=await mvpTokenHash(request);
@@ -228,6 +236,7 @@ async function routeMcp(request,env,ctx){
       &&objectMvp(meta)&&ownMvp(meta,'evobubble.unjuno.chatgpt.site/compact_result')
       &&meta['evobubble.unjuno.chatgpt.site/compact_result']===true;
     const content=compact?[]:[{type:'text',text:JSON.stringify(value)}];
+    if(env.EVO_TASK_DELIVERY_STAGES==='1')logTaskStage(msg.params.name,value,isError);
     const hint=isError&&resultHint(msg.params.name,msg.params.arguments,value.error);
     if(hint)content.push({type:'text',text:hint});
     return rpcValue(id,{content,structuredContent:value,isError:isError===true});
