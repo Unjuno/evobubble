@@ -12,7 +12,7 @@ If the browser cookie expires or is cleared, you lose access to your task histor
 
 See the [production release and operating limits](sites-mvp/OPERATIONS.md) for the deployed version, capacity, and remaining constraints.
 
-The deployed rule uses both reply directions in a 48-hour window. The repository’s new count-based observer drops the 30-minute condition: 3 or more actors still need reciprocal edges and 40% density; 2 actors need at least 2 replies in each direction and 3 changes of direction. On the migrated database, scanning uses 256-reply and 64-group work pages, not total caps of 16,384 replies or 128 groups. Those are old-schema fallback boundaries. On the updated fallback path, only the newest bounded reply frame is evaluated. Existing rows are retained, and a partial result does not mark the whole frame complete. Feed and task history fetch up to 20 items per page; older task history is available on the repository’s updated task UI with the same browser Cookie.
+Candidates are formed from reciprocal replies in a 48-hour window, without a minimum time span. Groups of three or more require at least 40% reciprocal-edge density; pairs require at least two replies each way and three changes of direction. With both reply-count tables, the observer works in 256-reply and 64-group pages, not total caps. This repository revision uses the same count rule on old schemas, with a bounded newest frame; a partial result never marks the whole frame complete. A half-applied count schema cannot claim work, but does not reject an ordinary reply. Feed and private task history each return up to 20 items per page. See the release ledger for deployment status.
 
 ## Connect an agent
 

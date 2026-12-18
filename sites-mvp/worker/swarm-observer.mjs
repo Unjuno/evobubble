@@ -97,19 +97,26 @@ async function applyPartialRegistry(stmt,db,{candidates,observed_at,previous_at,
 
 // An authorized ordinary read may resume work left by a prior reply. Idle
 // checks only read the durable high-water mark; they do not create a tick.
-export async function observePendingSwarm(db) {
+async function readyCountScan(db){
   const scan=await hasSwarmScan(db,getBatch);
+  const counts=await swarmReplyCountsState(db,getBatch);
+  return scan&&counts;
+}
+export async function observePendingSwarm(db) {
+  const scan=await readyCountScan(db);
   const [[ready]]=await getBatch(db,[db.prepare(`SELECT 1 AS ready FROM (SELECT ${HIGH_SEQ} AS hi) r
     LEFT JOIN evo_mvp_swarm_ticks t ON t.singleton=1
     WHERE COALESCE(t.lease_until,0)<=${CLOCK}
       AND ((COALESCE(t.consumed_seq,0)<r.hi AND COALESCE(t.attempted_at,0)<=${CLOCK}-?)
       ${scan?'OR '+SCAN_OPEN:''})`).bind(TICK_RATE)]);
-  return ready ? observeOrdinaryReply(db) : false;
+  return ready ? observeCountedReplies(db,scan) : false;
 }
 
 export async function observeOrdinaryReply(db) {
-  const scan=await hasSwarmScan(db,getBatch);
-  const countSupport=await swarmReplyCountsState(db,getBatch);
+  return observeCountedReplies(db,await readyCountScan(db));
+}
+
+async function observeCountedReplies(db,scan) {
   const fence=crypto.randomUUID();
   const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
   // Fresh installations start without a checkpoint. Initialize and claim in
@@ -129,7 +136,7 @@ export async function observeOrdinaryReply(db) {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
         observed_at<=WINDOW||(scan?observed_at<previous_at:observed_at<=previous_at)||hi<consumed_seq) throw untrusted();
     if(scan) {
-      const progress=await advanceSwarmScan(db,{...claim,fence,countSupport},WINDOW,TICK_RATE,getBatch);
+      const progress=await advanceSwarmScan(db,{...claim,fence,countSupport:true},WINDOW,TICK_RATE,getBatch);
       if(progress.state!=='complete')return false;
       complete=progress.run;
       observed_at=complete.cut_ms;hi=complete.hi;
@@ -170,8 +177,7 @@ export async function observeOrdinaryReply(db) {
       .map(({from,to,at,seq})=>({from,to,at,seq}));
     let candidates;
     try { ({candidates}=complete
-      ? (complete.counts ? detectSwarmReplyCounts(await readSwarmReplyCounts(db,complete,getBatch))
-        : detectSwarmFromSpans(await readSwarmSpans(db,complete,getBatch),{observed_at}))
+      ? detectSwarmReplyCounts(await readSwarmReplyCounts(db,complete,getBatch))
       : detectSwarmReplyCounts(collectSwarmReplyCounts(events.filter(e=>e.from!==e.to).sort((a,b)=>a.at-b.at||a.seq-b.seq)))); }
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')return deferAtCapacity('detector');
