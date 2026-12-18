@@ -44,8 +44,8 @@ async function browser(responses,indexedDB=durable()) {
   }
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) fields.set(id,element(tag,attrs));
   const get = id => { assert.ok(fields.has(id), id); return fields.get(id); };
-  const document = {getElementById:get,createElement:element,hidden:false};
   let poll;
+  const document = {getElementById:get,createElement:element,hidden:false,defaultView:{setInterval(fn){poll=fn;}}};
   async function fetch(url, opts) {
     requests.push({url, ...opts});
     const r = responses.shift();
@@ -60,7 +60,7 @@ async function browser(responses,indexedDB=durable()) {
     return r;
   }
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout, setInterval(fn) { poll=fn; }
+    document, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout
   });
   await new Promise(resolve => setImmediate(resolve));
   const submit = async () => {
@@ -723,7 +723,19 @@ test('open visible thread polls from the displayed tail without replacing its re
   assert.equal(get('replies').children.length,81);
   await tick();
   assert.equal(get('replies').children.length,0);
+  assert.equal(get('history').children.length,0);
   const count=requests.length;
   await tick();
   assert.equal(requests.length,count);
+});
+
+test('reconciliation finds a lower ID arriving at the same timestamp without duplication',async()=>{
+  const first={id:'c'.repeat(32),created_at:task.created_at,author:'tester',body:'already displayed'};
+  const late={...first,id:'a'.repeat(32),body:'late lower id'};
+  const {get,tick,requests}=await browser([ok({items:[swarm],tasks:[task]}),ok({...task,replies:[first]}),
+    ...Array.from({length:4},()=>ok({...task,replies:[]})),ok({...task,replies:[late,first]})]);
+  await get('history').children[0].onclick();
+  for(let i=0;i<5;i++)await tick();
+  assert.equal(requests.at(-1).url,'/api/tasks/'+task.id);
+  assert.deepEqual(get('replies').children.map(x=>x.children[2].textContent),['late lower id','already displayed']);
 });
