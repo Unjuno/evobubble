@@ -1,0 +1,33 @@
+import {DatabaseSync} from 'node:sqlite';
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {reclaimTerminalDerived} from '../retention-reclaim.mjs';
+test('reclaims a bounded batch only from terminal derived state; a failed batch rolls back',async()=>{
+ const s=new DatabaseSync(':memory:');
+ s.exec(`CREATE TABLE evo_mvp_swarm_ticks(singleton,fence,lease_until,consumed_seq,observed_at);
+ CREATE TABLE evo_mvp_swarm_scan(run_id,done,hi,cut_ms,base_at,base_seq);
+ CREATE TABLE evo_mvp_swarm_count_pair(run_id,a,b);
+ CREATE TABLE evo_mvp_swarm_scan_pair(run_id,src,dst);
+ CREATE TABLE evo_mvp_swarm_registry_rows(run_id,swarm_id);
+ CREATE TABLE body_store(id,body);
+ INSERT INTO body_store VALUES(1,'kept');
+ INSERT INTO evo_mvp_swarm_ticks VALUES(1,'f',9007199254740991,30,40);
+ INSERT INTO evo_mvp_swarm_scan VALUES('done',1,30,40,0,0),('open',0,30,40,0,0),('future',1,31,40,0,0);
+ INSERT INTO evo_mvp_swarm_count_pair VALUES('done','a','b'),('done','b','c'),('open','a','b'),('future','a','b');
+ INSERT INTO evo_mvp_swarm_scan_pair VALUES('done','a','b');
+ INSERT INTO evo_mvp_swarm_registry_rows VALUES('done','group');`);
+ let fail=false;
+ const db={prepare:(sql)=>({bind:(...vals)=>()=>({success:true,meta:s.prepare(sql).run(...vals)})}),
+ batch:async statements=>{s.exec('BEGIN');try{const results=statements.map((fn,i)=>{if(i===1&&fail)throw Error('fault');return fn()});s.exec('COMMIT');return results}catch(e){s.exec('ROLLBACK');throw e}}};
+ const run=extra=>reclaimTerminalDerived(db,{runId:'done',fence:'f',limit:1,enabled:true,...extra});
+ assert.equal((await run({enabled:false})).attempted,false);
+ for(const extra of [{runId:'open'},{runId:'future'},{fence:'wrong'}]) assert.equal((await run(extra)).deleted,0);
+ fail=true;await assert.rejects(run(),/fault/);fail=false;
+ assert.equal(s.prepare('SELECT count(*) n FROM evo_mvp_swarm_count_pair').get().n,4);
+ assert.equal((await run()).deleted,3);
+ assert.equal((await run()).deleted,1);
+ assert.equal((await run()).deleted,0);
+ assert.equal(s.prepare('SELECT count(*) n FROM evo_mvp_swarm_scan').get().n,3);
+ assert.equal(s.prepare('SELECT body FROM body_store').get().body,'kept');
+ s.close();
+});
