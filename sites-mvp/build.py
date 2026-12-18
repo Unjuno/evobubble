@@ -20,7 +20,7 @@ MODS = {
  "task-http.mjs": ("serveTaskHttp",),
  "task-ui.mjs": ("serveTaskUi",),
  "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS","detectSwarmFromSpans","collectSwarmReplyCounts","detectSwarmReplyCounts"),
- "swarm-scan.mjs": ("hasSwarmScan","advanceSwarmScan","readSwarmSpans","readSwarmReplyCounts"),
+ "swarm-scan.mjs": ("hasSwarmScan","advanceSwarmScan","readSwarmSpans","readSwarmReplyCounts","swarmReplyCountsState"),
  "swarm-continuity.mjs": ("planSwarmContinuity",),
  "swarm-registry-scan.mjs": ("registryScanAvailable","advanceRegistryScan","readRelatedSwarmRegistry","completeRegistryFence"),
  "swarm-observer.mjs": ("observeOrdinaryReply","observePendingSwarm"),

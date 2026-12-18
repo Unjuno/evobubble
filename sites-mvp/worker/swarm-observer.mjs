@@ -1,5 +1,5 @@
 import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans, collectSwarmReplyCounts, detectSwarmReplyCounts } from './swarm-detector.mjs';
-import { hasSwarmScan, advanceSwarmScan, readSwarmSpans, readSwarmReplyCounts } from './swarm-scan.mjs';
+import { hasSwarmScan, advanceSwarmScan, readSwarmSpans, readSwarmReplyCounts, swarmReplyCountsState } from './swarm-scan.mjs';
 import { planSwarmContinuity } from './swarm-continuity.mjs';
 import { registryScanAvailable, advanceRegistryScan, readRelatedSwarmRegistry, completeRegistryFence } from './swarm-registry-scan.mjs';
 
@@ -109,6 +109,7 @@ export async function observePendingSwarm(db) {
 
 export async function observeOrdinaryReply(db) {
   const scan=await hasSwarmScan(db,getBatch);
+  const countSupport=await swarmReplyCountsState(db,getBatch);
   const fence=crypto.randomUUID();
   const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
   // Fresh installations start without a checkpoint. Initialize and claim in
@@ -128,7 +129,7 @@ export async function observeOrdinaryReply(db) {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
         observed_at<=WINDOW||(scan?observed_at<previous_at:observed_at<=previous_at)||hi<consumed_seq) throw untrusted();
     if(scan) {
-      const progress=await advanceSwarmScan(db,{...claim,fence},WINDOW,TICK_RATE,getBatch);
+      const progress=await advanceSwarmScan(db,{...claim,fence,countSupport},WINDOW,TICK_RATE,getBatch);
       if(progress.state!=='complete')return false;
       complete=progress.run;
       observed_at=complete.cut_ms;hi=complete.hi;

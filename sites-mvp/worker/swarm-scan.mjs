@@ -16,7 +16,7 @@ export async function hasSwarmScan(db,getBatch) {
   return true;
 }
 
-async function countsReady(db,getBatch){
+export async function swarmReplyCountsState(db,getBatch){
   const [rows]=await getBatch(db,[db.prepare("SELECT name FROM sqlite_schema WHERE type='table' AND name IN ('evo_mvp_swarm_count_cursor','evo_mvp_swarm_count_pair')").bind()]);
   if(rows.length!==0&&rows.length!==2)throw invalid();
   return rows.length===2;
@@ -89,7 +89,7 @@ export async function advanceSwarmScan(db,claim,windowMs,tickRate,getBatch) {
   const {fence,observed_at,hi,previous_at,consumed_seq}=claim, g=[fence,previous_at,consumed_seq];
   // A run was committed, superseded by an earlier registry update, or fell
   // out of its entire evidence window. Remove only derived metadata in pages.
-  const counts=await countsReady(db,getBatch);
+  const counts=claim.countSupport;
   const mismatch=counts?` OR NOT EXISTS(SELECT 1 FROM evo_mvp_swarm_count_cursor v
     WHERE v.run_id=r.run_id AND v.cursor_at=r.cursor_at AND v.cursor_seq=r.cursor_seq)`:'';
   const stale=`(base_at<>? OR base_seq<>? OR cut_ms<=?${mismatch}) AND ${GATE}`;

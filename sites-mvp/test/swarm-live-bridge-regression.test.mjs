@@ -1367,3 +1367,16 @@ test('dyad reversal persists across a durable page and lease boundary with equal
   assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,2051);
   assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('a partial reply count migration cannot advance even the small raw observation path',needsBuild,async t=>{
+ const b=await setup(t,true,'registry');
+ b.sql.exec('DROP TABLE evo_mvp_swarm_count_pair');
+ b.partialPair();
+ const w=await b.load();
+ assert.equal((await b.emit('count_schema_partial',w)).replayed,false);
+ assert.equal(b.count(),4);
+ await assert.rejects(w.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+ const mark=b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get();
+ assert.ok(!mark||mark.consumed_seq===0);
+ assert.deepEqual(b.groups(),[]);
+});
