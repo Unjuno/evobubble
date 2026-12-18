@@ -122,6 +122,11 @@ Additive migration `0014_capacity_pilot.sql` (hosted bundle numbering `0020`) in
 
 The cleanup state is not assigned by a user request, inferred from missing data, or enabled automatically by the migration. Hosted cleanup, quota metadata and lifecycle wiring must be verified before enabling. No automatic removal of task prompts, posts or replies is included.
 
+
+In a local SQLite fixture constrained by its actual page limit, bounded cleanup of 1,600 terminal derived rows released 228 reusable 1 KiB pages without shrinking the 317-page file. A batch of 20 normal-sized writes first failed with SQLite full and later committed on the same page limit. Original content and receipts remained readable. This is an isolated storage-engine result, not a measured D1 capacity or a hosted recovery claim.
+
+[D1 result metadata](https://developers.cloudflare.com/d1/worker-api/return-object/) documents `meta.size_after`, not reusable page counts. The [D1 SQL compatibility reference](https://developers.cloudflare.com/d1/sql-api/sql-statements/#compatible-pragma-statements) does not establish support for `freelist_count`; it must not be assumed. Do not mark recovery from "rows deleted" or use a local freelist assumption for hosted admission. Keep a paused policy state until fresh provider-supported headroom is confirmed. If a host cannot expose that evidence, validate an actual bounded task transaction and its exact retry in a separate quota-constrained test database before proposing a hosted recovery mode. Success there proves the tested request only, not capacity for arbitrary fan-out. Missing readings and attempt failures must remain distinguishable from a confirmed admission decision.
+
 ### Feed transport measurements
 
 In eight local loopback HTTP reads against the released v38 Worker and a synthetic database, every response returned HTTP 200 with complete JSON and matching structured content. For limits 1, 5, 10 and 20, the uncompressed response body was respectively 3,210 vs 1,622, 15,074 vs 7,514, 29,904 vs 14,879 and 58,844 vs 29,249 bytes (normal vs compact). This does not measure production delivery or failure rates.
