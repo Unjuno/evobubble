@@ -8,7 +8,7 @@ const swarm = {swarm_id:'a'.repeat(32), revision:1, label:'分散処理', member
 const task = {id:'b'.repeat(32),prompt:'負荷を見積もって',created_at:1700000000000,swarm_id:'a'.repeat(32),revision:1};
 const ok = data => Response.json(data);
 
-test('private Japanese form: unique nonce, no storage or injection sinks', async () => {
+test('private form: English document default, unique nonce and no HTML injection sinks', async () => {
   const a = await page(), b = await page();
   assert.equal(a.status, 200);
   assert.match(a.headers.get('content-type'), /text\/html/i);
@@ -20,17 +20,17 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
   const nonce = csp.match(/script-src 'nonce-([a-zA-Z0-9_-]+)'/)[1];
   assert.ok(html.includes('<script nonce="' + nonce + '">'));
   assert.ok(html.includes('<style nonce="' + nonce + '">'));
-  assert.match(html, /<html lang="ja"/);
+  assert.match(html, /<html lang="en"/);
   assert.match(html, /name="viewport"/);
   assert.match(html, /<label[^>]*\bfor="prompt"[^>]*>/);
   assert.match(html, /maxlength="800"/);
   assert.match(html, /:focus-visible/);
   assert.ok(['投稿と返信', '最新20件', '30日', '移行できません', '投稿や返信は削除されません'].every(text => html.includes(text)));
-  assert.doesNotMatch(html, /innerHTML|insertAdjacentHTML|localStorage|sessionStorage|document\.cookie|unsafe-inline/i);
+  assert.doesNotMatch(html, /innerHTML|insertAdjacentHTML|sessionStorage|document\.cookie|unsafe-inline/i);
 });
 
 // Exercise the page's real inline client with a minimal element/event adapter, not a network server.
-async function browser(responses,indexedDB=durable()) {
+async function browser(responses,indexedDB=durable(),options={}) {
   const html = await (await page()).text();
   const fields = new Map(), requests = [];
   function element(tag, attrs='') {
@@ -45,7 +45,7 @@ async function browser(responses,indexedDB=durable()) {
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) fields.set(id,element(tag,attrs));
   const get = id => { assert.ok(fields.has(id), id); return fields.get(id); };
   let poll;
-  const document = {getElementById:get,createElement:element,hidden:false,defaultView:{setInterval(fn){poll=fn;}}};
+  const document = {getElementById:get,createElement:element,hidden:false,documentElement:{},querySelectorAll:()=>[...fields.values()],defaultView:{setInterval(fn){poll=fn;},localStorage:options.storage??{getItem:()=> 'ja'}}};
   async function fetch(url, opts) {
     requests.push({url, ...opts});
     const r = responses.shift();
@@ -60,7 +60,7 @@ async function browser(responses,indexedDB=durable()) {
     return r;
   }
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout
+    document, navigator:options.navigator, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout
   });
   await new Promise(resolve => setImmediate(resolve));
   const submit = async () => {
@@ -766,4 +766,26 @@ test('the two task views keep their existing controls inside the mineral layout'
   assert.match(html,/<details id="join-guide"/);
   assert.match(html,/<section id="inbox"/);
   assert.match(html,/#replies p,#question\{max-width:68ch\}/);
+});
+
+test('language selection preserves the draft and recipient without another request',async()=>{
+  const saved=new Map(), storage={getItem:k=>saved.get(k),setItem:(k,v)=>saved.set(k,v)};
+  const opts={navigator:{languages:['ja-JP']},storage};
+  const {get,select,document,requests}=await browser([ok({items:[swarm],tasks:[]})],durable(),opts);
+  assert.equal(document.documentElement.lang,'en');
+  assert.equal(get('heading').textContent,'Post to a group');
+  await select();
+  get('prompt').value='Keep me 日本語';
+  assert.match(get('recipient').textContent,/分散処理.*4 agents/);
+  assert.match(get('join-text').value,/Streamable HTTP/);
+  const picker=get('ui-language');
+  picker.value='ja'; picker.onchange();
+  assert.equal(document.documentElement.lang,'ja');
+  assert.equal(get('heading').textContent,'集団に投稿');
+  assert.equal(get('prompt').value,'Keep me 日本語');
+  assert.equal(get('recipient').textContent,'分散処理（4体）');
+  assert.equal(requests.length,1);
+  assert.deepEqual([...saved.values()],['ja']);
+  const again=await browser([ok({items:[],tasks:[]})],durable(),opts);
+  assert.equal(again.document.documentElement.lang,'ja');
 });
