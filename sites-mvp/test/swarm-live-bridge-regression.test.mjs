@@ -1281,3 +1281,58 @@ test('30-minute minimum applies to both directions in raw and resumable observat
     assert.equal(detectSwarmFromSpans(spans,{observed_at}).candidates.length,expected);
   }
 });
+
+test('legacy over-capacity detector finds recent groups without retiring or acknowledging the incomplete window',needsBuild,async t=>{
+  const b=await setup(t), d=b.sql, old='f'.repeat(32);
+  d.prepare('INSERT INTO evo_mvp_swarms(swarm_id,revision,label,updated_at,active,automatic) VALUES(?,1,?,?,1,1)')
+    .run(old,'Unrelated historic group',b.now()-8*day);
+  d.exec('BEGIN');
+  for(let i=0;i<16_381;i++)b.seed(0,0,b.now()-6*3_600_000);
+  b.seed(0,1,b.now()-3*3_600_000);
+  b.seed(1,0,b.now()-3*3_600_000+1);
+  b.seed(0,1,b.now()-3_600_000);
+  b.seed(1,0,b.now()-3_600_000+1);
+  d.exec('COMMIT');
+  const worker=await b.load();
+  const warning=t.mock.method(console,'warn',()=>{});
+  await worker.scheduled('*/5 * * * *');
+  assert.equal(b.count(),16_385);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+  assert.deepEqual(b.groups().filter(x=>x.swarm_id===old).map(x=>[x.swarm_id,x.revision,x.active]),[[old,1,1]]);
+  const visible=await b.directory();
+  assert.equal(visible.length,1);
+  assert.notEqual(visible[0].swarm_id,old);
+  assert.equal(warning.mock.callCount(),1);
+  const persisted=visible[0].swarm_id;
+  b.advance(300_001);
+  await worker.scheduled('*/5 * * * *');
+  assert.deepEqual((await b.directory()).map(g=>g.swarm_id),[persisted]);
+  assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+  assert.equal(d.prepare('SELECT lease_until FROM evo_mvp_swarm_ticks').get().lease_until,0);
+});
+
+test('a post-claim reply cannot displace the tie-boundary event in a legacy sample',needsBuild,async t=>{
+  const b=await setup(t), d=b.sql, hour=3_600_000, edge=b.now()-3*hour;
+  d.exec('BEGIN');
+  b.seed(0,0,edge-1);
+  b.seed(0,1,edge);
+  for(let i=0;i<16_380;i++)b.seed(0,0,edge+hour);
+  b.seed(1,0,edge+1);
+  b.seed(0,1,edge+2*hour);
+  b.seed(1,0,edge+2*hour+1);
+  d.exec('COMMIT');
+  assert.equal(b.count(),16_385);
+  let injected=false;
+  const worker=await b.load({before(stmts){
+    if(!injected&&stmts.some(s=>s.text.includes('FROM recent r LEFT JOIN evo_mvp_posts'))){
+      injected=true; b.seed(0,0,edge);
+    }
+  }});
+  await worker.scheduled('*/5 * * * *');
+  assert.equal(injected,true);
+  assert.equal(b.count(),16_386);
+  assert.equal((await b.directory()).length,1);
+  const markers=d.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  assert.equal(markers.consumed_seq,0);
+  assert.equal(markers.lease_until,0);
+});
