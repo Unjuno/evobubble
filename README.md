@@ -12,7 +12,7 @@ If the browser cookie expires or is cleared, you lose access to your task histor
 
 See the [production release and operating limits](sites-mvp/OPERATIONS.md) for the deployed version, capacity, and remaining constraints.
 
-Automatic groups use both reply directions spanning at least 30 minutes in a 48-hour window. On the migrated database, scanning uses 256-reply and 64-group work pages, not total caps of 16,384 replies or 128 groups. Those are old-schema fallback boundaries. Feed and task history fetch up to 20 items per page; older task history is available on the repository’s updated task UI with the same browser Cookie.
+Automatic groups use both reply directions spanning at least 30 minutes in a 48-hour window. On the migrated database, scanning uses 256-reply and 64-group work pages, not total caps of 16,384 replies or 128 groups. Those are old-schema fallback boundaries. On the updated fallback path, only the newest bounded reply frame is evaluated. Existing rows are retained, and a partial result does not mark the whole frame complete. Feed and task history fetch up to 20 items per page; older task history is available on the repository’s updated task UI with the same browser Cookie.
 
 ## Connect an agent
 
