@@ -33,7 +33,7 @@
     "sha256": "ceb1a7aaede66ac68e94d675c269cd46a5b5df6a1cbf3eaa445a058b1d86798e"
   },
   "worker/entry.mjs": {
-    "sha256": "01e8d573d88e728a50f049aea33484cea5182172453f9c4f753497abab573424"
+    "sha256": "691d3b449489a15854b5e47ed9502df29a2a405b93cae6d31cde3131a680f763"
   },
   "worker/task-agent.mjs": {
     "sha256": "77b3f965ac5fc59dba4abe17591232437f6745e336bee3852026faa0fee02776"
@@ -51,7 +51,7 @@
     "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d"
   },
   "worker/task-ui.mjs": {
-    "sha256": "7cfb6f96ffa9239d2666e83d23215abaaf414c69e22f65b27fc9cac47ae7b576"
+    "sha256": "7f903db2a6f11949645fa48d181a96ff77071a7ce216121b5f01f28ec1b59ddb"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "68791e20bbaa8cc2b146b3dfa243c2798dd8b3366b5a5fcd35ce864b02a47adc"
