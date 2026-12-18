@@ -1,5 +1,5 @@
-import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans, collectSwarmReplyCounts, detectSwarmReplyCounts } from './swarm-detector.mjs';
-import { hasSwarmScan, advanceSwarmScan, readSwarmSpans, readSwarmReplyCounts, swarmReplyCountsState } from './swarm-scan.mjs';
+import { MVP_SWARM_LIMITS, collectSwarmReplyCounts, detectSwarmReplyCounts } from './swarm-detector.mjs';
+import { hasSwarmScan, advanceSwarmScan, readSwarmReplyCounts, swarmReplyCountsState } from './swarm-scan.mjs';
 import { planSwarmContinuity } from './swarm-continuity.mjs';
 import { registryScanAvailable, advanceRegistryScan, readRelatedSwarmRegistry, completeRegistryFence } from './swarm-registry-scan.mjs';
 
