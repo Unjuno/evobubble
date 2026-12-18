@@ -124,14 +124,48 @@ export function detectSwarmFromSpans(spans,{observed_at}={}) {
   return finishSwarmGraph(pairs,observed,{malformed:0,window:0,self:0,nonordinary:0},spans.length,spans.length,min);
 }
 
-function finishSwarmGraph(pairs,observed,ignored,usable,frameLength,min_span_ms) {
+
+export function collectSwarmReplyCounts(interactions) {
+  const groups=new Map();
+  for(const {from,to} of interactions){
+    const dir=Number(from>to), [a,b]=dir?[to,from]:[from,to], key=JSON.stringify([a,b]);
+    const row=groups.get(key);
+    if(!row) groups.set(key,[a,b,1-dir,dir,dir,dir,0]);
+    else{
+      row[2+dir]=Math.min(2,row[2+dir]+1);
+      row[6]=Math.min(3,row[6]+Number(row[5]!==dir));row[5]=dir;
+    }
+  }
+  return [...groups.values()];
+}
+export function detectSwarmReplyCounts(rows) {
+  const pairs=new Map(), observed=new Set();
+  for(const [a,b,ab,ba,first,last,switches] of rows){
+    if(!actorId(a)||!actorId(b)||a>=b||
+      ![ab,ba].every(n=>Number.isInteger(n)&&n>=0&&n<=2)||ab+ba<1||
+      ![first,last].every(n=>n===0||n===1)||
+      !Number.isInteger(switches)||switches<0||switches>3)throw new TypeError('invalid_swarm_snapshot');
+    const key=a+'\0'+b;
+    if(pairs.has(key))throw new TypeError('invalid_swarm_snapshot');
+    pairs.set(key,{a,b,counts:[ab,ba],switches});observed.add(a);observed.add(b);
+  }
+  return finishSwarmGraph(pairs,observed,{malformed:0,window:0,self:0,nonordinary:0},rows.length,rows.length,0,true);
+}
+
+function finishSwarmGraph(pairs,observed,ignored,usable,frameLength,min_span_ms,countsMode=false) {
   const graph = new Map();
   function add(a,b) {
     if (!graph.has(a)) graph.set(a,new Set());
     graph.get(a).add(b);
   }
   let qualified = 0, shortSpan = 0;
-  for (const {a,b,times} of pairs.values()) {
+  const repeated=new Set();
+  for (const {a,b,times,counts,switches} of pairs.values()) {
+    if(countsMode){
+      if(counts.some(n=>n<1))continue;
+      if(counts.every(n=>n>=2)&&switches>=3)repeated.add(a+'\0'+b);
+      add(a,b);add(b,a);qualified++;continue;
+    }
     if (!times.every(Number.isFinite)) continue;
     if (times[2]-times[0] < min_span_ms || times[3]-times[1] < min_span_ms) {
       shortSpan++; continue;
@@ -143,6 +177,7 @@ function finishSwarmGraph(pairs,observed,ignored,usable,frameLength,min_span_ms)
   let bridgeCandidates=0;
   for (const {ids,edgeCount} of blocks) {
     const n = ids.length;
+    if(countsMode&&n===2&&!repeated.has(ids.join('\0'))){rejected.bridges++;continue;}
     if (n === 2 && ids.some(id => graph.get(id).size > 1)) bridgeCandidates++;
     // A qualifying bridge may form a dyad without merging the blocks it connects.
     // At least 40% of possible bilateral pairs. Compare integral counts.
