@@ -115,6 +115,13 @@ v38 (2026-12-18 01:43:55 JST) retained the 36-file v37 schema. The implementatio
 
 The v38 publication uses IndexedDB before sending and has no fixed 24-receipt count. v37 kept unknown receipts only in the current page. It stores the browser receipt namespace, action fingerprint, original request ID and receipt state, never the prompt or the Cookie. The same live Cookie can look up a saved receipt after a reload without sending again. A missing lookup is not proof of rejection. Explicit same-key recovery or explicit same-text new posting remains a user action. A changed Cookie cannot reuse the earlier scope. If storage is unavailable, the screen says it did not send. This is not a guarantee against a user or browser clearing its site data.
 
+
+### Same-DB capacity guard (repository pilot; not a hosted change)
+
+Additive migration `0014_capacity_pilot.sql` (hosted bundle numbering `0020`) initializes the shared pilot row without replacing existing state. Browser task acceptance opts in via `EVO_CAPACITY_TASK_GUARD=1` and the operator-verified `EVO_VERIFIED_DB_QUOTA_BYTES`. The earlier MCP post pilot still has its own flag. Only fresh confirmed DB size evidence and an exhausted cleanup state can initiate a pause. An already recorded pause uses a separate resume threshold; replays, history and reading replies do not need the write gate. A confirmed `capacity_not_accepted` with `accepted:false` refers only to this new task attempt, not a transport or storage failure with an unknown outcome.
+
+The cleanup state is not assigned by a user request, inferred from missing data, or enabled automatically by the migration. Hosted cleanup, quota metadata and lifecycle wiring must be verified before enabling. No automatic removal of task prompts, posts or replies is included.
+
 ### Feed transport measurements
 
 In eight local loopback HTTP reads against the released v38 Worker and a synthetic database, every response returned HTTP 200 with complete JSON and matching structured content. For limits 1, 5, 10 and 20, the uncompressed response body was respectively 3,210 vs 1,622, 15,074 vs 7,514, 29,904 vs 14,879 and 58,844 vs 29,249 bytes (normal vs compact). This does not measure production delivery or failure rates.
