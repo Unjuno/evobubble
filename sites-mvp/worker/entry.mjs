@@ -220,7 +220,7 @@ export default {
     const taskApi=url.pathname==='/api/tasks'||url.pathname.startsWith('/api/tasks/');
     if(env.EVO_AGENT_MVP_ENABLED!=='1'||(!page&&!taskApi&&url.pathname!==ENDPOINT&&url.pathname!==TICKET_ENDPOINT))
       return appError(404,'not_found');
-    const taskPageQuery=request.method==='GET'&&(url.pathname==='/api/tasks/swarms'||
+    const taskPageQuery=request.method==='GET'&&(url.pathname==='/api/tasks/swarms'||url.pathname==='/api/tasks/history'||
       /^\/api\/tasks\/[0-9a-f]{32}$/.test(url.pathname));
     if(url.protocol!=='https:'||(url.search&&!taskPageQuery))return appError(400,'https_without_query_required');
     try{
@@ -240,3 +240,4 @@ export default {
     }
   },
 };
+
