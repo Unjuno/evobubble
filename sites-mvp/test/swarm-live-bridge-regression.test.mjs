@@ -1337,9 +1337,11 @@ test('a post-claim reply cannot displace the tie-boundary event in a legacy samp
   assert.equal(markers.lease_until,0);
 });
 
-for(const durable of [false,'registry']){
+for(const durable of [false,'registry','spans-only']){
   test('six actors form one group from 30 mutual replies ('+String(durable)+')',needsBuild,async t=>{
-    const b=await setup(t,true,durable), {ids}=addCapacityFixture(b,6), tx=b.sql.prepare(
+    const b=await setup(t,true,durable==='spans-only'?'registry':durable);
+    if(durable==='spans-only')b.sql.exec('DROP TABLE evo_mvp_swarm_count_pair; DROP TABLE evo_mvp_swarm_count_cursor;');
+    const {ids}=addCapacityFixture(b,6), tx=b.sql.prepare(
       'INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?,?)');
     let i=30000;
     for(let a=0;a<6;a++)for(let c=a+1;c<6;c++)for(const [from,to] of [[a,c],[c,a]]){
