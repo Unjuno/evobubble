@@ -767,6 +767,87 @@ main>.privacy{color:#c1d8db}
   #join-guide{margin-bottom:10px}
   #choices,#editor,#inbox>*{padding:16px}
 }
+/* Mineral working views, isolated direction A: only the active text surface is pale. */
+body{background:radial-gradient(ellipse at 90% 4%,#315560 0%,transparent 42%),linear-gradient(162deg,#0c1a25,#132b3b 59%,#153a43);min-height:100vh}
+main{width:min(980px,calc(100% - 48px))}
+main>.top{margin-bottom:18px}
+#compose,#inbox{background:transparent;border:0;box-shadow:none;overflow:visible;gap:0}
+#compose{display:flex;flex-direction:column;gap:12px}
+#compose>*{padding:0}
+#compose #choices,#inbox>:first-child{background:transparent;border:0;color:#e9f6f6}
+#compose #choices{padding:0 0 10px}
+#choices .eyebrow,#inbox>:first-child .eyebrow,#inbox>:first-child h2{color:#a6d3d3}
+#swarms,#history{margin:0;padding:6px;max-height:22rem}
+#swarms label,#history button{color:#e9f6f6;border:1px solid #557b85;background:#183443;padding:.72rem .85rem}
+#swarms label:has(:checked),#history button[aria-current=true]{color:#122f37;background:#b5d8d5;border-color:#b5d8d5}
+#swarms small,#history small,#inbox>:first-child .hint{color:#c3dce0}
+#swarms label:has(:checked) small,#history button[aria-current=true] small{color:#244e56}
+#swarms label:has(:focus-visible),#history button:focus-visible,#inbox>:first-child button:focus-visible{outline-color:#b7ece9}
+#swarms span{overflow-wrap:anywhere;white-space:normal}
+#editor,#thread{color:#102c37;background:#eff7f5;border:1px solid #c5ded9;border-radius:14px;padding:clamp(16px,3.3vw,32px)}
+#editor textarea{background:#fbfefd}
+#inbox{grid-template-columns:minmax(14rem,.8fr) minmax(0,1.35fr);column-gap:24px;align-items:start}
+#inbox>:first-child{padding:0}
+#inbox:has(#thread[hidden]){grid-template-columns:minmax(0,41rem)}
+#choose-task{color:#b9d6d9;justify-self:start;text-align:left;padding:9px 0 0;border:0}
+#history-empty{background:transparent;border-color:#557b85;padding:12px}
+#inbox>:first-child button:not(#history button):not(.primary){color:#e9f6f6;border-color:#557b85}
+#join-guide{background:#1a3543;border-color:#526f78}
+#join-guide summary{color:#e3f4f4}
+#join-guide[open]{background:#24444f}
+#thread #replies p,#thread #question{max-width:62ch;line-height:1.78}
+@media(max-width:700px){
+ main{width:calc(100% - 26px)}
+ #inbox{grid-template-columns:minmax(0,1fr);row-gap:14px}
+ #compose{gap:8px}
+ #swarms,#history{max-height:12rem}
+ #editor,#thread{padding:14px}
+ #join-guide{margin-bottom:13px}
+}
+
+/* Only an actual selected recipient opens the writing surface. */
+#compose:has(#swarms input):not(:has(#swarms input:checked)):not(:has(#notice:not(:empty))):not(:has(#prompt:not(:placeholder-shown))):not(:has(#new-receipt:not([hidden]),#resend-receipt:not([hidden]),#hold-receipt:not([hidden]))) #editor{display:none}
+#selection-hint{display:none;color:#c4dce0;margin:.6rem 0 0}
+#compose:has(#swarms input):not(:has(#swarms input:checked)) #selection-hint{display:block}
+@media(max-width:700px){
+ #compose:has(#swarms input:checked) #editor{scroll-margin-top:12px}
+}
+
+#observation-status,#swarms-status,#history-state,#more-history-status,#pending-receipts-state{color:#daf0f0}
+#choices button:not(.primary),#inbox>:first-child button:not(.primary){color:#e9f6f6;border-color:#668d97}
+#choices button:enabled:not(.primary):hover,#inbox>:first-child button:enabled:not(.primary):hover{color:#f2fbfc;background:#294b5a}
+#inbox #history button[aria-current=true]{color:#122f37;background:#b5d8d5}
+#inbox #history button[aria-current=true] small{color:#244e56}
+
+/* Observation window: a quiet blue field and a writable/reading surface revealed by choice. */
+body{background:linear-gradient(148deg,#0b1b2a,#142739 56%,#183746)}
+main{width:min(54rem,calc(100% - 40px))}
+main>.top{margin:0 0 clamp(12px,3vw,24px)}
+#compose #choices{padding:0}
+#swarms,#history{gap:0}
+#swarms label,#history button{border:0;border-bottom:1px solid #496976;border-radius:0;background:transparent}
+#swarms label:first-child,#history button:first-child{border-top:1px solid #496976}
+#swarms label:has(:checked),#inbox #history button[aria-current=true]{border-inline-start:3px solid #acded7;background:#28505d;color:#f5fbfc}
+#swarms label:has(:checked) small,#inbox #history button[aria-current=true] small{color:#c9e9e9}
+#editor,#thread{border-radius:3px 14px 14px 3px;border-left:3px solid #9acbc4;box-shadow:inset 1px 0 #faffff}
+#inbox{grid-template-columns:minmax(13rem,.62fr) minmax(0,1.38fr);column-gap:clamp(18px,4vw,38px)}
+#inbox:has(#thread[hidden]){grid-template-columns:minmax(0,39rem)}
+#thread #question{font-size:1.05rem;margin-block:1.0rem 1.4rem}
+#thread #replies li{padding-block:1.12rem}
+@media(max-width:700px){main{width:calc(100% - 28px)}#inbox{grid-template-columns:minmax(0,1fr)}}
+
+
+/* When reading, a closed setup guide is a secondary action, not a full-width card. */
+main:has(#inbox:not([hidden])) #join-guide:not([open]){
+  width:fit-content;max-width:100%;padding:0;margin:0 0 12px;
+  border:0;border-radius:0;background:transparent
+}
+main:has(#inbox:not([hidden])) #join-guide:not([open]) summary{
+  min-height:44px;padding:9px 10px 9px 4px;color:#c2e0e0;
+  font-size:.875rem;font-weight:650
+}
+main:has(#inbox:not([hidden])) #join-guide:not([open]) summary:hover{color:#f1ffff}
+
 </style>
 </head>
 <body>
@@ -817,6 +898,7 @@ initialize → notifications/initialized → tools/list → task_list の順に�
       <div class="eyebrow" aria-hidden="true">宛先を選ぶ</div>
       <h2 id="choice-title">1. 投稿先の集団</h2>
       <div id="swarms"></div>
+      <p class="hint" id="selection-hint">投稿先を選んでください。</p>
       <button type="button" id="more-swarms" aria-controls="swarms" hidden>さらに表示</button>
       <p id="swarms-status" class="hint" role="status"></p>
     </fieldset>
