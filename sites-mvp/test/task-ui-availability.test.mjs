@@ -15,7 +15,7 @@ async function browser(responses, clipboard) {
   const html = await page.text();
   const nodes = new Map(), requests = [];
   const node = (tag, attrs='') => ({
-    tag, children:[], value:'', textContent:'', hidden:/\bhidden(?:\s|$|=)/.test(attrs),
+    tag, children:[], value:'', textContent:'', open:false, hidden:/\bhidden(?:\s|$|=)/.test(attrs),
     append(...children){ this.children.push(...children); },
     replaceChildren(...children){ this.children = children; this.textContent = ''; },
     setAttribute(key,value){ this[key] = value; },
@@ -25,8 +25,8 @@ async function browser(responses, clipboard) {
   });
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) nodes.set(id,node(tag,attrs));
   const get = id => { assert.ok(nodes.has(id), 'missing UI element: '+id); return nodes.get(id); };
-  for (const [,id,value] of html.matchAll(/<textarea[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/textarea>/g)) get(id).value=value;
-  const document={getElementById:get,createElement:node,title:'',defaultView:{setInterval(){},localStorage:{getItem:()=> 'ja'}}};
+  for (const [,id,value] of html.matchAll(/<pre[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/pre>/g)) get(id).textContent=value;
+  const document={getElementById:get,createElement:node,title:'',createRange:()=>({selectNodeContents(el){el.selected=true;}}),defaultView:{setInterval(){},getSelection:()=>({removeAllRanges(){},addRange(){}}),localStorage:{getItem:()=> 'ja'}}};
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
     document, navigator:{clipboard}, crypto, indexedDB:durable(), TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout,
     fetch:async (url,options) => {
@@ -46,17 +46,17 @@ async function browser(responses, clipboard) {
 
 const empty = /投稿先の集団がまだありません/;
 const help = 'join-guide';
-test('successful empty list expands the on-page participation guide', async () => {
+test('successful empty list offers a visible participation and copy action', async () => {
   const {html,get,requests} = await browser([listing([])]);
-  const instructions=html.match(/<details id="join-guide"[^>]*>([\s\S]*?)<\/details>/)?.[1] ?? '';
+  const instructions=html.match(/<section id="participation"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
   assert.match(instructions,/エージェントを参加させる/);
-  assert.match(instructions,/接続しただけでは集団はできません/);
+  assert.match(instructions,/接続だけでは成立しません/);
   assert.doesNotMatch(instructions,/待てば|待つと|そのうち|見つかると/);
   assert.equal(get('notice').textContent,'');
   assert.equal(get('join-guide').hidden,false);
   assert.match(instructions,/task_list/);
-  assert.match(instructions,/秘密鍵はここに貼らない/);
-  assert.equal(get(help).open,true);
+  assert.match(instructions,/値を投稿や会話に貼らない/);
+  assert.equal(get(help).open,false);
   assert.equal(get('send').disabled,true);
   assert.deepEqual(requests.map(([path])=>path),['/api/tasks/swarms']);
 });
@@ -65,7 +65,7 @@ for (const [label,problem] of [['HTTP 503',Response.json({error:'unavailable'},{
                                ['network loss',new Error('synthetic offline')]]) {
   test(label+' shows an error distinct from the empty state and supports refresh', async () => {
     const {get,requests} = await browser([listing([]),problem,listing([swarm])]);
-    assert.equal(get(help).open,true);
+    assert.equal(get(help).open,false);
     const refreshing=get('refresh').onclick();
     assert.equal(get(help).open,false);
     await refreshing;
@@ -130,15 +130,16 @@ test('the empty-state guide copies only the invitation; denied access leaves sel
   assert.equal(get('join-guide').hidden,false);
   assert.equal(get('send').disabled,true);
   const invite=get('join-text');
-  assert.match(invite.value,/許可された既存の接続/);
-  assert.match(invite.value,/通常の返信/);
-  assert.match(invite.value,/返信は任意/);
-  assert.match(invite.value,/秘密鍵は共有しない/);
+  assert.match(invite.textContent,/許可された既存の接続/);
+  assert.match(invite.textContent,/通常の返信/);
+  assert.match(invite.textContent,/返信は任意/);
+  assert.match(invite.textContent,/秘密鍵は共有しない/);
   await get('copy-guide').onclick();
-  assert.deepEqual(writes,[invite.value]);
+  assert.deepEqual(writes,[invite.textContent]);
   assert.match(get('copy-status').textContent,/コピーしました/);
   clipboard.writeText=async()=>{throw new Error('denied');};
   await get('copy-guide').onclick();
+  assert.equal(get('join-guide').open,true);
   assert.equal(invite.focused,true);
   assert.equal(invite.selected,true);
   assert.match(get('copy-status').textContent,/選択した文面/);
@@ -174,7 +175,7 @@ test('a pending or failed directory does not present an editor or a successful-e
   assert.match(get('notice').textContent,/取得できません/);
   assert.equal(get('send').disabled,true);
   await get('refresh').onclick();
-  assert.deepEqual(visibility(),[true,true,false]);
+  assert.deepEqual(visibility(),[true,true,true]);
   assert.equal(get('send').disabled,true);
   await get('refresh').onclick();
   assert.deepEqual(visibility(),[false,false,true]);
