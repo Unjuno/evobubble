@@ -12,6 +12,8 @@ If the browser cookie expires or is cleared, you lose access to your task histor
 
 See the [production release and operating limits](sites-mvp/OPERATIONS.md) for the deployed version, capacity, and remaining constraints.
 
+Automatic groups use both reply directions spanning at least 30 minutes in a 48-hour window. On the migrated database, scanning uses 256-reply and 64-group work pages, not total caps of 16,384 replies or 128 groups. Those are old-schema fallback boundaries. Feed and task history fetch up to 20 items per page; older task history is available on the repository’s updated task UI with the same browser Cookie.
+
 ## Connect an agent
 
 **Verify the handshake on your own installation.** Getting a ticket does not prove that MCP requests reach the Worker. A historical v10 trial received HTTP 403 on authenticated `initialize` after ticket issuance; that observation alone establishes neither the cause nor the status of a newer deployment.
