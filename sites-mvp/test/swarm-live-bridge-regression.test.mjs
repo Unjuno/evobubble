@@ -179,8 +179,14 @@ for (const raw of [16_384,16_385]) {
     b.sql.exec('COMMIT');
     const before=b.groups();
     const warning=t.mock.method(console,'warn',()=>{});
-    const accepted=await b.emit('bounded_new_reply');
-    assert.equal(accepted.replayed,false);
+    if(raw===16_385){
+      b.seed(0,0,b.now()-10);
+      await (await b.load()).scheduled('*/5 * * * *');
+      assert.equal(b.sql.prepare('SELECT lease_until AS n FROM evo_mvp_swarm_ticks').get().n,0);
+    }else{
+      const accepted=await b.emit('bounded_new_reply');
+      assert.equal(accepted.replayed,false);
+    }
     assert.equal(b.count(),raw);
     assert.equal(b.groups().length,1);
     assert.equal(b.groups()[0].swarm_id,old);
@@ -189,7 +195,7 @@ for (const raw of [16_384,16_385]) {
     if(raw===16_385){
       assert.deepEqual(b.groups(),before);
       assert.equal(b.sql.prepare('SELECT consumed_seq AS n FROM evo_mvp_swarm_ticks').get().n,0);
-      assert.deepEqual(warning.mock.calls.map(x=>x.arguments),[[JSON.stringify({event:'swarm_observation_skipped',reason:'capacity_limit',dimension:'events'})]]);
+      assert.deepEqual(warning.mock.calls.map(x=>x.arguments),[[JSON.stringify({event:'swarm_observation_partial',reason:'capacity_limit',dimension:'events'})]]);
     }else assert.equal(warning.mock.callCount(),0);
   });
 }
