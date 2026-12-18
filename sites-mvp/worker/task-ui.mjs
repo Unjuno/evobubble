@@ -953,7 +953,8 @@ main:has(#inbox:not([hidden])) #join-guide:not([open]) summary:hover{color:#f1ff
 /* Keep the closed guide to one control row without reducing tap targets. */
 #participation{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content);gap:3px 10px;align-items:start}
 #participation>:is(h2,p),#participation #join-guide[open]{grid-column:1/-1}
-#participation #join-guide:not([open]){grid-column:auto}
+#participation > #join-guide:not([open]){grid-column:2;grid-row:3}
+#participation #copy-guide{grid-column:1;grid-row:3}
 #participation #copy-guide{margin:0;justify-self:start;min-width:0;max-width:100%;white-space:normal}
 #participation #join-guide summary{max-width:100%;overflow-wrap:anywhere}
 #participation #copy-status:empty{display:none}
