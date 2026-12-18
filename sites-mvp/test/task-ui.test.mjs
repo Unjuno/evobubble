@@ -198,9 +198,11 @@ test('empty or denied list never invents a destination or enables sending', asyn
     assert.equal(get('send').disabled,true);
     if (reply.ok) {
       assert.equal(get('join-guide').hidden,false);
+      assert.equal(get('join-guide').open,true);
       assert.equal(get('notice').textContent,'');
     } else {
-      assert.equal(get('join-guide').hidden,true);
+      assert.equal(get('join-guide').hidden,false);
+      assert.equal(get('join-guide').open,false);
       assert.ok(get('notice').textContent.length);
     }
     assert.equal(requests.length,1);
@@ -738,4 +740,12 @@ test('reconciliation finds a lower ID arriving at the same timestamp without dup
   for(let i=0;i<5;i++)await tick();
   assert.equal(requests.at(-1).url,'/api/tasks/'+task.id);
   assert.deepEqual(get('replies').children.map(x=>x.children[2].textContent),['late lower id','already displayed']);
+});
+
+test('the participation guide remains visible but folded beside a working composer',async()=>{
+  const {get,requests}=await browser([ok({items:[swarm],tasks:[]})]);
+  assert.equal(get('join-guide').hidden,false);
+  assert.equal(get('join-guide').open,false);
+  assert.equal(get('editor').hidden,false);
+  assert.equal(requests.length,1);
 });

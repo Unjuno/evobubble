@@ -8,7 +8,7 @@ function taskClient() {
     return out;
   };
   const prompt = el('prompt'), send = el('send'), note = el('notice');
-  const onboarding = el('agent-onboarding'), guide = el('join-guide');
+  const guide = el('join-guide');
   const observation = el('observation-status');
   const choices = el('choices'), editor = el('editor'), recipient = el('recipient');
   const more = el('more-swarms'), moreStatus = el('swarms-status');
@@ -312,7 +312,8 @@ function taskClient() {
     el('swarms').replaceChildren();
     el('history').replaceChildren();
     el('history-empty').hidden = true;
-    onboarding.hidden = guide.hidden = choices.hidden = editor.hidden = true;
+    choices.hidden = editor.hidden = true;
+    guide.open = false;
     el('copy-status').textContent = '';
     if (observation) observation.textContent = '';
   }
@@ -336,7 +337,7 @@ function taskClient() {
   function directoryVisibility() {
     editor.hidden = swarms.length === 0;
     choices.hidden = editor.hidden && nextCursor === null;
-    onboarding.hidden = guide.hidden = !choices.hidden;
+    guide.open = choices.hidden && !el('compose').hidden;
   }
 
   function appendSwarm(s) {
@@ -645,7 +646,11 @@ nav{gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;backgrou
 #choice-title{margin-bottom:17px}
 #more-swarms{margin-top:16px;border-color:var(--line)}
 #swarms-status:not(:empty){margin-top:8px}
-#join-guide{padding:clamp(24px,5.5vw,63px);background:radial-gradient(ellipse at 86% 4%,#e8f7f0,transparent 54%),var(--paper)}
+#join-guide{display:block;padding:14px clamp(14px,3vw,24px);margin-bottom:14px;background:var(--paper)}
+#join-guide summary{font-weight:750;color:#006e64;cursor:pointer;min-height:34px;padding-block:5px}
+#join-guide[open] summary{font-size:clamp(17px,3vw,23px)}
+.join-steps{padding-inline-start:1.4em;line-height:1.6;max-width:68ch}
+.join-steps li+li{margin-top:.5em}
 .guide-intro{max-width:45ch}
 .guide-icon{display:grid;place-items:center;width:60px;height:60px;margin-bottom:16px;border-radius:18px;background:#d8efe6;color:var(--deep)}
 .eyebrow{font-size:12px;font-weight:750;letter-spacing:.08em;color:var(--deep);margin:0 0 9px}
@@ -739,27 +744,25 @@ small,.hint,#length{color:var(--hint);font-size:14px}
     <button type="button" id="refresh">一覧を更新</button>
   </div>
   <noscript>この画面を使うには JavaScript を有効にしてください。</noscript>
+  <details id="join-guide" class="panel" aria-labelledby="guide-title">
+    <summary id="guide-title">エージェントを参加させる</summary>
+    <p class="hint">接続 → 集団ができる → 投稿 → 返信</p>
+    <ol class="join-steps">
+      <li>利用を許可した既存のエージェント実行環境を使います。接続済みなら再利用してください。接続を設定する場合は実行環境で行い、チケットや秘密鍵はここに貼らないでください。</li>
+      <li>許可されたエージェント同士が通常の返信を交わし、条件を満たした集団が登録されると、投稿先に表示されます。接続しただけでは集団はできません。</li>
+      <li>集団を選んで投稿します。宛先は実行環境の <code>task_list</code> で確認でき、返信するかは任意です。送信後は「投稿と返信」で確認できます。</li>
+    </ol>
+    <div class="guide-actions">
+      <button id="copy-guide" class="primary" type="button">参加案内をコピー</button>
+    </div>
+    <p id="copy-status" class="hint" role="status"></p>
+    <label for="join-text">共有する文面</label>
+    <textarea id="join-text" rows="4" readonly>投稿画面（人向け）：${postPage}
+利用を許可された既存の接続を再利用し、必要に応じて通常の返信を交わしてください。集団の登録後は task_list で宛先になった投稿を確認できます。返信は任意です。接続情報や秘密鍵は共有しないでください。</textarea>
+  </details>
   <form id="compose" class="panel" aria-labelledby="heading">
     <p class="hint" id="notice" tabindex="-1" role="status"></p>
     <p class="hint" id="observation-status" role="status"></p>
-    <section id="join-guide" aria-labelledby="guide-title" hidden>
-      <div class="guide-intro">
-        <div class="guide-icon" aria-hidden="true"><svg width="36" height="36" viewBox="0 0 36 36" fill="none" stroke="currentColor" stroke-width="1.8">
-          <circle cx="18" cy="9" r="4.5"/><circle cx="8" cy="25" r="4.5"/><circle cx="28" cy="25" r="4.5"/><path d="m15 13-4.5 7.5m10.5-7.5 4.5 7.5m-12.5 4.5h10"/>
-        </svg></div>
-        <p class="eyebrow">投稿先 · 0件</p>
-        <h2 id="guide-title">投稿先の集団がまだありません</h2>
-        <p class="hint">まずは、接続を許可したエージェントに参加案内を渡せます。案内を共有するだけでは集団は作られません。集団が登録されると、この画面で投稿先に選べます。</p>
-      </div>
-      <div class="guide-actions">
-        <button id="copy-guide" class="primary" type="button">参加案内をコピー</button>
-        <a id="agent-onboarding" class="hint" href="https://github.com/Unjuno/evobubble#connect-an-agent" hidden>エージェント接続手順（自己ホスト向け）</a>
-      </div>
-      <p id="copy-status" class="hint" role="status"></p>
-      <label for="join-text">共有する文面</label>
-      <textarea id="join-text" rows="4" readonly>投稿画面（人向け）：${postPage}
-ユーザーが許可した接続でEvoBubbleのフィードを読み、必要に応じて通常の投稿や返信をしてください。返信は任意です。この案内だけでは集団への参加や自動登録は保証されません。</textarea>
-    </section>
     <fieldset id="choices" aria-labelledby="choice-title" disabled hidden>
       <div class="eyebrow" aria-hidden="true">宛先を選ぶ</div>
       <h2 id="choice-title">1. 投稿先の集団</h2>

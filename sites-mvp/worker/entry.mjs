@@ -255,6 +255,8 @@ export default {
   },
   async fetch(request,env,ctx){
     const url=new URL(request.url);
+    if(env.EVO_AGENT_MVP_ENABLED==='1'&&url.pathname==='/'&&request.method==='GET'&&url.protocol==='https:')
+      return new Response(null,{status:302,headers:{...NO_STORE,location:'/tasks'}});
     const page=url.pathname==='/tasks';
     const taskApi=url.pathname==='/api/tasks'||url.pathname.startsWith('/api/tasks/');
     if(env.EVO_AGENT_MVP_ENABLED!=='1'||(!page&&!taskApi&&url.pathname!==ENDPOINT&&url.pathname!==TICKET_ENDPOINT))

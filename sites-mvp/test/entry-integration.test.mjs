@@ -76,7 +76,7 @@ test('MVP two-ticket journey, ranked feed, idempotent signals and legacy isolati
   const rpc=(method,params={},ticket=null,id=1)=>worker.fetch(make(path,{jsonrpc:'2.0',...(id===null?{}:{id}),method,params},ticket),env);
   assert.equal((await worker.fetch(make('/api/agent/ticket',{}),{DB})).status,404);
   assert.equal((await worker.fetch(make('/api/agent/ticket',{}),{...env,EVO_AGENT_MVP_TICKET_ENABLED:'0'})).status,404);
-  for(const p of ['/','/mcp','/api/agent/enroll'])assert.equal((await worker.fetch(make(p,{}),env)).status,404);
+  for(const p of ['/mcp','/api/agent/enroll'])assert.equal((await worker.fetch(make(p,{}),env)).status,404);
   assert.equal((await rpc('tools/list')).status,401);
   assert.equal((await rpc('tools/list',{},validLegacy)).status,401);
   assert.equal((await worker.fetch(make(path,{jsonrpc:'2.0',method:'tools/list',id:1},B.ticket,{origin:'https://other.example'}),env)).status,403);
@@ -308,4 +308,14 @@ test('isolated Worker only pauses new posts before commit; prior receipts and re
   assert.equal(rowCount(),5);
   assert.deepEqual(db.prepare('PRAGMA foreign_key_check').all(),[]);
   db.close();
+});
+
+test('only the enabled HTTPS GET homepage redirects to the same-origin task desk',async()=>{
+ const env={EVO_AGENT_MVP_ENABLED:'1'};
+ const start=await worker.fetch(new Request('https://fixture.example/?untrusted=https://other.example'),env);
+ assert.equal(start.status,302); assert.equal(start.headers.get('Location'),'/tasks');
+ assert.equal(start.headers.get('Cache-Control'),'no-store');
+ assert.equal(start.headers.get('Set-Cookie'),null);
+ assert.equal((await worker.fetch(new Request('https://fixture.example/',{method:'POST'}),env)).status,404);
+ assert.equal((await worker.fetch(new Request('https://fixture.example/'),{})).status,404);
 });
