@@ -165,8 +165,12 @@ const base='https://127.0.0.1:'+server.address().port;
   assert.equal(await page.evaluate("!document.querySelector('#join-guide').open && !document.querySelector('#editor').hidden"),true);
  }
  await page.call('Emulation.clearDeviceMetricsOverride');
+ await page.call('Page.bringToFront');
  await page.evaluate("document.querySelector('#guide-title').focus()");
- for(const type of ['keyDown','keyUp']) await page.call('Input.dispatchKeyEvent',{type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13});
+ assert.equal(await page.evaluate("document.activeElement.id"),'guide-title');
+ for(const type of ['rawKeyDown','char','keyUp']) await page.call('Input.dispatchKeyEvent',{
+  type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13,...(type==='char'?{text:'\r',unmodifiedText:'\r'}:{})
+ });
  await eventually(()=>page.evaluate("document.querySelector('#join-guide').open"),'expand the participation guide from the keyboard');
  assert.equal(await page.evaluate("document.querySelector('#copy-guide').compareDocumentPosition(document.querySelector('.join-steps')) & Node.DOCUMENT_POSITION_FOLLOWING"),4);
  await draft(page,phrase);
