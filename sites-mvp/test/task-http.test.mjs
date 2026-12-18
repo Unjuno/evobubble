@@ -447,3 +447,33 @@ test('receipt lookup stays scoped to the browser, never publishes or automatical
   assert.deepEqual([table('tasks'),table('task_recipients'),table('posts')],[snapshot[0],snapshot[1],snapshot[3]]);
   assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
 });
+
+test('private history pages preserve exact prompt whitespace and separate browser ownership',async t=>{
+  const {sql,call,open}=fixture(t), owner=await open(), other=await open();
+  const exact='  first line\nlast line  ';
+  let first;
+  for(let i=0;i<21;i++){
+    const payload={...post,request_id:'history-'+String(i).padStart(4,'0'),prompt:i===0?exact:'Synthetic '+i};
+    const sent=await call('',owner,payload); assert.equal(sent.status,201);
+    if(i===0){
+      first=sent.data.id;
+      assert.deepEqual((await call('',owner,payload)).data,{id:first,replayed:true});
+      assert.equal((await call('',owner,{...payload,prompt:exact.trim()})).status,409);
+    }
+  }
+  assert.equal((await call('',owner,{...post,request_id:'history-blank',prompt:'  \n  '})).status,400);
+  const page=(await call('/swarms',owner)).data;
+  assert.equal(page.tasks.length,20); assert.equal(page.next_history_cursor,page.tasks.at(-1).id);
+  const path='/history?cursor='+page.next_history_cursor;
+  const last=await call(path,owner);
+  assert.equal(last.status,200);
+  assert.deepEqual(last.data.tasks.map(({id,prompt})=>({id,prompt})),[{id:first,prompt:exact}]);
+  assert.equal(last.data.next_history_cursor,undefined);
+  assert.equal(last.data.receipt_scope,undefined);
+  assert.equal(page.tasks[0].seq,undefined);
+  assert.deepEqual((await call(path,other)).data,(await call('/history?cursor='+'e'.repeat(32),other)).data);
+  assert.deepEqual((await call(path,other)).data,{tasks:[]});
+  assert.equal((await call(path)).status,403);
+  assert.equal((await call('/history?cursor=1',owner)).status,400);
+  assert.equal(sql.prepare('SELECT prompt FROM evo_mvp_tasks WHERE id=?').get(first).prompt,exact);
+});
