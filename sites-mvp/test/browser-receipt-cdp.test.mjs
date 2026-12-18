@@ -175,7 +175,7 @@ const base='https://127.0.0.1:'+server.address().port;
   type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13,...(type==='char'?{text:'\r',unmodifiedText:'\r'}:{})
  });
  await eventually(()=>page.evaluate("document.querySelector('#join-guide').open"),'expand the participation guide from the keyboard');
- assert.equal(await page.evaluate("document.querySelector('#copy-guide').compareDocumentPosition(document.querySelector('.join-steps')) & Node.DOCUMENT_POSITION_FOLLOWING"),4);
+ assert.equal(await page.evaluate("document.querySelector('#copy-guide').compareDocumentPosition(document.querySelector('#join-guide')) & Node.DOCUMENT_POSITION_FOLLOWING"),4);
  await draft(page,phrase);
  await page.evaluate("document.querySelector('#language-ja').click()");
  assert.equal(await page.evaluate("document.documentElement.lang"),'ja');
