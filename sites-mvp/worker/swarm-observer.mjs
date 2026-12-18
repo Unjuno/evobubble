@@ -1,5 +1,5 @@
-import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans } from './swarm-detector.mjs';
-import { hasSwarmScan, advanceSwarmScan, readSwarmSpans } from './swarm-scan.mjs';
+import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans, collectSwarmReplyCounts, detectSwarmReplyCounts } from './swarm-detector.mjs';
+import { hasSwarmScan, advanceSwarmScan, readSwarmSpans, readSwarmReplyCounts, swarmReplyCountsState } from './swarm-scan.mjs';
 import { planSwarmContinuity } from './swarm-continuity.mjs';
 import { registryScanAvailable, advanceRegistryScan, readRelatedSwarmRegistry, completeRegistryFence } from './swarm-registry-scan.mjs';
 
@@ -109,6 +109,7 @@ export async function observePendingSwarm(db) {
 
 export async function observeOrdinaryReply(db) {
   const scan=await hasSwarmScan(db,getBatch);
+  const countSupport=await swarmReplyCountsState(db,getBatch);
   const fence=crypto.randomUUID();
   const stmt=(sql,...bind)=>db.prepare(sql).bind(...bind);
   // Fresh installations start without a checkpoint. Initialize and claim in
@@ -128,7 +129,7 @@ export async function observeOrdinaryReply(db) {
     if (![observed_at,previous_at,consumed_seq,hi].every(Number.isSafeInteger)||
         observed_at<=WINDOW||(scan?observed_at<previous_at:observed_at<=previous_at)||hi<consumed_seq) throw untrusted();
     if(scan) {
-      const progress=await advanceSwarmScan(db,{...claim,fence},WINDOW,TICK_RATE,getBatch);
+      const progress=await advanceSwarmScan(db,{...claim,fence,countSupport},WINDOW,TICK_RATE,getBatch);
       if(progress.state!=='complete')return false;
       complete=progress.run;
       observed_at=complete.cut_ms;hi=complete.hi;
@@ -166,10 +167,12 @@ export async function observeOrdinaryReply(db) {
     const events=(rawTrimmed?raw.slice(0,REPLY_CAP):raw).filter(r=>r.seq<=hi && Number.isSafeInteger(r.source_enrolled) &&
       Number.isSafeInteger(r.destination_enrolled) && r.at>=r.source_enrolled &&
       r.parent_at>=r.destination_enrolled && r.parent_at<=r.at)
-      .map(({from,to,at})=>({from,to,at}));
+      .map(({from,to,at,seq})=>({from,to,at,seq}));
     let candidates;
-    try { ({candidates}=complete ? detectSwarmFromSpans(await readSwarmSpans(db,complete,getBatch),{observed_at})
-      : detectSwarmCandidates(events,{observed_at})); }
+    try { ({candidates}=complete
+      ? (complete.counts ? detectSwarmReplyCounts(await readSwarmReplyCounts(db,complete,getBatch))
+        : detectSwarmFromSpans(await readSwarmSpans(db,complete,getBatch),{observed_at}))
+      : detectSwarmReplyCounts(collectSwarmReplyCounts(events.filter(e=>e.from!==e.to).sort((a,b)=>a.at-b.at||a.seq-b.seq)))); }
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')return deferAtCapacity('detector');
       throw error;
