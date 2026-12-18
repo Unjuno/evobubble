@@ -8,7 +8,7 @@ const swarm = {swarm_id:'a'.repeat(32), revision:1, label:'分散処理', member
 const task = {id:'b'.repeat(32),prompt:'負荷を見積もって',created_at:1700000000000,swarm_id:'a'.repeat(32),revision:1};
 const ok = data => Response.json(data);
 
-test('private Japanese form: unique nonce, no storage or injection sinks', async () => {
+test('private form: English document default, unique nonce and no HTML injection sinks', async () => {
   const a = await page(), b = await page();
   assert.equal(a.status, 200);
   assert.match(a.headers.get('content-type'), /text\/html/i);
@@ -20,7 +20,7 @@ test('private Japanese form: unique nonce, no storage or injection sinks', async
   const nonce = csp.match(/script-src 'nonce-([a-zA-Z0-9_-]+)'/)[1];
   assert.ok(html.includes('<script nonce="' + nonce + '">'));
   assert.ok(html.includes('<style nonce="' + nonce + '">'));
-  assert.match(html, /<html lang="ja"/);
+  assert.match(html, /<html lang="en"/);
   assert.match(html, /name="viewport"/);
   assert.match(html, /<label[^>]*\bfor="prompt"[^>]*>/);
   assert.match(html, /maxlength="800"/);

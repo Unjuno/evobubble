@@ -26,7 +26,7 @@ async function browser(responses, clipboard) {
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) nodes.set(id,node(tag,attrs));
   const get = id => { assert.ok(nodes.has(id), 'missing UI element: '+id); return nodes.get(id); };
   for (const [,id,value] of html.matchAll(/<textarea[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/textarea>/g)) get(id).value=value;
-  const document={getElementById:get,createElement:node,title:'',defaultView:{localStorage:{getItem:()=> 'ja'}}};
+  const document={getElementById:get,createElement:node,title:'',defaultView:{setInterval(){},localStorage:{getItem:()=> 'ja'}}};
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
     document, navigator:{clipboard}, crypto, indexedDB:durable(), TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout,
     fetch:async (url,options) => {
