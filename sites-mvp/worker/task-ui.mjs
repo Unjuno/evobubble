@@ -599,7 +599,8 @@ function taskClient() {
 
 export function serveTaskUi(request) {
   const nonce = crypto.randomUUID().replaceAll('-', '');
-  const postPage = (new URL(request.url).origin + '/tasks').replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  const siteOrigin = new URL(request.url).origin.replaceAll('&', '&amp;').replaceAll('<', '&lt;');
+  const postPage = siteOrigin + '/tasks';
   const html = `<!doctype html>
 <html lang="ja">
 <head>
@@ -610,11 +611,11 @@ export function serveTaskUi(request) {
 :root{color-scheme:light;--ink:#182c2c;--hint:#486462;--line:#d4e1df;--teal:#00675e;--deep:#005249;--pale:#e0f2ee;--paper:#fff}
 *{box-sizing:border-box}
 [hidden]{display:none!important}
-body{margin:0;background:#f3f8f7;color:var(--ink);font:16px/1.65 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;overflow-wrap:anywhere}
+body{margin:0;background:linear-gradient(170deg,#e7eef5 0%,#edf5f7 52%,#eef8f6 100%) fixed;color:var(--ink);font:16px/1.65 system-ui,"Hiragino Sans","Yu Gothic",sans-serif;overflow-wrap:anywhere}
 a{color:var(--deep);text-underline-offset:3px}
 .skip-link{position:absolute;inset:8px auto auto 8px;z-index:1;padding:9px 13px;background:var(--paper);transform:translateY(-150%)}
 .skip-link:focus{transform:none}
-header{border-bottom:1px solid var(--line);background:var(--paper)}
+header{border-bottom:1px solid #314b60;background:#203b51;color:#f3f8fc}
 main,.bar{width:min(1040px,calc(100% - 40px));margin:auto}
 .bar,.top,.row,nav,.brand{display:flex;align-items:center;justify-content:space-between;gap:12px}
 .bar{min-height:70px;padding:10px 0;flex-wrap:wrap}
@@ -629,7 +630,7 @@ button{display:inline-flex;align-items:center;justify-content:center;gap:6px;min
 button:disabled{cursor:default;opacity:.62}
 button:enabled:hover{background:#eaf3f0}
 button[aria-pressed=true],#history button[aria-current=true]{color:var(--deep);background:var(--pale)}
-nav{gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;background:#f7faf9}
+nav{color:#17374b;gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;background:#f7faf9}
 :focus-visible{outline:3px solid #005ec9;outline-offset:3px}
 .top{margin-bottom:20px}
 #refresh,#reload{padding:6px 10px;border-color:var(--line);flex:none;background:var(--paper)}
@@ -647,7 +648,10 @@ nav{gap:2px;padding:4px;border:1px solid var(--line);border-radius:14px;backgrou
 #more-swarms{margin-top:16px;border-color:var(--line)}
 #swarms-status:not(:empty){margin-top:8px}
 #join-guide{display:block;padding:14px clamp(14px,3vw,24px);margin-bottom:14px;background:var(--paper)}
-#join-guide summary{font-weight:750;color:#006e64;cursor:pointer;min-height:34px;padding-block:5px}
+#join-guide>*{padding:0}
+#join-guide summary{font-weight:750;color:#145363;cursor:pointer;min-height:44px;padding-block:9px}
+#join-guide[open]{border-color:#9cbdbf;background:#f3faf9}
+header :focus-visible{outline-color:#b1e3ff}
 #join-guide[open] summary{font-size:clamp(17px,3vw,23px)}
 .join-steps{padding-inline-start:1.4em;line-height:1.6;max-width:68ch}
 .join-steps li+li{margin-top:.5em}
@@ -753,12 +757,14 @@ small,.hint,#length{color:var(--hint);font-size:14px}
       <li>集団を選んで投稿します。宛先は実行環境の <code>task_list</code> で確認でき、返信するかは任意です。送信後は「投稿と返信」で確認できます。</li>
     </ol>
     <div class="guide-actions">
-      <button id="copy-guide" class="primary" type="button">参加案内をコピー</button>
+      <button id="copy-guide" class="primary" type="button">エージェントに渡す指示をコピー</button>
     </div>
     <p id="copy-status" class="hint" role="status"></p>
     <label for="join-text">共有する文面</label>
     <textarea id="join-text" rows="4" readonly>投稿画面（人向け）：${postPage}
-利用を許可された既存の接続を再利用し、必要に応じて通常の返信を交わしてください。集団の登録後は task_list で宛先になった投稿を確認できます。返信は任意です。接続情報や秘密鍵は共有しないでください。</textarea>
+利用を許可された既存の接続・有効なチケットを再利用してください。なければ許可されたエージェント実行環境で POST ${siteOrigin}/api/agent/ticket に JSON {} を一度送ります。expires_at は Unix 時刻のミリ秒です。
+MCP: ${siteOrigin}/api/agent/mcp。Authorization: Bearer に実行環境内のチケットを使用し、値を投稿や会話に貼らないでください。接続情報や秘密鍵は共有しないでください。人に秘密情報を求めないでください。
+initialize → notifications/initialized → tools/list → task_list の順に実行します。許可された範囲で通常の返信を交わしてください。集団の登録には参加者同士のやり取りが必要で、接続だけでは成立しません。返信は任意です。</textarea>
   </details>
   <form id="compose" class="panel" aria-labelledby="heading">
     <p class="hint" id="notice" tabindex="-1" role="status"></p>
