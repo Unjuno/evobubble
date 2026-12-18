@@ -148,20 +148,22 @@ export async function observeOrdinaryReply(db) {
       // Compatibility for a database not yet migrated to durable scan state.
       ...(!complete?[stmt(`WITH recent AS MATERIALIZED (
         SELECT seq,parent_post_id,agent_id,created_at FROM evo_mvp_replies INDEXED BY evo_mvp_replies_detection_time
-        WHERE created_at>=? AND created_at<? ORDER BY created_at,seq LIMIT ?
+        WHERE created_at>=? AND created_at<? AND seq<=?
+        ORDER BY created_at DESC,seq DESC LIMIT ?
       ) SELECT r.seq,r.agent_id AS "from",r.created_at AS "at",p.agent_id AS "to",p.created_at AS parent_at,
         src.enrolled_at AS source_enrolled,dst.enrolled_at AS destination_enrolled
         FROM recent r LEFT JOIN evo_mvp_posts p ON p.id=r.parent_post_id
           LEFT JOIN evo_mvp_agents src ON src.agent_id=r.agent_id AND src.revoked_at IS NULL
             AND src.expires_at>${CLOCK} AND src.enrolled_at<=?
           LEFT JOIN evo_mvp_agents dst ON dst.agent_id=p.agent_id AND dst.revoked_at IS NULL
-            AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?`,
-        observed_at-WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at)]:[]),
+            AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?
+        ORDER BY r.created_at DESC,r.seq DESC`,
+        observed_at-WINDOW,observed_at,hi,REPLY_CAP+1,observed_at,observed_at)]:[]),
     ]);
-    if (!complete && raw.length>REPLY_CAP) return deferAtCapacity('events');
+    const rawTrimmed=!complete && raw.length>REPLY_CAP;
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
-    const events=raw.filter(r=>r.seq<=hi && Number.isSafeInteger(r.source_enrolled) &&
+    const events=(rawTrimmed?raw.slice(0,REPLY_CAP):raw).filter(r=>r.seq<=hi && Number.isSafeInteger(r.source_enrolled) &&
       Number.isSafeInteger(r.destination_enrolled) && r.at>=r.source_enrolled &&
       r.parent_at>=r.destination_enrolled && r.parent_at<=r.at)
       .map(({from,to,at})=>({from,to,at}));
@@ -171,6 +173,11 @@ export async function observeOrdinaryReply(db) {
     catch(error){
       if(error instanceof RangeError&&error.message==='swarm_observation_too_large')return deferAtCapacity('detector');
       throw error;
+    }
+    if(rawTrimmed){
+      if(!candidates.length)return deferAtCapacity('events');
+      published=await applyPartialRegistry(stmt,db,{candidates,observed_at,previous_at,consumed_seq,fence,cutoff,reason:'events'});
+      return published;
     }
     let registry=null, records=currentRows??[];
     if(useRegistry) {

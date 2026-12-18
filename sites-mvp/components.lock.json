@@ -78,7 +78,7 @@
     "sha256": "fdb256a770ee4b7883dc342340a29c75662142f569fcc2cb1eaa0f159d0cee43"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "af2ec5a71bb2becea330382ba52eb33b8bcf3ba1dce4e56dcf1ff4a69e6d7c1a"
+    "sha256": "587d6e59b7c87f7c24474a727a65beaabc08cfb967582192d0670596efb2e1d0"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
