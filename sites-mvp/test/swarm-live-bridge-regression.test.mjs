@@ -1310,3 +1310,29 @@ test('legacy over-capacity detector finds recent groups without retiring or ackn
   assert.equal(d.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
   assert.equal(d.prepare('SELECT lease_until FROM evo_mvp_swarm_ticks').get().lease_until,0);
 });
+
+test('a post-claim reply cannot displace the tie-boundary event in a legacy sample',needsBuild,async t=>{
+  const b=await setup(t), d=b.sql, hour=3_600_000, edge=b.now()-3*hour;
+  d.exec('BEGIN');
+  b.seed(0,0,edge-1);
+  b.seed(0,1,edge);
+  for(let i=0;i<16_380;i++)b.seed(0,0,edge+hour);
+  b.seed(1,0,edge+1);
+  b.seed(0,1,edge+2*hour);
+  b.seed(1,0,edge+2*hour+1);
+  d.exec('COMMIT');
+  assert.equal(b.count(),16_385);
+  let injected=false;
+  const worker=await b.load({before(stmts){
+    if(!injected&&stmts.some(s=>s.text.includes('FROM recent r LEFT JOIN evo_mvp_posts'))){
+      injected=true; b.seed(0,0,edge);
+    }
+  }});
+  await worker.scheduled('*/5 * * * *');
+  assert.equal(injected,true);
+  assert.equal(b.count(),16_386);
+  assert.equal((await b.directory()).length,1);
+  const markers=d.prepare('SELECT consumed_seq,lease_until FROM evo_mvp_swarm_ticks').get();
+  assert.equal(markers.consumed_seq,0);
+  assert.equal(markers.lease_until,0);
+});
