@@ -82,12 +82,15 @@ async function readRpc(request){
   }finally{reader.releaseLock();}
 }
 
+function warnObservationFailure(source,phase){
+  try{console.warn(JSON.stringify({event:'swarm_observation_failed',source,phase}));}catch{}
+}
 async function scheduleObservation(db,ctx){
-  const observation=observeOrdinaryReply(db).catch(()=>{});
+  const observation=Promise.resolve().then(()=>observeOrdinaryReply(db)).catch(()=>warnObservationFailure('reply','observe'));
   try {
     const waitUntil=ctx?.waitUntil;
     if(typeof waitUntil==='function') { waitUntil.call(ctx,observation); return; }
-  } catch {}
+  } catch {warnObservationFailure('reply','retain');}
   // A runtime that does not retain background work still gets a bounded try.
   // If the host ends that work, its ordinary reply stays pending by sequence.
   let timer;
@@ -104,11 +107,11 @@ function schedulePendingObservation(db,ctx){
     pendingObservationChecks.add(db);
     // A throwing registration must not start detached work from a read.
     let retained=false;
-    const work=Promise.resolve().then(()=>retained&&observePendingSwarm(db)).catch(()=>{})
+    const work=Promise.resolve().then(()=>retained&&observePendingSwarm(db)).catch(()=>warnObservationFailure('eligible_read','observe'))
       .finally(()=>pendingObservationChecks.delete(db));
     retain.call(ctx,work);
     retained=true;
-  } catch {}
+  } catch {warnObservationFailure('eligible_read','retain');}
 }
 
 async function routeMcp(request,env,ctx){
@@ -188,7 +191,7 @@ async function routeMcp(request,env,ctx){
     // cannot convert its receipt into an error or run for a replay or private task.
     if(env.EVO_AGENT_MVP_SWARMS_ENABLED==='1' && msg.params.name===REPLY_CREATE_TOOL.name &&
        !isError && value.replayed===false) {
-      await scheduleObservation(db,ctx).catch(()=>{});
+      await scheduleObservation(db,ctx).catch(()=>warnObservationFailure('reply','dispatch'));
     }else if(env.EVO_AGENT_MVP_SWARMS_ENABLED==='1'&&!isError&&
       (msg.params.name==='feed_get'||msg.params.name===REPLY_LIST_TOOL.name)) {
       schedulePendingObservation(db,ctx);
@@ -212,7 +215,7 @@ export default {
     if(controller.cron!=='*/5 * * * *'||env.EVO_AGENT_MVP_ENABLED!=='1'||
        env.EVO_AGENT_MVP_SWARMS_ENABLED!=='1'||!env.DB)return;
     try{await observePendingSwarm(env.DB);}
-    catch{throw new Error('swarm_schedule_failed');}
+    catch{warnObservationFailure('scheduled','observe');throw new Error('swarm_schedule_failed');}
   },
   async fetch(request,env,ctx){
     const url=new URL(request.url);

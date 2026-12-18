@@ -32,6 +32,7 @@ const cases = [
 
 for (const [label, target, fault, context = 'normal'] of cases) {
   test('ordinary reply boundary: '+label, async t => {
+    const warning=t.mock.method(console,'warn',()=>{});
     const db = new DatabaseSync(':memory:', {enableForeignKeyConstraints:true});
     t.after(() => db.close());
     for (const sql of migrations) db.exec(sql);
@@ -158,6 +159,7 @@ for (const [label, target, fault, context = 'normal'] of cases) {
     }
     await new Promise(resolve => setImmediate(resolve));
     assert.equal(triggered, 1, 'fixture did not reach '+target);
+    if(target==='snapshot'&&fault==='fail')assert.deepEqual(warning.mock.calls.map(x=>JSON.parse(x.arguments[0])),[{event:'swarm_observation_failed',source:'reply',phase:'observe'}]);
     assert.equal(committedBeforeFault, true, 'observer ran before the reply was persisted');
     assert.equal(stages.includes('unknown'), false);
     if (target === 'claim') assert.deepEqual(stages, ['primary','capability','countsCapability','claim']);
