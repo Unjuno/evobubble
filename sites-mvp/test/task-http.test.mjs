@@ -11,7 +11,7 @@ const post = { swarm_id:swarm, revision:1, prompt:'電力需要を予測して�
 const agent = i => 'agent-' + String(i).padStart(36, '0');
 const author = i => 'participant-' + String(i).padStart(16, '0');
 
-function fixture(t, {observeSql}={}) {
+function fixture(t, {observeSql,capacitySample}={}) {
   const sql = new DatabaseSync(':memory:');
   t.after(() => sql.close());
   sql.exec('PRAGMA foreign_keys=ON');
@@ -22,7 +22,12 @@ function fixture(t, {observeSql}={}) {
   const DB = {
     prepare(query) {
       const statement = sql.prepare(query);
-      return { bind(...params) { return () => { observeSql?.(sql,query,params); return {success:true,results:statement.all(...params)}; }; } };
+      return {bind(...params){return ()=>{
+        observeSql?.(sql,query,params);
+        const results=statement.all(...params);
+        const changes=sql.prepare('SELECT changes() AS n').get().n;
+        return {success:true,results,meta:{changes,...capacitySample?.(query)}};
+      };}};
     },
     async batch(statements) {
       sql.exec('BEGIN');
@@ -503,4 +508,139 @@ test('private history pages preserve exact prompt whitespace and separate browse
   assert.equal((await call(path)).status,403);
   assert.equal((await call('/history?cursor=1',owner)).status,400);
   assert.equal(sql.prepare('SELECT prompt FROM evo_mvp_tasks WHERE id=?').get(first).prompt,exact);
+});
+
+const taskCapacitySettings={EVO_CAPACITY_TASK_GUARD:'1',EVO_VERIFIED_DB_QUOTA_BYTES:'1000'};
+const capacityMigration=()=>readFileSync(new URL('../drizzle/0014_capacity_pilot.sql',import.meta.url),'utf8');
+const capacityRows=sql=>[
+  sql.prepare('SELECT count(*) AS n FROM evo_mvp_tasks').get().n,
+  sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_recipients').get().n,
+];
+const pilotState=sql=>({...sql.prepare('SELECT * FROM evo_mvp_capacity_pilot').get()});
+
+test('capacity schema reapply does not reset or erase an existing paused state', async t=>{
+  const {sql,call,open}=fixture(t), c=await open();
+  assert.equal((await call('',c,post)).status,201);
+  sql.exec(capacityMigration());
+  assert.deepEqual(pilotState(sql),{singleton:1,generation:0,paused:0,cleanup_exhausted:0,measured_at:0});
+  sql.exec('UPDATE evo_mvp_capacity_pilot SET generation=8,paused=1,cleanup_exhausted=1,measured_at=125');
+  const before=pilotState(sql);
+  sql.exec(capacityMigration());
+  assert.deepEqual(pilotState(sql),before);
+  assert.deepEqual(capacityRows(sql),[1,2]);
+});
+
+test('browser capacity pilot rejects only new eligible writes, preserves reads and same-key receipts and resumes once', async t=>{
+  let bytes=975, readOnly=false;
+  const {sql,call,open}=fixture(t,{capacitySample:()=>({size_after:bytes,served_by_primary:true}),
+    observeSql(_sql,query){
+      if(readOnly&&/\b(?:INSERT|UPDATE|DELETE)\b/.test(query)) throw Error('fixture writes unavailable');
+    }});
+  const owner=await open(), stranger=await open();
+  sql.exec(capacityMigration());
+  const submit=(payload,settings=taskCapacitySettings)=>call('',owner,payload,{},settings);
+  const next={...post,request_id:'capacity-next'};
+  const first=await submit(post);
+  assert.equal(first.status,201,'low space with cleanup not exhausted still accepts');
+  const fixtureReply='Original synthetic answer';
+  sql.prepare('INSERT INTO evo_mvp_task_replies(id,task_id,agent_id,body,request_id,created_at) VALUES (?,?,?,?,?,?)')
+    .run('a'.repeat(32),first.data.id,agent(1),fixtureReply,'capacity-reply',Date.now());
+  sql.exec('UPDATE evo_mvp_capacity_pilot SET cleanup_exhausted=1');
+  const paused=await submit(next);
+  assert.equal(paused.status,503);
+  assert.deepEqual(paused.data,{error:'capacity_not_accepted',accepted:false});
+  assert.deepEqual(capacityRows(sql),[1,2]);
+  assert.equal((await call('/'+first.data.id,owner,undefined,{},taskCapacitySettings)).data.replies[0].body,fixtureReply);
+  assert.equal((await call('/'+first.data.id,stranger,undefined,{},taskCapacitySettings)).status,404);
+  assert.equal((await call('/history',owner,undefined,{},taskCapacitySettings)).data.tasks.length,1);
+  const state=pilotState(sql);
+  readOnly=true;
+  assert.deepEqual((await submit(post)).data,{id:first.data.id,replayed:true});
+  assert.deepEqual((await submit({...post,prompt:'Different exact request'})).data,{error:'request_conflict'});
+  assert.deepEqual(pilotState(sql),state,'replays are read-only while writes are unavailable');
+  readOnly=false;
+  assert.deepEqual((await submit({...next,revision:2})).data,{error:'stale_swarm'});
+  assert.equal((await call('', '__Host-evobubble_tasks='+'0'.repeat(64),next,{},taskCapacitySettings)).status,403);
+  bytes=850;
+  assert.deepEqual((await submit(next)).data,{error:'capacity_not_accepted',accepted:false});
+  assert.deepEqual(capacityRows(sql),[1,2]);
+  bytes=700;
+  const two=await Promise.all([submit(next),submit(next)]);
+  assert.deepEqual(two.map(x=>x.status).sort(),[200,201]);
+  assert.equal(two[0].data.id,two[1].data.id);
+  assert.equal(pilotState(sql).paused,0);
+  assert.deepEqual(capacityRows(sql),[2,4]);
+  assert.equal(sql.prepare('SELECT count(*) AS n FROM evo_mvp_task_replies').get().n,1);
+  assert.deepEqual(sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('a missing or unverified pressure sample and a flag-off rollout keep old browser behavior', async t=>{
+  let sample={size_after:975,served_by_primary:true};
+  const {sql,call,open}=fixture(t,{capacitySample:()=>sample}), owner=await open();
+  const submit=(key,settings)=>call('',owner,{...post,request_id:key},{},settings);
+  assert.equal((await submit('legacy-table-absent',taskCapacitySettings)).status,201);
+  sql.exec(capacityMigration());
+  sql.exec('UPDATE evo_mvp_capacity_pilot SET cleanup_exhausted=1');
+  assert.equal((await submit('legacy-flag-off',{})).status,201);
+  assert.equal((await submit('legacy-quota-invalid',{...taskCapacitySettings,EVO_VERIFIED_DB_QUOTA_BYTES:'unverified'})).status,201);
+  sample={size_after:975,served_by_primary:false};
+  assert.equal((await submit('legacy-replica',taskCapacitySettings)).status,201);
+  sample={};
+  assert.equal((await submit('legacy-no-metadata',taskCapacitySettings)).status,201);
+  assert.equal(pilotState(sql).generation,0);
+  assert.deepEqual(capacityRows(sql),[5,10]);
+});
+
+test('a failed write rolls back the task and recipients without claiming it was paused', async t=>{
+  const {sql,call,open}=fixture(t,{capacitySample:()=>({size_after:500,served_by_primary:true})}), owner=await open();
+  sql.exec(capacityMigration());
+  sql.exec("CREATE TRIGGER pressure_fixture BEFORE INSERT ON evo_mvp_task_recipients BEGIN SELECT RAISE(ABORT,'synthetic capacity I/O failure'); END;");
+  const before=pilotState(sql);
+  const failed=await call('',owner,post,{},taskCapacitySettings);
+  assert.equal(failed.status,503);
+  assert.deepEqual(failed.data,{error:'temporarily_unavailable'});
+  assert.deepEqual(capacityRows(sql),[0,0]);
+  assert.deepEqual(pilotState(sql),before);
+  sql.exec('DROP TRIGGER pressure_fixture');
+  assert.equal((await call('',owner,post,{},taskCapacitySettings)).status,201);
+  assert.deepEqual(capacityRows(sql),[1,2]);
+});
+
+test('a newer paused state wins a simultaneous stale resume, and a fresh sample can reopen', async t=>{
+  let race=false;
+  const {sql,call,open}=fixture(t,{
+    capacitySample:()=>({size_after:500,served_by_primary:true}),
+    observeSql(d,query) {
+      if(race && query.includes('SELECT 1 AS active FROM evo_mvp_task_sessions')) {
+        d.prepare('UPDATE evo_mvp_capacity_pilot SET generation=generation+1,paused=1,cleanup_exhausted=1,measured_at=?')
+          .run(Date.now());
+        race=false;
+      }
+    },
+  }), owner=await open();
+  sql.exec(capacityMigration());
+  race=true;
+  const refused=await call('',owner,post,{},taskCapacitySettings);
+  assert.deepEqual(refused.data,{error:'capacity_not_accepted',accepted:false});
+  assert.deepEqual(capacityRows(sql),[0,0]);
+  assert.equal(pilotState(sql).generation,1,'no stale state overwrite');
+  assert.equal((await call('',owner,post,{},taskCapacitySettings)).status,201);
+  assert.equal(pilotState(sql).generation,2);
+  assert.deepEqual(capacityRows(sql),[1,2]);
+});
+
+test('an expired-size sample cannot turn into a confirmed capacity rejection', async t=>{
+  let clockAdvance=0;
+  const {sql,call,open}=fixture(t,{capacitySample(query){
+    if(query.includes('SELECT p.generation,p.paused'))clockAdvance=6000;
+    return {size_after:975,served_by_primary:true};
+  }}), owner=await open();
+  sql.exec(capacityMigration());
+  sql.exec('UPDATE evo_mvp_capacity_pilot SET cleanup_exhausted=1');
+  const realNow=Date.now;
+  t.mock.method(Date,'now',()=>realNow()+clockAdvance);
+  const accepted=await call('',owner,post,{},taskCapacitySettings);
+  assert.equal(accepted.status,201);
+  assert.equal(pilotState(sql).generation,0);
+  assert.deepEqual(capacityRows(sql),[1,2]);
 });

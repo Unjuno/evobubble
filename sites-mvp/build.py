@@ -51,6 +51,7 @@ MIGRATIONS = {
  "0011_swarm_registry_scan.sql": "0016_swarm_registry_scan.sql",
  "0012_retire_quota_counters.sql": "0017_retire_quota_counters.sql",
  "0013_swarm_reply_counts.sql": "0019_swarm_reply_counts.sql",
+ "0014_capacity_pilot.sql": "0020_capacity_pilot.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_packaging_contract",ROOT/"packaging_contract.py")
 contract=importlib.util.module_from_spec(SPEC)
