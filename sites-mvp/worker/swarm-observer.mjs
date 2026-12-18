@@ -17,9 +17,9 @@ function observationWarning(event,reason,dimension) {
   // Log no request body, ticket, actor, group, or group membership.
   try { console.warn(JSON.stringify({event,reason,dimension})); } catch {}
 }
-function atCapacity(dimension) {
-  observationWarning('swarm_observation_skipped','capacity_limit',dimension);
-  return untrusted();
+function deferAtCapacity(dimension) {
+  observationWarning('swarm_observation_partial','capacity_limit',dimension);
+  return false;
 }
 
 function rosterKey(agents) { return JSON.stringify([...agents].sort()); }
@@ -158,7 +158,7 @@ export async function observeOrdinaryReply(db) {
             AND dst.expires_at>${CLOCK} AND dst.enrolled_at<=?`,
         observed_at-WINDOW,observed_at,REPLY_CAP+1,observed_at,observed_at)]:[]),
     ]);
-    if (!complete && raw.length>REPLY_CAP) throw atCapacity('events');
+    if (!complete && raw.length>REPLY_CAP) return deferAtCapacity('events');
     // Concurrent writes after the claim have a higher seq. They remain dirty;
     // private task records, content, likes and impressions are never read here.
     const events=raw.filter(r=>r.seq<=hi && Number.isSafeInteger(r.source_enrolled) &&
@@ -169,7 +169,7 @@ export async function observeOrdinaryReply(db) {
     try { ({candidates}=complete ? detectSwarmFromSpans(await readSwarmSpans(db,complete,getBatch),{observed_at})
       : detectSwarmCandidates(events,{observed_at})); }
     catch(error){
-      if(error instanceof RangeError&&error.message==='swarm_observation_too_large')throw atCapacity('detector');
+      if(error instanceof RangeError&&error.message==='swarm_observation_too_large')return deferAtCapacity('detector');
       throw error;
     }
     let registry=null, records=currentRows??[];
