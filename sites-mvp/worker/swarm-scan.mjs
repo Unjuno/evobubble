@@ -1,4 +1,4 @@
-import { detectSwarmCandidates, MVP_SWARM_LIMITS, detectSwarmFromSpans, collectSwarmReplyCounts, detectSwarmReplyCounts } from './swarm-detector.mjs';
+import { collectSwarmReplyCounts } from './swarm-detector.mjs';
 // Durably page ordinary interaction metadata; never read reply bodies or task rows.
 const RAW_PAGE=256, SPAN_PAGE=512, CHUNK=8;
 const NOW="(CAST(strftime('%s','now') AS INTEGER)*1000+CAST(substr(strftime('%f','now'),4,3) AS INTEGER))";
@@ -131,36 +131,6 @@ export async function advanceSwarmScan(db,claim,windowMs,tickRate,getBatch) {
     run.cut_ms>observed_at||run.hi>hi||run.hi<=consumed_seq||(run.done!==0&&run.done!==1))throw invalid();
   for(let i=0;i<CHUNK&&run.done===0;i++)run=await advancePage(db,getBatch,stmt,g,run,windowMs);
   return run.done ? {state:'complete',run} : {state:'pending'};
-}
-
-export async function readSwarmSpans(db,run,getBatch) {
-  const stmt=(sql,...p)=>db.prepare(sql).bind(...p);
-  // The finish checks a count as well as the continuation. A truncated
-  // response cannot be taken for a complete empty remainder.
-  const [[scope]]=await getBatch(db,[stmt(`SELECT ${NOW} AS clock,
-    (SELECT count(*) FROM evo_mvp_swarm_scan_pair WHERE run_id=?) AS expected`,run.run_id)]);
-  if(!scope||!Number.isSafeInteger(scope.clock)||!Number.isSafeInteger(scope.expected))throw invalid();
-  const spans=[]; let key=['',''],seen=0;
-  for(;;){
-    const [rows]=await getBatch(db,[stmt(`WITH page AS MATERIALIZED (
-      SELECT src,dst,min_at,max_at FROM evo_mvp_swarm_scan_pair
-      WHERE run_id=? AND (src,dst)>(?,?) ORDER BY src,dst LIMIT ${SPAN_PAGE}
-    ) SELECT p.*,a.agent_id AS src_live,z.agent_id AS dst_live FROM page p
-      LEFT JOIN evo_mvp_agents a ON a.agent_id=p.src AND a.revoked_at IS NULL
-        AND a.enrolled_at<=? AND a.expires_at>?
-      LEFT JOIN evo_mvp_agents z ON z.agent_id=p.dst AND z.revoked_at IS NULL
-        AND z.enrolled_at<=? AND z.expires_at>? ORDER BY p.src,p.dst`,
-      run.run_id,...key,run.cut_ms,scope.clock,run.cut_ms,scope.clock)]);
-    for(const row of rows){
-      if(typeof row.src!=='string'||typeof row.dst!=='string'||row.src<key[0]||
-       (row.src===key[0]&&row.dst<=key[1]))throw invalid();
-      key=[row.src,row.dst];seen++;
-      if(row.src_live&&row.dst_live)spans.push({from:row.src,to:row.dst,first:row.min_at,last:row.max_at});
-    }
-    if(rows.length<SPAN_PAGE)break;
-  }
-  if(seen!==scope.expected)throw invalid();
-  return spans;
 }
 
 export async function readSwarmReplyCounts(db,run,getBatch) {

@@ -54,7 +54,7 @@
     "sha256": "fdb256a770ee4b7883dc342340a29c75662142f569fcc2cb1eaa0f159d0cee43"
   },
   "worker/swarm-observer.mjs": {
-    "sha256": "4ec02fa75976709bc5077171d711de7a1e7d069cdfebb7b6196ccaa14c438c2a"
+    "sha256": "68791e20bbaa8cc2b146b3dfa243c2798dd8b3366b5a5fcd35ce864b02a47adc"
   },
   "drizzle/0006_swarm_ticks.sql": {
     "sha256": "9a9505617ad2914e56aa97c46e85be5392cb8cf7e05d9f1dc25fc8f648e1cb03"
@@ -75,7 +75,7 @@
     "sha256": "c97ad2bf1d8e9e5c1486ce3544bbf29ea1b68e405b698c129ff6d1e4000da624"
   },
   "worker/swarm-scan.mjs": {
-    "sha256": "546cb419e5d2c4559845faed227fd8534797473bcd37354a812a69f2bb0f560b"
+    "sha256": "1c06b6ca5ce5d6ccf561e731d203364931954671f5d9d5d8f40797300a8e7533"
   },
   "drizzle/0009_task_reply_page_index.sql": {
     "sha256": "6a6531f81ddf55f1adef7eb9528a853043f9ccb06c2ce8db1f648da0b0a3c845"
