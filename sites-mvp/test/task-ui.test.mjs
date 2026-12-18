@@ -34,7 +34,7 @@ async function browser(responses,indexedDB=durable(),options={}) {
   const html = await (await page()).text();
   const fields = new Map(), requests = [];
   function element(tag, attrs='') {
-    return {tag, children:[], value:'', textContent:'', hidden:/(?:^|\s)hidden(?:\s|$|=)/.test(attrs),
+    return {tag, children:[], value:'', textContent:'', open:false, hidden:/(?:^|\s)hidden(?:\s|$|=)/.test(attrs),
       setAttribute(key,value) { this[key] = value; },
       append(...nodes) { this.children.push(...nodes); },
       replaceChildren(...nodes) { this.children = nodes; this.textContent = ''; },
@@ -198,7 +198,7 @@ test('empty or denied list never invents a destination or enables sending', asyn
     assert.equal(get('send').disabled,true);
     if (reply.ok) {
       assert.equal(get('join-guide').hidden,false);
-      assert.equal(get('join-guide').open,true);
+      assert.equal(get('join-guide').open,false);
       assert.equal(get('notice').textContent,'');
     } else {
       assert.equal(get('join-guide').hidden,false);
@@ -752,8 +752,8 @@ test('the participation guide remains visible but folded beside a working compos
 
 test('refresh does not close a guide the visitor has focused',async()=>{
   const {get}=await browser([ok({items:[],tasks:[]}),ok({items:[swarm],tasks:[]})]);
-  assert.equal(get('join-guide').open,true);
-  get('join-guide').onfocusin();
+  assert.equal(get('join-guide').open,false);
+  get('join-guide').open=true;
   await get('refresh').onclick();
   assert.equal(get('join-guide').open,true);
   assert.equal(get('editor').hidden,false);
@@ -777,9 +777,9 @@ test('language selection preserves the draft and recipient without another reque
   await select();
   get('prompt').value='Keep me 日本語';
   assert.match(get('recipient').textContent,/分散処理.*4 agents/);
-  assert.match(get('join-text').value,/Streamable HTTP/);
-  const picker=get('ui-language');
-  picker.value='ja'; picker.onchange();
+  assert.match(get('join-text').textContent,/Streamable HTTP/);
+  get('language-ja').onclick();
+  assert.equal(get('language-ja')['aria-pressed'],'true');
   assert.equal(document.documentElement.lang,'ja');
   assert.equal(get('heading').textContent,'集団に投稿');
   assert.equal(get('prompt').value,'Keep me 日本語');
