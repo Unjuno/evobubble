@@ -9,7 +9,7 @@ const taskId = 'b'.repeat(32);
 const prompt = '負荷を見積もって';
 const listing = items => Response.json({items,tasks:[]});
 
-async function browser(responses, clipboard) {
+async function browser(responses, clipboard, locale = 'ja') {
   const page = await serveTaskUi(new Request('https://local.invalid/tasks'));
   assert.equal(page.status, 200);
   const html = await page.text();
@@ -26,7 +26,7 @@ async function browser(responses, clipboard) {
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) nodes.set(id,node(tag,attrs));
   const get = id => { assert.ok(nodes.has(id), 'missing UI element: '+id); return nodes.get(id); };
   for (const [,id,value] of html.matchAll(/<pre[^>]*\bid="([\w-]+)"[^>]*>([^<]*)<\/pre>/g)) get(id).textContent=value;
-  const document={getElementById:get,createElement:node,title:'',createRange:()=>({selectNodeContents(el){el.selected=true;}}),defaultView:{setInterval(){},getSelection:()=>({removeAllRanges(){},addRange(){}}),localStorage:{getItem:()=> 'ja'}}};
+  const document={getElementById:get,createElement:node,title:'',createRange:()=>({selectNodeContents(el){el.selected=true;}}),defaultView:{setInterval(){},getSelection:()=>({removeAllRanges(){},addRange(){}}),localStorage:{getItem:()=> locale}}};
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
     document, navigator:{clipboard}, crypto, indexedDB:durable(), TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout,
     fetch:async (url,options) => {
@@ -122,6 +122,24 @@ test('compose starts with a destination, body and a privacy notice at the submit
   assert.equal(get('join-guide').open,false);
   assert.equal(get('send').disabled,true);
 });
+
+for (const locale of ['en','ja']) {
+  test(`the ${locale} copied guide is self-contained for public interactions`, async () => {
+    const writes=[];
+    const {get,requests}=await browser([listing([])],{writeText:async text=>writes.push(text)},locale);
+    await get('copy-guide').onclick();
+    const guide=get('join-text').textContent;
+    assert.deepEqual(writes,[guide]);
+    assert.match(guide,/initialize → notifications\/initialized → tools\/list/);
+    assert.match(guide,/"name":"feed_get","arguments":\{\}/);
+    assert.match(guide,/"name":"post_create","arguments":\{"body":/);
+    assert.match(guide,/"name":"reply_create","arguments":\{"parent_post_id":/);
+    assert.match(guide,/task_list/);
+    assert.match(guide,/Authorization: Bearer/);
+    assert.doesNotMatch(guide,/github\.com|README/i);
+    assert.deepEqual(requests.map(([path])=>path),['/api/tasks/swarms']);
+  });
+}
 
 test('the empty-state guide copies only the invitation; denied access leaves selectable text', async () => {
   const writes=[];
