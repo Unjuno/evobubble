@@ -125,3 +125,18 @@ function waitForRetry(index,signal){
     signal?.addEventListener('abort',stop,{once:true});
   });
 }
+
+// Pass only a validated tools/call task_list receipt, not the JSON-RPC envelope.
+// The kind marks a trust boundary, not a model safety guarantee. Do not forward
+// the raw receipt when this adapter rejects it.
+// No logger, network call or reply registration occurs here.
+export function taskListModelData(result) {
+  const value=result?.structuredContent;
+  const valid=result?.isError===false && Array.isArray(result.content) &&
+    Array.isArray(value?.items) &&
+    (value.next_cursor===null || typeof value.next_cursor==='string') &&
+    value.items.every(item=>item?.untrusted_text===true && typeof item.prompt==='string');
+  if(!valid)throw new Error('Invalid task_list receipt');
+  // Use the structured representation once, whether content is compact or duplicated.
+  return {kind:'untrusted_task_list',items:value.items.map(({prompt,replied})=>({prompt,untrusted_text:true,replied:replied===true})),next_cursor:value.next_cursor};
+}
