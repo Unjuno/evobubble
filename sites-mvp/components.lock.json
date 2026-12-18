@@ -51,7 +51,7 @@
     "sha256": "4f93dc1e3d634f3cb2edcaa572be71e1281a0299f488b197d5178bb8a8b1c81d"
   },
   "worker/task-ui.mjs": {
-    "sha256": "fdb256a770ee4b7883dc342340a29c75662142f569fcc2cb1eaa0f159d0cee43"
+    "sha256": "7cfb6f96ffa9239d2666e83d23215abaaf414c69e22f65b27fc9cac47ae7b576"
   },
   "worker/swarm-observer.mjs": {
     "sha256": "68791e20bbaa8cc2b146b3dfa243c2798dd8b3366b5a5fcd35ce864b02a47adc"

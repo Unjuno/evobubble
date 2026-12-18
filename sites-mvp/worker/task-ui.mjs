@@ -13,7 +13,9 @@ function taskClient() {
   const choices = el('choices'), editor = el('editor'), recipient = el('recipient');
   const more = el('more-swarms'), moreStatus = el('swarms-status');
   const moreReplies = el('more-replies');
-  let replyCursor = null, replyCount = 0;
+  let replyCursor = null, replyCount = 0, replyTail = null, threadReady = false;
+  let auditCursor = null, auditEnd = null, ticks = 0;
+  const displayedReplies = new Map();
   const endpoint = '/api/tasks';
   const stamp = ms => new Intl.DateTimeFormat('ja-JP', {
     month:'numeric', day:'numeric', hour:'2-digit', minute:'2-digit'
@@ -171,7 +173,8 @@ function taskClient() {
     el('question').textContent = '';
     el('meta').textContent = '';
     el('replies').replaceChildren();
-    replyCursor = null; replyCount = 0;
+    replyCursor = null; replyCount = 0; replyTail = null; threadReady = false;
+    auditCursor = auditEnd = null; ticks = 0; displayedReplies.clear();
     moreReplies.hidden = true; moreReplies.disabled = false;
   }
 
@@ -203,6 +206,7 @@ function taskClient() {
       const group = swarms.find(s => s.swarm_id === data.swarm_id && s.revision === data.revision);
       el('meta').textContent = (group ? group.label + ' ・ ' : '') + stamp(data.created_at);
       appendReplies(data);
+      threadReady = true;
     } catch (error) {
       if (version !== readVersion) return;
       clearThread();
@@ -216,42 +220,76 @@ function taskClient() {
     }
   }
 
-  function appendReplies(data) {
+  function appendReplies(data, reconcile = false, after = replyCursor) {
     const rows = data.replies.map(reply => {
       const row = node('li');
       row.append(node('strong', reply.author), node('small',stamp(reply.created_at)+(reply.correction_revision>0?' · 訂正済み':'')), node('p', reply.body));
-      return row;
+      return {row,reply};
     });
     const next = data.next_reply_cursor ?? null;
     if (next !== null) {
       const parts = typeof next === 'string' && /^(0|[1-9][0-9]{0,15})\.([a-f0-9]{32})$/.exec(next);
       if (!parts || !Number.isSafeInteger(Number(parts[1])) || rows.length === 0) throw new Error('reply_cursor');
-      if (replyCursor) {
-        const [previousAt, previousId] = replyCursor.split('.');
+      if (after) {
+        const [previousAt, previousId] = after.split('.');
         if (Number(parts[1]) < Number(previousAt) ||
             (Number(parts[1]) === Number(previousAt) && parts[2] <= previousId)) throw new Error('reply_cursor');
       }
     }
-    el('replies').append(...rows);
-    replyCount += rows.length;
-    replyCursor = next;
-    moreReplies.hidden = next === null;
+    const atOrAfter = (reply, boundary) => {
+      if (!reply || !boundary) return false;
+      const [at,id] = boundary.split('.');
+      return reply.created_at>Number(at) || (reply.created_at===Number(at) && reply.id>=id);
+    };
+    let added = 0;
+    for (const {row,reply} of rows) {
+      if (reconcile && atOrAfter(reply,auditEnd) && reply.created_at+'.'+reply.id!==auditEnd) break;
+      if (validId(reply.id)) {
+        if (displayedReplies.has(reply.id)) continue;
+        displayedReplies.set(reply.id,{row,at:reply.created_at,id:reply.id});
+      } else if (reconcile) continue;
+      if (!reconcile) el('replies').append(row);
+      added++;
+    }
+    if (reconcile) {
+      auditCursor = next && auditEnd && !atOrAfter(data.replies.at(-1),auditEnd) ? next : null;
+      if (!auditCursor) auditEnd = null;
+      if (added) el('replies').replaceChildren(...[...displayedReplies.values()]
+        .sort((a,b)=>a.at-b.at || (a.id<b.id?-1:1)).map(item=>item.row));
+    }
+    replyCount += added;
+    const tail = data.replies.at(-1);
+    if (!reconcile && tail && validId(tail.id) && Number.isSafeInteger(tail.created_at) && tail.created_at >= 0)
+      replyTail = tail.created_at + '.' + tail.id;
+    if (!reconcile) replyCursor = next;
+    moreReplies.hidden = replyCursor === null;
     el('reply-state').textContent = replyCount
-      ? replyCount + (next ? ' 件の返信を表示中' : ' 件の返信') : 'まだ返信はありません。時間をおいて更新してください。';
+      ? replyCount + (replyCursor ? ' 件の返信を表示中' : ' 件の返信') : 'まだ返信はありません。時間をおいて更新してください。';
   }
 
-  async function loadMoreReplies() {
-    const id=current, cursor=replyCursor, version=readVersion;
-    if (!id || !cursor || moreReplies.disabled) return;
+  async function loadMoreReplies(automatic = false) {
+    const id=current, version=readVersion;
+    const visible = () => !document.hidden && !el('inbox').hidden && !el('thread').hidden;
+    if (!id || !threadReady || moreReplies.disabled || (automatic && !visible()) || (!automatic && !replyCursor)) return;
+    // The timestamp/ID order cannot guarantee append order. Periodically
+    // reconcile one page, including replies inserted behind the visible tail.
+    const reconcile = automatic && ++ticks % 5 === 0;
+    if (reconcile && !auditCursor) auditEnd = replyTail;
+    const cursor = reconcile ? auditCursor : (replyCursor ?? (automatic ? replyTail : null));
     moreReplies.disabled = true;
     try {
-      const data=await call('/'+id+'?cursor='+encodeURIComponent(cursor));
-      if (version !== readVersion) return;
+      const data=await call('/'+id+(cursor?'?cursor='+encodeURIComponent(cursor):''));
+      if (version !== readVersion || (automatic && !visible())) return;
       if (data.id !== id || !Array.isArray(data.replies)) throw new Error('detail');
-      appendReplies(data);
+      appendReplies(data,reconcile,cursor);
     } catch (error) {
       if (version !== readVersion) return;
-      el('reply-state').textContent = failure(error, '続きの返信を取得できませんでした。もう一度お試しください。');
+      if (automatic && (error.status===403 || error.status===404)) {
+        clearThread();
+        tasks = tasks.filter(task=>task.id!==id);
+        history();
+        el('reply-state').textContent = 'この投稿は開けません。投稿したブラウザで確認してください。';
+      } else if (!automatic) el('reply-state').textContent = failure(error, '続きの返信を取得できませんでした。もう一度お試しください。');
     } finally {
       if (version === readVersion) moreReplies.disabled = false;
     }
@@ -538,8 +576,9 @@ function taskClient() {
   });
   el('refresh').addEventListener('click', () => load());
   more.addEventListener('click', loadMore);
-  moreReplies.addEventListener('click', loadMoreReplies);
+  moreReplies.addEventListener('click', () => loadMoreReplies());
   el('reload').addEventListener('click', () => open(current));
+  document.defaultView?.setInterval(() => loadMoreReplies(true), 12_000);
   el('copy-guide').addEventListener('click', async () => {
     const invitation = el('join-text'), status = el('copy-status');
     try {
