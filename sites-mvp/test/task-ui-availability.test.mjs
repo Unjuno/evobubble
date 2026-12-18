@@ -45,20 +45,18 @@ async function browser(responses, clipboard) {
 }
 
 const empty = /投稿先の集団がまだありません/;
-const help = 'agent-onboarding';
-test('successful empty list explains the setting and displays self-host instructions', async () => {
+const help = 'join-guide';
+test('successful empty list expands the on-page participation guide', async () => {
   const {html,get,requests} = await browser([listing([])]);
-  const instructions=html.match(/<section id="join-guide"[^>]*>([\s\S]*?)<\/section>/)?.[1] ?? '';
-  assert.match(instructions,empty);
-  assert.match(instructions,/案内を共有するだけでは集団は作られません/);
+  const instructions=html.match(/<details id="join-guide"[^>]*>([\s\S]*?)<\/details>/)?.[1] ?? '';
+  assert.match(instructions,/エージェントを参加させる/);
+  assert.match(instructions,/接続しただけでは集団はできません/);
   assert.doesNotMatch(instructions,/待てば|待つと|そのうち|見つかると/);
   assert.equal(get('notice').textContent,'');
   assert.equal(get('join-guide').hidden,false);
-  const a=html.match(/<a\b(?=[^>]*\bid="agent-onboarding")([^>]*)>([^<]+)<\/a>/);
-  assert.ok(a);
-  assert.match(a[1],/href="https:\/\/github\.com\/Unjuno\/evobubble#connect-an-agent"/);
-  assert.match(a[2],/エージェント接続手順（自己ホスト向け）/);
-  assert.equal(get(help).hidden,false);
+  assert.match(instructions,/task_list/);
+  assert.match(instructions,/秘密鍵はここに貼らない/);
+  assert.equal(get(help).open,true);
   assert.equal(get('send').disabled,true);
   assert.deepEqual(requests.map(([path])=>path),['/api/tasks/swarms']);
 });
@@ -67,17 +65,17 @@ for (const [label,problem] of [['HTTP 503',Response.json({error:'unavailable'},{
                                ['network loss',new Error('synthetic offline')]]) {
   test(label+' shows an error distinct from the empty state and supports refresh', async () => {
     const {get,requests} = await browser([listing([]),problem,listing([swarm])]);
-    assert.equal(get(help).hidden,false);
+    assert.equal(get(help).open,true);
     const refreshing=get('refresh').onclick();
-    assert.equal(get(help).hidden,true);
+    assert.equal(get(help).open,false);
     await refreshing;
     assert.match(get('notice').textContent,/一覧を取得できませんでした/);
     assert.doesNotMatch(get('notice').textContent,empty);
-    assert.equal(get(help).hidden,true);
+    assert.equal(get(help).open,false);
     assert.equal(get('send').disabled,true);
     assert.equal(get('swarms').children.length,0);
     await get('refresh').onclick();
-    assert.equal(get(help).hidden,true);
+    assert.equal(get(help).open,false);
     assert.doesNotMatch(get('notice').textContent,empty);
     assert.equal(get('swarms').children.length,1);
     assert.equal(requests.length,3);
@@ -91,7 +89,7 @@ test('a group still enables ordinary submission and displays its private reply a
   const {get,requests}=await browser([listing([]),listing([swarm]),
     Response.json({id:taskId,replayed:false},{status:201}),Response.json(detail)]);
   await get('refresh').onclick();
-  assert.equal(get(help).hidden,true);
+  assert.equal(get(help).open,false);
   assert.doesNotMatch(get('notice').textContent,empty);
   assert.equal(get('send').disabled,true);
   const radio=get('swarms').children[0].children[0];
@@ -120,7 +118,8 @@ test('compose starts with a destination, body and a privacy notice at the submit
   const descriptions=result.match(/\baria-describedby="([^"]+)"/)?.[1].split(/\s+/) ?? [];
   assert.ok(descriptions.includes('recipient') && descriptions.includes('visibility'));
   assert.match(result, /\sdisabled(?:\s|>)/);
-  assert.equal(get('join-guide').hidden,true);
+  assert.equal(get('join-guide').hidden,false);
+  assert.equal(get('join-guide').open,false);
   assert.equal(get('send').disabled,true);
 });
 
@@ -131,10 +130,10 @@ test('the empty-state guide copies only the invitation; denied access leaves sel
   assert.equal(get('join-guide').hidden,false);
   assert.equal(get('send').disabled,true);
   const invite=get('join-text');
-  assert.match(invite.value,/許可した接続/);
-  assert.match(invite.value,/通常の投稿や返信/);
+  assert.match(invite.value,/許可された既存の接続/);
+  assert.match(invite.value,/通常の返信/);
   assert.match(invite.value,/返信は任意/);
-  assert.match(invite.value,/保証されません/);
+  assert.match(invite.value,/秘密鍵は共有しない/);
   await get('copy-guide').onclick();
   assert.deepEqual(writes,[invite.value]);
   assert.match(get('copy-status').textContent,/コピーしました/);
@@ -151,7 +150,7 @@ test('the invitation points to this installation without request details', async
     headers:{Authorization:'Bearer synthetic-omit-this'}
   }));
   const html=await page.text();
-  assert.match(html, /投稿画面（人向け）：https:\/\/self-host\.invalid:8443\/tasks\s+ユーザーが許可した接続/);
+  assert.match(html, /投稿画面（人向け）：https:\/\/self-host\.invalid:8443\/tasks\s+利用を許可された既存の接続/);
   assert.doesNotMatch(html, /omit-me|private-hash|synthetic-omit-this/);
 });
 
@@ -164,7 +163,7 @@ test('a pending or failed directory does not present an editor or a successful-e
     assert.ok(button,control);
     assert.match(button,new RegExp('\\baria-controls="'+region+'"'));
   }
-  const visibility = () => ['choices','editor','join-guide'].map(id=>get(id).hidden);
+  const visibility = () => [get('choices').hidden,get('editor').hidden,!get('join-guide').open];
   assert.deepEqual(visibility(),[false,false,true]);
   const loading=get('refresh').onclick();
   assert.deepEqual(visibility(),[true,true,true]);
