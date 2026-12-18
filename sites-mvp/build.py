@@ -66,10 +66,18 @@ def components():
     return {n:contract.read(ROOT,n,pin["sha256"]) for n,pin in sorted(lock.items())}
 
 
+# These worker modules intentionally import only the detector APIs they call.
+# Every named import remains pinned to an exact ordered tuple.
+IMPORT_SUBSETS = {
+    ("swarm-scan.mjs", "swarm-detector.mjs"): ("collectSwarmReplyCounts",),
+    ("swarm-observer.mjs", "swarm-detector.mjs"): ("MVP_SWARM_LIMITS", "collectSwarmReplyCounts", "detectSwarmReplyCounts"),
+}
+
+
 def strip_imports(code, expected, source):
     imports = IMPORT.findall(code)
     if (len(imports) != len(expected) or {name for _,name in imports} != expected or
-        any(tuple(part.strip() for part in names.split(",")) != MODS[name]
+        any(tuple(part.strip() for part in names.split(",")) != IMPORT_SUBSETS.get((source, name), MODS[name])
             for names,name in imports)):
         raise ValueError(f"Unexpected MVP component imports in {source}")
     return IMPORT.sub("",code)
