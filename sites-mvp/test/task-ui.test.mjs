@@ -758,3 +758,12 @@ test('refresh does not close a guide the visitor has focused',async()=>{
   assert.equal(get('join-guide').open,true);
   assert.equal(get('editor').hidden,false);
 });
+
+test('the two task views keep their existing controls inside the mineral layout',async()=>{
+  const html=await (await page()).text();
+  assert.match(html,/Quiet mineral surround/);
+  assert.match(html,/#compose\{grid-template-columns:minmax\(0,1fr\)\}/);
+  assert.match(html,/<details id="join-guide"/);
+  assert.match(html,/<section id="inbox"/);
+  assert.match(html,/#replies p,#question\{max-width:68ch\}/);
+});

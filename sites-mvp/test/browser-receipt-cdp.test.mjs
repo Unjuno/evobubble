@@ -157,7 +157,23 @@ const base='https://127.0.0.1:'+server.address().port;
   await eventually(()=>p.evaluate("!document.getElementById('send').disabled"),'restore a scoped draft');
  };
  const click=(p,selector)=>p.evaluate(`document.querySelector(${JSON.stringify(selector)}).click()`);
- await navigate(page);await draft(page,phrase);
+ await navigate(page);
+ for(const width of [320,390,1180]){
+  await page.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<400});
+  assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"),true);
+  assert.equal(await page.evaluate("getComputedStyle(document.querySelector('#swarms span')).overflowWrap"),'anywhere');
+  assert.equal(await page.evaluate("!document.querySelector('#join-guide').open && !document.querySelector('#editor').hidden"),true);
+ }
+ await page.call('Emulation.clearDeviceMetricsOverride');
+ await page.call('Page.bringToFront');
+ await page.evaluate("document.querySelector('#guide-title').focus()");
+ assert.equal(await page.evaluate("document.activeElement.id"),'guide-title');
+ for(const type of ['rawKeyDown','char','keyUp']) await page.call('Input.dispatchKeyEvent',{
+  type,key:'Enter',code:'Enter',windowsVirtualKeyCode:13,nativeVirtualKeyCode:13,...(type==='char'?{text:'\r',unmodifiedText:'\r'}:{})
+ });
+ await eventually(()=>page.evaluate("document.querySelector('#join-guide').open"),'expand the participation guide from the keyboard');
+ assert.equal(await page.evaluate("document.querySelector('#copy-guide').compareDocumentPosition(document.querySelector('.join-steps')) & Node.DOCUMENT_POSITION_FOLLOWING"),4);
+ await draft(page,phrase);
  await click(page,'#send');
  await eventually(()=>page.evaluate("/未確認|不明/.test(document.getElementById('notice').textContent)"),'display ambiguous receipt');
  assert.equal(amount(),1);assert.equal(pinCount(),2);
