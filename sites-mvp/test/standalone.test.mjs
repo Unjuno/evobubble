@@ -10,7 +10,7 @@ const root=fileURLToPath(new URL('../',import.meta.url));
 const migrations=[
   '0000_mvp_ticket_auth.sql','0001_mvp_posts.sql','0002_mvp_signals.sql',
   '0003_mvp_replies.sql','0004_swarms.sql','0005_tasks.sql','0006_swarm_ticks.sql','0007_swarm_provenance.sql','0008_task_reply_corrections.sql',
-  '0009_task_reply_page_index.sql','0010_swarm_scan.sql','0011_swarm_registry_scan.sql','0012_retire_quota_counters.sql',
+  '0009_task_reply_page_index.sql','0010_swarm_scan.sql','0011_swarm_registry_scan.sql','0012_retire_quota_counters.sql','0013_swarm_reply_counts.sql',
 ];
 
 test('fresh installation has a reproducible, identity-free bundle and a working synthetic task loop', t => {
@@ -27,7 +27,7 @@ test('fresh installation has a reproducible, identity-free bundle and a working 
   const compiled=run('--worker-only','worker');
   assert.equal(compiled.worker_sha256,first.worker_sha256);
   assert.deepEqual(Object.values(compiled.mapped_additive_migrations),migrations.map(name=>
-    String(name==='0008_task_reply_corrections.sql'?18:Number(name.slice(0,4))+5).padStart(4,'0')+name.slice(4)));
+    String(name==='0008_task_reply_corrections.sql'?18:name==='0013_swarm_reply_counts.sql'?19:Number(name.slice(0,4))+5).padStart(4,'0')+name.slice(4)));
   const dir=join(work,'first');
   const expected=['dist/server/index.js','operator/swarm-registry.mjs','operator/capacity.mjs',
     ...migrations.map(name=>'dist/drizzle/'+name)].sort();

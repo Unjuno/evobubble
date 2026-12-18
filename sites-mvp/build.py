@@ -19,8 +19,8 @@ MODS = {
  "task-agent.mjs": ("TASK_AGENT_TOOLS","prepareTaskAgent","finishTaskAgent"),
  "task-http.mjs": ("serveTaskHttp",),
  "task-ui.mjs": ("serveTaskUi",),
- "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS","detectSwarmFromSpans"),
- "swarm-scan.mjs": ("hasSwarmScan","advanceSwarmScan","readSwarmSpans"),
+ "swarm-detector.mjs": ("detectSwarmCandidates","MVP_SWARM_LIMITS","detectSwarmFromSpans","collectSwarmReplyCounts","detectSwarmReplyCounts"),
+ "swarm-scan.mjs": ("hasSwarmScan","advanceSwarmScan","readSwarmSpans","readSwarmReplyCounts","swarmReplyCountsState"),
  "swarm-continuity.mjs": ("planSwarmContinuity",),
  "swarm-registry-scan.mjs": ("registryScanAvailable","advanceRegistryScan","readRelatedSwarmRegistry","completeRegistryFence"),
  "swarm-observer.mjs": ("observeOrdinaryReply","observePendingSwarm"),
@@ -32,6 +32,7 @@ COMPONENT_DEPS = {
         "task-http.mjs","swarm-detector.mjs","swarm-continuity.mjs","post-feed.mjs","rank.mjs"
     )
 }
+COMPONENT_DEPS["swarm-scan.mjs"] = {"swarm-detector.mjs"}
 COMPONENT_DEPS["swarm-observer.mjs"] = {"swarm-detector.mjs","swarm-continuity.mjs","swarm-scan.mjs","swarm-registry-scan.mjs"}
 IMPORT = re.compile(r"^import \{ ([^\n{}]+) \} from '\./([^'\n]+)';$",re.M)
 
@@ -49,6 +50,7 @@ MIGRATIONS = {
  "0010_swarm_scan.sql": "0015_swarm_scan.sql",
  "0011_swarm_registry_scan.sql": "0016_swarm_registry_scan.sql",
  "0012_retire_quota_counters.sql": "0017_retire_quota_counters.sql",
+ "0013_swarm_reply_counts.sql": "0019_swarm_reply_counts.sql",
 }
 SPEC=importlib.util.spec_from_file_location("sites_packaging_contract",ROOT/"packaging_contract.py")
 contract=importlib.util.module_from_spec(SPEC)

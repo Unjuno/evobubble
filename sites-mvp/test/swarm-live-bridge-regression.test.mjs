@@ -1336,3 +1336,47 @@ test('a post-claim reply cannot displace the tie-boundary event in a legacy samp
   assert.equal(markers.consumed_seq,0);
   assert.equal(markers.lease_until,0);
 });
+
+for(const durable of [false,'registry']){
+  test('six actors form one group from 30 mutual replies ('+String(durable)+')',needsBuild,async t=>{
+    const b=await setup(t,true,durable), {ids}=addCapacityFixture(b,6), tx=b.sql.prepare(
+      'INSERT INTO evo_mvp_replies(id,parent_post_id,agent_id,request_id,body,created_at) VALUES(?,?,?,?,?,?)');
+    let i=30000;
+    for(let a=0;a<6;a++)for(let c=a+1;c<6;c++)for(const [from,to] of [[a,c],[c,a]]){
+      const id=hex(++i);
+      tx.run(id,hex(to+10000),ids[from],id,'Synthetic mutual reply',b.now()-1);
+    }
+    const w=await b.load(); await w.scheduled('*/5 * * * *');
+    assert.equal(b.count(),30);
+    const v=await b.directory();assert.equal(v.length,1);assert.equal(v[0].member_count,6);
+    assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,30);
+    assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+  });
+}
+test('dyad reversal persists across a durable page and lease boundary with equal wall times',needsBuild,async t=>{
+  const b=await setup(t,true,'registry'), at=b.now()-1;
+  b.sql.exec('BEGIN');
+  for(let i=0;i<2047;i++)b.seed(0,0,at);
+  b.seed(0,1,at);b.seed(1,0,at);b.seed(0,1,at);b.seed(1,0,at);
+  b.sql.exec('COMMIT');
+  const w=await b.load(); await w.scheduled('*/5 * * * *');
+  assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,0);
+  assert.deepEqual(b.groups(),[]);
+  await (await b.load()).scheduled('*/5 * * * *');
+  assert.equal((await b.directory())[0].member_count,2);
+  assert.equal(b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get().consumed_seq,2051);
+  assert.deepEqual(b.sql.prepare('PRAGMA foreign_key_check').all(),[]);
+});
+
+test('a partial reply count migration cannot advance even the small raw observation path',needsBuild,async t=>{
+ const b=await setup(t,true,'registry');
+ b.sql.exec('DROP TABLE evo_mvp_swarm_count_pair');
+ b.partialPair();
+ const w=await b.load();
+ assert.equal((await b.emit('count_schema_partial',w)).replayed,false);
+ assert.equal(b.count(),4);
+ await assert.rejects(w.scheduled('*/5 * * * *'),/swarm_schedule_failed/);
+ const mark=b.sql.prepare('SELECT consumed_seq FROM evo_mvp_swarm_ticks').get();
+ assert.ok(!mark||mark.consumed_seq===0);
+ assert.deepEqual(b.groups(),[]);
+});
