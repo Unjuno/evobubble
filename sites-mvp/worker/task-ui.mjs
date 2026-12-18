@@ -949,6 +949,16 @@ main:has(#inbox:not([hidden])) #join-guide:not([open]) summary:hover{color:#f1ff
 #participation #join-text{margin:0;max-width:68ch;min-height:0;padding:13px 14px;white-space:pre-wrap;overflow-wrap:anywhere;overflow:visible;font:inherit;font-size:14px;line-height:1.65;color:#eef9f9;background:#203e4b;border-inline-start:2px solid #87adb0;user-select:text}
 #participation :focus-visible{outline-color:#b7ebec}
 @media(max-width:360px){#participation #copy-guide{width:auto}}
+
+/* Keep the closed guide to one control row without reducing tap targets. */
+#participation{display:grid;grid-template-columns:minmax(0,max-content) minmax(0,max-content);gap:3px 10px;align-items:start}
+#participation>:is(h2,p),#participation #join-guide[open]{grid-column:1/-1}
+#participation #copy-guide{margin:0;justify-self:start;min-width:0;max-width:100%;white-space:normal}
+#participation #join-guide summary{max-width:100%;overflow-wrap:anywhere}
+#participation #copy-status:empty{display:none}
+@media(max-width:360px){
+ #participation{grid-template-columns:minmax(0,1fr) minmax(0,.75fr)}
+}
 </style>
 </head>
 <body>

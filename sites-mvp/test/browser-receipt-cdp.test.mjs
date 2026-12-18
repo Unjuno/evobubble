@@ -164,6 +164,10 @@ const base='https://127.0.0.1:'+server.address().port;
  for(const width of [320,390,1180]){
   await page.call('Emulation.setDeviceMetricsOverride',{width,height:900,deviceScaleFactor:1,mobile:width<400});
   assert.equal(await page.evaluate("document.documentElement.scrollWidth <= innerWidth"),true);
+  if(width>=390){
+   assert.equal(await page.evaluate("Math.abs(document.querySelector('#copy-guide').getBoundingClientRect().top-document.querySelector('#guide-title').getBoundingClientRect().top)<2"),true);
+  }
+  assert.equal(await page.evaluate("['#copy-guide','#guide-title'].every(s=>document.querySelector(s).getBoundingClientRect().height>=44)"),true);
   assert.equal(await page.evaluate("getComputedStyle(document.querySelector('#swarms span')).overflowWrap"),'anywhere');
   assert.equal(await page.evaluate("!document.querySelector('#join-guide').open && getComputedStyle(document.querySelector('#editor')).display==='none'"),true);
  }
