@@ -44,7 +44,8 @@ async function browser(responses,indexedDB=durable()) {
   }
   for (const [,tag,attrs,id] of html.matchAll(/<(\w+)([^>]*\bid="([\w-]+)"[^>]*)>/g)) fields.set(id,element(tag,attrs));
   const get = id => { assert.ok(fields.has(id), id); return fields.get(id); };
-  const document = {getElementById:get,createElement:element};
+  const document = {getElementById:get,createElement:element,hidden:false};
+  let poll;
   async function fetch(url, opts) {
     requests.push({url, ...opts});
     const r = responses.shift();
@@ -59,7 +60,7 @@ async function browser(responses,indexedDB=durable()) {
     return r;
   }
   vm.runInNewContext(html.match(/<script nonce="[^"]+">([\s\S]*?)<\/script>/)[1], {
-    document, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout
+    document, fetch, crypto, indexedDB, TextEncoder, AbortSignal, URL, Intl, setTimeout, clearTimeout, setInterval(fn) { poll=fn; }
   });
   await new Promise(resolve => setImmediate(resolve));
   const submit = async () => {
@@ -73,7 +74,7 @@ async function browser(responses,indexedDB=durable()) {
     get('prompt').value = task.prompt;
     await get('prompt').oninput();
   };
-  return {get,requests,submit,select};
+  return {get,requests,submit,select,document,tick:()=>poll()};
 }
 
 
@@ -699,4 +700,30 @@ test('older history appends without dropping any row or the unsent draft; failed
   assert.equal(get('history').children.length,21);
   assert.equal(get('more-history').hidden,true);
   assert.equal(get('prompt').value,task.prompt);
+});
+
+test('open visible thread polls from the displayed tail without replacing its replies',async()=>{
+  const rows=Array.from({length:80},(_,i)=>({id:(i+1).toString(16).padStart(32,'0'),created_at:task.created_at,author:'tester',body:'old '+i}));
+  const newer={...rows.at(-1),id:'f'.repeat(32),body:'newer'};
+  const {get,requests,tick,document}=await browser([ok({items:[swarm],tasks:[task]}),
+    ok({...task,replies:rows}),ok({...task,replies:[newer]}),
+    new Response(null,{status:503}),new Response(null,{status:404})]);
+  await tick();
+  assert.equal(requests.length,1);
+  await get('history').children[0].onclick();
+  document.hidden=true;
+  await tick();
+  assert.equal(requests.length,2);
+  document.hidden=false;
+  await tick();
+  assert.equal(get('replies').children.length,81);
+  assert.equal(get('replies').children[0].children[2].textContent,'old 0');
+  assert.match(requests.at(-1).url,new RegExp(rows.at(-1).id+'$'));
+  await tick();
+  assert.equal(get('replies').children.length,81);
+  await tick();
+  assert.equal(get('replies').children.length,0);
+  const count=requests.length;
+  await tick();
+  assert.equal(requests.length,count);
 });
