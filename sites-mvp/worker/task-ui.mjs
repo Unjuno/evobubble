@@ -921,6 +921,19 @@ main:has(#inbox:not([hidden])) #join-guide:not([open]) summary{
 main:has(#inbox:not([hidden])) #join-guide:not([open]) summary:hover{color:#f1ffff}
 
 .language-picker{color:#edf8f8;font-size:13px;display:flex;align-items:center;gap:5px}\n.language-picker select{color:#173746;background:#f2f7f7;min-height:34px;border-radius:5px;border:1px solid #688891}\n#ui-language:focus-visible{outline-color:#b7ebec}
+
+/* Static incidence edge; keep focus and text as the strongest indicators. */
+#swarms label:has(:checked),#inbox #history button[aria-current=true]{
+ border-inline-start-color:#a0c6c5;background:linear-gradient(90deg,#2b525d,#21414e 68%)
+}
+#editor,#thread{
+ border-inline-start-color:#aac7c1;background:linear-gradient(100deg,#f5faf8,#eff7f5 85%);
+ box-shadow:inset 1px 0 #fbfffe
+}
+@media(forced-colors:active){
+ #swarms label:has(:checked),#inbox #history button[aria-current=true]{border-inline-start-color:Highlight}
+ #editor,#thread{box-shadow:none}
+}
 </style>
 </head>
 <body>
